@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://bohamner1-blip.github.io/Field-Storm-Saturday/sitemap.xml
