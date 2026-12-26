@@ -1082,7 +1082,7 @@ VW.league = () => {
     ["sched", "My schedule"],
     ["po", "Playoff"],
     ["conf", "Realignment"],
-    ["stat", "Heisman race"],
+    ["stat", "Top player race"],
     ["hist", "History"],
   ];
   return `<main class="home">${band(`<div class="chips lgt">${tabs.map(([k, l]) => `<button data-a="lg|${k}" aria-pressed="${U.lg === k}">${l}</button>`).join("")}</div>`, "thin")}${LG[U.lg]()}</main>`;
@@ -1214,7 +1214,7 @@ const LG = {
           .join(
             "",
           )}</div>${G.ph === "off" && G.aw ? card("All-America team", `<div class="cls">${G.aw.aa.map((p) => `<div>${ph(p, p.t, 120)}<span class="nm">${p.n}</span><span>${tag(p.t)} ${POS[p.p]}</span></div>`).join("")}</div>`) : ""}</div>`
-      : '<div class="wrap"><h1 class="hd1">Heisman race</h1><p class="lede">Play a week first.</p></div>';
+      : '<div class="wrap"><h1 class="hd1">Player of the Year race</h1><p class="lede">Play a week first.</p></div>';
   },
   hist: () => {
     const b = G.hist.filter((h) => /hampions/.test(h.note));
@@ -1303,7 +1303,7 @@ const o0 = () => {
     pad(
       card(
         "The awards",
-        `<div class="cls aw">${award("Heisman", a.h[0])}${award("Best defender", a.d)}${award("Best freshman", a.f)}${mine.map((p) => award("All-American", p)).join("")}</div>`,
+        `<div class="cls aw">${award("Player of the Year", a.h[0])}${award("Best defender", a.d)}${award("Best freshman", a.f)}${mine.map((p) => award("All-American", p)).join("")}</div>`,
       ),
     )
   );

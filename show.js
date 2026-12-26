@@ -388,7 +388,7 @@ SHOW.year = () => {
   for (let w = 1; w <= 18; w++) for (const g of G.s[w] || []) if (g.d && (g.h === G.u || g.a === G.u)) gs_.push(g);
   const mx = Math.max(14, ...gs_.map((g) => Math.min(42, Math.abs(g.hs - g.as)))),
     best = [...my().r].filter((p) => p.st).sort((a, b) => hs(b) - hs(a))[0],
-    aa = G.aw && best && (G.aw.h[0].i === best.i ? "Heisman winner" : G.aw.aa.some((a) => a.i === best.i) ? "All-American" : ""),
+    aa = G.aw && best && (G.aw.h[0].i === best.i ? "Player of the Year" : G.aw.aa.some((a) => a.i === best.i) ? "All-American" : ""),
     nat = G.nc === G.u,
     ok = h.w >= h.goal,
     st = best ? shStat(lineOf(best.st)) : "";
