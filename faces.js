@@ -5,6 +5,7 @@ let fsm = false; // drawing the small tile: head and collar only, no detail that
 /* ---------- traits ---------- */
 // One seed per person, from the player id (or the name for people without one), so a look never changes.
 const fseed = (p) => {
+  if (p.fs != null) return p.fs; // someone the player made keeps the look he picked
   if (p.i != null && p.role === undefined) return p.i;
   let h = 7;
   for (const c of String(p.n)) h = (h * 31 + c.charCodeAt(0)) % 9999991;
@@ -772,7 +773,7 @@ const fpolo = (b, k, wear, pose) => {
 // Where a player comes from, kept from the first version of the game: mostly Black, some white, a few Samoan.
 const POLY = /^(Tuiasosopo|Faleolo|Mahe|Tagovailoa|Fonoti|Leota|Tupou|Sopoaga|Afoa|Manu)$/;
 const frace = (p) => {
-  let i = p.i;
+  let i = p.fs != null ? p.fs : p.i;
   if (i == null) {
     i = 7;
     for (const c of String(p.n)) i = (i * 31 + c.charCodeAt(0)) % 99991;
@@ -964,20 +965,21 @@ const drawnFace = (p, t, s, cap) => {
 };
 const drawnCoach = (c, t, s) => {
   const q = fseed(c),
+    lk = c.lk || {},
     r = (k) => fr(q, k),
     k = fcolors(t),
     age = c.age || 45,
-    race = POLY.test(String(c.n).split(" ").pop()) ? "s" : r(9) < 0.44 ? "b" : r(9) < 0.96 ? "w" : "s",
+    race = lk.sk ? lk.sk[0] : POLY.test(String(c.n).split(" ").pop()) ? "s" : r(9) < 0.44 ? "b" : r(9) < 0.96 ? "w" : "s",
     fair = race === "w",
-    skin = fskinOf(race, q),
+    skin = lk.sk ? FSKIN[race][lk.sk[1]] : fskinOf(race, q),
     side = r(13) < 0.5 ? -1 : 1,
     yaw = side * [8, 16, 24, 31][Math.floor(r(14) * 4)],
     grey = age < 42 ? 0 : cl((age - 41) / 22 + (r(16) - 0.5) * 0.5, 0, 1),
     base = fair ? fpick(r(15), ["#3a2417", "#5b3a22", "#7a5230", "#2b1c14", "#b08347", "#8a4526"]) : "#1f1613",
     hc = fmix(base, fair ? "#e6e1dc" : "#cbc8c6", grey > 0.75 ? 0.92 : grey > 0.45 ? 0.62 : grey > 0.2 ? 0.3 : 0),
     bald = r(17) < (age - 36) / 60,
-    hair = bald ? (fair ? "ring" : fpick(r(18), ["bald", "ring", "bald"])) : fair ? fwt(r(18), { side: 9, crew: 9, crop: age < 48 ? 6 : 1, buzz: 4, tuft: age < 45 ? 4 : 0 }) : race === "s" ? fwt(r(18), { buzz: 4, side: 5, crew: 5 }) : fwt(r(18), { buzz: 8, waves: 7, rows: age < 38 ? 1 : 0, bald: 4 }),
-    hat = fwt(r(19), { "": 46, ball: 34, visor: 20 }),
+    hair = lk.hair ? lk.hair : bald ? (fair ? "ring" : fpick(r(18), ["bald", "ring", "bald"])) : fair ? fwt(r(18), { side: 9, crew: 9, crop: age < 48 ? 6 : 1, buzz: 4, tuft: age < 45 ? 4 : 0 }) : race === "s" ? fwt(r(18), { buzz: 4, side: 5, crew: 5 }) : fwt(r(18), { buzz: 8, waves: 7, rows: age < 38 ? 1 : 0, bald: 4 }),
+    hat = lk.hat != null ? lk.hat : fwt(r(19), { "": 46, ball: 34, visor: 20 }),
     fat = cl(r(20) * 1.3 - 0.35 + (age - 45) / 90, 0, 1),
     wd = 72 + fat * 22 + r(21) * 6,
     b = { w: wd, nk: 20 + fat * 9, cx: 100, turn: 0, tilt: fpick(r(22), [-3, 0, 3]), look: yaw / 34 },
@@ -994,7 +996,7 @@ const drawnCoach = (c, t, s) => {
     fair,
     hair: hat && /side|crop|tuft|crew/.test(hair) ? "crew" : hair,
     hc,
-    beard: fwt(r(25), fair ? { "": 46, stubble: 18, full: 16, goatee: 12, mous: 12 } : { "": 26, goatee: 26, full: 20, mous: 16, stubble: 10 }),
+    beard: lk.beard != null ? lk.beard : fwt(r(25), fair ? { "": 46, stubble: 18, full: 16, goatee: 12, mous: 12 } : { "": 26, goatee: 26, full: 20, mous: 16, stubble: 10 }),
     ex: FMOOD[mood],
     wide: 0.98 + fat * 0.09 + r(26) * 0.05,
     jaw: 24 + fat * 5.5 + r(27) * 3,
@@ -1014,14 +1016,14 @@ const drawnCoach = (c, t, s) => {
     gaze: yaw > 0 ? -0.5 : 0.5,
     brow: fmix(fmix(hc, base, 0.55), "#120a08", 0.2),
     hat,
-    glass: r(40) < 0.3 ? (r(41) < 0.4 ? "round" : "sq") : "",
+    glass: lk.glass != null ? lk.glass : r(40) < 0.3 ? (r(41) < 0.4 ? "round" : "sq") : "",
     shade: r(42) < 0.35,
     headset: r(43) < 0.4,
     c1: r(44) < 0.7 ? k.c1 : "#f3f4f2",
     c2: r(44) < 0.7 ? k.c2 : k.c1,
   });
   const nk = fneck(H, b, { skin }, 132, -1);
-  const B = fpolo(b, { ...k, ink: H.ink, sk: skin, sh: H.sh, sh2: H.sh2, cutc: fwt(r(45), { polo: 40, zip: 28, jacket: 16, hood: 12 }) }, fwt(r(46), { main: 60, white: 20, alt: 12, gray: 8 }), r(47) < 0.42 ? "folded" : "stand");
+  const B = fpolo(b, { ...k, ink: H.ink, sk: skin, sh: H.sh, sh2: H.sh2, cutc: lk.top ? lk.top : fwt(r(45), { polo: 40, zip: 28, jacket: 16, hood: 12 }) }, fwt(r(46), { main: 60, white: 20, alt: 12, gray: 8 }), r(47) < 0.42 ? "folded" : "stand");
   return fput(H, B, k, nk, { s: 1.05 }, s, fbackdrop(k, Math.floor(r(48) * 4)));
 };
 
@@ -1089,7 +1091,7 @@ if (typeof IntersectionObserver !== "undefined") {
 }
 const fkey = (p) => [fseed(p), p.p, p.a, pnum(p), frosh(p) ? 0 : 1, fstar(p) ? 1 : 0].join();
 const face = (p, t, s = 44) => fpic(drawnFace, p, t, s, fkey(p));
-const coachFace = (c, t, s = 64) => fpic(drawnCoach, c, t, s, "c" + fseed(c) + "," + c.age);
+const coachFace = (c, t, s = 64) => fpic(drawnCoach, c, t, s, "c" + fseed(c) + "," + c.age + (c.lk ? JSON.stringify(c.lk).replace(/"/g, "") : ""));
 // The moment a recruit picks a school: him in its cap. The cap is its own group (.sh-onhd) so it can drop onto his head.
 const capFace = (p, t, s = 400) => {
   const h = ftraits(p, t).hair;

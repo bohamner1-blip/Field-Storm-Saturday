@@ -1,7 +1,8 @@
 // Arcade layer: playable big moments, power-ups, weekly drills and the livelier game day.
 // game.js and ui.js call in through a few lines marked ARC. Without this file the game plays exactly as before.
 // Saved: G.ar_on (0 off), G.ar_snd (1 on), G.ar_p power-ups held, G.ar_seen how-tos shown, G.ar_w weekly drill used,
-// and in the live game L.ar (moment under way), L.ac count, L.al last play, L.ak last kind, L.ag great ones, L.aw win reward given.
+// and in the live game L.ar (moment under way), L.ac count, L.al last play, L.ak last kind, L.ag great ones, L.aw win reward given,
+// L.ks kinds shown this game, L.ld half the crowd was used in, L.tk what the halftime talk did.
 const ARCADE = (() => {
   /* ---------- rules: no page needed, so tests can run them in node ---------- */
   // q 0..1 is how well it was played. 0.5 changes nothing, and neither does skipping (q null).
@@ -12,13 +13,13 @@ const ARCADE = (() => {
       n: "Ice in His Veins",
       s: "Ice",
       x: "Everything slows down to about half speed.",
-      k: ["throw", "run", "kick", "stop"],
+      k: ["throw", "run", "kick", "stop", "ret", "jump", "pile"],
     },
-    wall: { n: "Iron Wall", s: "Iron Wall", x: "The line holds much longer, or opens a wider hole.", k: ["throw", "run"] },
+    wall: { n: "Iron Wall", s: "Iron Wall", x: "The line holds much longer, or opens a wider hole.", k: ["throw", "run", "ret", "pile"] },
     trick: { n: "Trick Play", s: "Trick", x: "The defense bites hard on the fake and stands still.", k: ["throw", "run"] },
     noise: { n: "Crowd Noise", s: "Noise", x: "They cannot hear the snap count. No fakes, a slower play.", k: ["stop"] },
-    eye: { n: "Film Room", s: "Film", x: "The answer is drawn on the field for you.", k: ["throw", "run", "kick", "stop"] },
-    wind: { n: "Second Wind", s: "2nd Wind", x: "Blow it and you get the snap again.", k: ["throw", "run", "kick", "stop"] },
+    eye: { n: "Film Room", s: "Film", x: "The answer is drawn on the field for you.", k: ["throw", "run", "kick", "stop", "ret", "jump"] },
+    wind: { n: "Second Wind", s: "2nd Wind", x: "Blow it and you get the snap again.", k: ["throw", "run", "kick", "stop", "ret", "jump", "pile"] },
   };
   const held = () => (G.ar_p = (G.ar_p || ["ice"]).filter((k) => PW[k]).slice(0, 3));
   function give(k) {
@@ -39,6 +40,17 @@ const ARCADE = (() => {
   function r(a, again, o, rnd = R) {
     const L = G.live,
       v = push(L.arq);
+    // Played perfectly it should nearly always work: up to three more throws while the snap still fails.
+    if (v >= 0.8) {
+      const mine = o === L.u,
+        bad = (z) => (mine ? z.t === "F" || z.t === "I" || z.g < (L.dn > 2 ? L.ds : 1) : z.t !== "F" && z.t !== "I" && z.g >= L.ds);
+      let z = a;
+      for (let i = 0; i < 4 && (!i || bad(z)); i++) {
+        const b = again();
+        if (worth(b, L) > worth(z, L) === mine) z = b;
+      }
+      return z;
+    }
     if (!v || rnd() >= Math.abs(v) * (v > 0 ? TUNE.up : TUNE.dn)) return a;
     const b = again(),
       up = worth(b, L) > worth(a, L);
@@ -53,15 +65,29 @@ const ARCADE = (() => {
     return 1 / (1 + Math.exp(-(Math.log(p / (1 - p)) + s)));
   }
 
+  // Kick returns: y is where it would have come out (kickoff) or the yards brought back (punt). 100 or more is all the way.
+  let rv = 0;
+  const back_ = (y, v, rnd) => (v > 0 ? y + v * (4 + rnd() * 16) : v < 0 ? Math.max(0, y + v * (2 + rnd() * 7)) : y);
+  function ret(y, ko) {
+    const v = push(G.live.arq);
+    return (rv = v ? (!ko && v > 0 && R() < 0.03 * v ? 100 : Math.round(back_(y, v, R))) : y);
+  }
+
   /* which snaps become moments */
-  const KIND = ["throw", "run", "kick", "stop"];
+  const KIND = ["throw", "run", "kick", "stop", "ret", "jump", "pile"];
+  // Variety first: of the games that fit this snap, one that has not been seen today.
+  const used = (k) => (G.live.ks || []).includes(k),
+    fresh = (a) => a.find((k) => !used(k));
   // Whatever word a decision uses, find the mini game that fits it.
   function kindOf(k, mine = true) {
     k = String(k || "").toLowerCase();
     if (KIND.includes(k)) return k;
+    if (/return/.test(k)) return "ret";
     if (/kick|field goal|\bfg\b/.test(k)) return "kick";
     if (/stop|def|tackle|sack|blitz|pressure|cover|stack|drop eight/.test(k)) return "stop";
-    if (/run|rush|sneak|guard|dive|ground|carry/.test(k)) return "run";
+    if (/pile|push|trench|sneak/.test(k)) return "pile";
+    if (/jump|hail/.test(k)) return "jump";
+    if (/run|rush|guard|dive|ground|carry/.test(k)) return "run";
     if (/throw|pass|deep|short|shot|fade|corner|slant|flea|air|quick game/.test(k)) return "throw";
     return mine ? "throw" : "stop";
   }
@@ -71,14 +97,16 @@ const ARCADE = (() => {
       o = D.o.find((y) => y[0] === k);
     if (!o) return null;
     if (D.arc) return typeof D.arc === "string" ? kindOf(D.arc, L.p === L.u) : D.arc[k] ? kindOf(D.arc[k], L.p === L.u) : null;
-    const t = {
-      play: { run: "run", short: "throw", deep: "throw", flea: "throw" },
-      "4th": { go: L.ds <= 2 ? "run" : "throw", fg: "kick", fk: "run", ffg: "run" },
-      eoh: { fg: "kick", near: "throw", go: "throw" },
-      two: { p: "throw", r: "run" },
-      def: { bz: "stop", cv: "stop", st: "stop" },
-    }[D.k];
-    if (t) return t[k] || null;
+    const g = L.ds <= 1 || L.y >= 97 ? ["pile", "run"] : ["run"],
+      t = {
+        play: { run: g, short: ["throw"], deep: ["jump", "throw"], flea: ["throw"] },
+        rz: { run: g, short: ["throw"], deep: ["jump", "throw"] },
+        "4th": { go: L.ds <= 2 ? ["pile", "run"] : L.ds > 9 ? ["jump", "throw"] : ["throw", "jump"], fg: ["kick"], fk: ["run"], ffg: ["run"] },
+        eoh: { fg: ["kick"], near: ["throw"], go: ["jump"] },
+        two: { p: ["throw", "jump"], r: ["pile", "run"] },
+        def: { bz: ["stop"], cv: ["stop"], st: ["stop"] },
+      }[D.k];
+    if (t) return t[k] ? fresh(t[k]) || t[k][0] : null;
     if (D.w !== "p" || L.k2 || L.ko != null || /^(n|k|stand|ice|rush|y|y2)$/.test(k)) return null;
     const w = `${k} ${o[1]}`.toLowerCase();
     if (/field goal/.test(w)) return "kick";
@@ -96,35 +124,44 @@ const ARCADE = (() => {
       nd = L.nd || 0;
     if (!lv0 || (L.am || 0) >= (lv0 > 1 ? 5 : 3) || nd >= (lv0 > 1 ? 10 : 6) - (L.q < 3 ? 1 : 0)) return false;
     if (L.np - L.lq < 8 && !(L.ot || L.q > 3)) return false;
+    // On a kick coming to you (c is ko for a kickoff, pu for a punt) the return man is yours, whoever has the ball now.
     const mine = o === L.u,
+      rt = !mine && (c === "ko" || c === "pu"),
       ld = L.s[L.u] - L.s[1 - L.u],
       late = L.q >= 4 && Math.abs(ld) <= 8 && (L.ot || L.c < 420),
       red = L.y >= 80,
       gl = L.ds >= 100 - L.y;
     let k = null,
       w = 0;
-    if (c === "pu") return false;
-    if (c === "fg") {
+    if (rt) {
+      if (used("ret") || (L.mop || [])[L.u] || (c === "pu" && L.y > 55)) return false;
+      k = "ret";
+      w = 0.5 + hsh(L.np, 12) * 0.24;
+    } else if (c === "pu") return false;
+    else if (c === "fg") {
       if (!mine) return false;
       const big = (L.q >= 4 && ld <= 0 && ld >= -3 && (L.ot || L.c < 180)) || (L.ot && L.q > 4);
+      if (used("kick") && !big && lv0 < 2) return false;
       k = "kick";
       w = big ? 1.2 : L.q === 2 && L.c < 20 ? 0.85 : L.q >= 4 && Math.abs(ld) < 8 ? 0.8 : 0.5;
     } else if (mine) {
       if (L.dn >= 3 || c === "go") {
-        k = L.ds <= 3 || (L.ds <= 5 && hsh(L.np, 5) < 0.5) ? "run" : "throw";
-        w = (k === "run" ? 0.64 : 0.56) + (c === "go" ? 0.3 : 0);
+        const f = L.ds <= 1 || L.y >= 98 ? ["pile", "run"] : L.ds <= 3 ? ["run", "throw"] : L.ds > 8 ? ["jump", "throw"] : L.ds > 5 ? ["throw", "jump"] : hsh(L.np, 5) < 0.5 ? ["run", "throw"] : ["throw", "run"];
+        k = fresh(f) || (L.ot || lv0 > 1 ? f[0] : null);
+        w = (k === "pile" ? 0.86 : k === "run" ? 0.64 : k === "jump" ? 0.62 : 0.65) + (c === "go" ? 0.3 : 0);
       } else if (L.y >= 90 && gl) {
-        k = hsh(L.np, 6) < 0.6 ? "run" : "throw";
-        w = 0.45;
-      } else if (L.dn === 1 && L.y < 60 && L.ak !== "run" && hsh(L.np, 8) < 0.3) {
+        k = fresh(L.y >= 97 ? ["pile", "run"] : hsh(L.np, 6) < 0.5 ? ["run", "throw", "jump"] : ["jump", "throw", "run"]);
+        w = k === "pile" ? 0.72 : 0.45;
+      } else if (L.dn === 1 && L.y < 60 && !used("run") && hsh(L.np, 8) < 0.3) {
         k = "run";
         w = 0.5;
       } else return false;
     } else {
-      if (L.dn !== 3) return false;
+      if (L.dn !== 3 || (used("stop") && lv0 < 2)) return false;
       k = "stop";
       w = 0.66;
     }
+    if (!k) return false;
     w += (red ? 0.18 : 0) + (late ? 0.4 : 0) - (k === L.ak ? 0.24 : 0) - (L.q > 3 && Math.abs(ld) > 17 ? 0.4 : 0);
     // Spread them over the game: easy to earn when behind the pace, hard when ahead of it.
     const t = L.ot ? 1 : ((L.q - 1) * 900 + 900 - L.c) / 3600,
@@ -135,7 +172,7 @@ const ARCADE = (() => {
     if (w < lim || (gap < 9 && w < 1)) return false;
     // What the other side has called is settled now, with the same dice the play would have used.
     let oc = null;
-    if (!mine) {
+    if (!mine && !rt) {
       const X = ctx(o),
         p = X.pr + (L.dn >= 3 && L.ds > 5 ? 0.3 : 0) - (L.ds <= 2 ? 0.22 : 0);
       oc = R() < p ? (R() < X.dp ? "deep" : R() < X.sh ? "short" : "pass") : "run";
@@ -148,8 +185,15 @@ const ARCADE = (() => {
       m: k,
       c: c || 0,
       oc,
-      h: `${ordn(Math.min(4, L.dn))} and ${gl ? "goal" : L.ds} at ${yl(L.y)}`,
+      h: rt
+        ? c === "ko"
+          ? "Kickoff, coming to you"
+          : `They punt from ${L.y < 50 ? "their own " + L.y : L.y === 50 ? "midfield" : "your " + (100 - L.y)}`
+        : `${ordn(Math.min(4, L.dn))} and ${gl ? "goal" : L.ds} at ${yl(L.y)}`,
       x: {
+        ret: "Eleven men, one seam.",
+        jump: "Put it up and let him go get it.",
+        pile: "Everybody in the building knows what is coming.",
         throw: "Your quarterback, your eyes.",
         run: "One gap, then daylight.",
         kick: `${117 - L.y} yards. The whole building is watching one foot.`,
@@ -157,7 +201,7 @@ const ARCADE = (() => {
       }[k],
       o: [
         ["go", "Play it", "A few seconds, one thumb"],
-        ["let", "Let them play it", "The staff handles this snap"],
+        ["let", "Let them play it", rt ? "The staff handles this kick" : "The staff handles this snap"],
       ],
       b: "let",
       w: "p",
@@ -170,6 +214,7 @@ const ARCADE = (() => {
     L.al = L.np;
     L.ak = k;
     L.arn = L.np;
+    L.ks = [...(L.ks || []), k].slice(-9);
   }
   // "Let them play it": the snap is simulated as if nobody had asked.
   function pass() {
@@ -178,7 +223,7 @@ const ARCADE = (() => {
     L.dec = null;
     delete L.ar;
     count(D.m);
-    if (D.c) L.d4 = D.c;
+    if (D.c && D.c !== "ko") L.d4 = D.c;
   }
   // Commit a played moment: choose, run the snap, and say what happened. ch is the option picked, call the kind of play it turned into.
   function resolve(ch, q, call) {
@@ -187,13 +232,14 @@ const ARCADE = (() => {
       m = L.ar && L.ar.k,
       b = { s: [...L.s], np: L.np, ln: L.ln, o: L.p, y: L.y, ds: L.ds, st: JSON.stringify(L.st) };
     delete L.ar;
+    rv = 0;
     L.arq = q;
     if (q >= 0.85) L.ag = (L.ag || 0) + 1;
     if (D.k === "arc") {
       L.dec = null;
       count(D.m);
-      if (D.c) L.d4 = D.c;
-      if (D.c !== "fg") L.call = D.oc || call || null;
+      if (D.c && D.c !== "ko") L.d4 = D.c;
+      if (D.c !== "fg" && D.m !== "ret") L.call = D.oc || call || null;
     } else {
       count(m);
       decide(ch);
@@ -201,6 +247,23 @@ const ARCADE = (() => {
     let n = 0;
     while (L.np === b.np && !L.dec && !L.over && n++ < 8) stepAll();
     delete L.arq;
+    if (D.m === "ret") {
+      // 100 by the dice, or the kickoff that the game itself takes back
+      const td = L.s[L.u] - b.s[L.u] >= 6,
+        ko = D.c === "ko",
+        y = cl(ko ? rv : 100 - L.y, 1, 99),
+        at_ = ko ? y : L.y,
+        w = sn(lineup()[L.u][1][0].n),
+        tx = td
+          ? (L.log.slice(-4).find((l) => l.k === "s") || {}).t || ""
+          : ko
+            ? `${w} brings it out to ${at_ > 50 ? "their " + (100 - at_) : at_ === 50 ? "midfield" : "your " + at_}.`
+            : rv > 0
+              ? `${w} brings the punt back ${plural(rv, "yard")}.`
+              : `${w} calls for the fair catch.`;
+      if (!td) say(tx, "", L.u);
+      return { e: td ? "td" : "", td, ret: 1, ko, y: at_, g: rv, ps: false, pts: L.s.map((v, i) => v - b.s[i]), o: L.u, mine: true, tx, good: td || (ko ? at_ >= 30 : rv >= 8) };
+    }
     const lg = L.log.slice(-Math.min(L.log.length, Math.max(1, L.ln - b.ln))),
       e = (lg.find((l) => l.e) || {}).e || "",
       st = JSON.parse(b.st),
@@ -221,7 +284,7 @@ const ARCADE = (() => {
         tx,
         two: b.y === L.y && pts[b.o] === 2,
       };
-    if (!r.e && !run && !ps && D.k !== "two") r.e = "inc";
+    if (!r.e && !run && !ps && D.k !== "two" && !/run|pile/.test(D.k === "arc" ? D.m : m)) r.e = "inc";
     r.good = r.mine
       ? td || r.fd || r.e === "fg" || pts[L.u] > 0
       : !(td || r.fd || r.e === "fg") && (["sk", "int", "fum", "inc", "fm", "six"].includes(r.e) || r.g < b.ds);
@@ -233,6 +296,19 @@ const ARCADE = (() => {
       o = L.p,
       D = L.dec,
       was = L.arq;
+    if (k === "ret") {
+      const d = lcg(L.ln * 7919 + 31),
+        ko = D.c === "ko",
+        go = (v) => {
+          let n = 0;
+          for (let i = 0; i < 1200; i++) {
+            const y = ko ? (d() < 0.7 ? 25 : 16 + d() * 27) : d() < 0.4 ? 2 + d() * 13 : 0;
+            if (back_(y, v, d) >= (ko ? 30 : 8)) n++;
+          }
+          return n / 1200;
+        };
+      return [go(0), go(push(q))];
+    }
     if (k === "kick" || D.k === "two") {
       const p = D.k === "two" ? p2(o) : fgP(L.y, rate(L.t[o]).k);
       L.arq = q;
@@ -295,245 +371,737 @@ const ARCADE = (() => {
       trim: home ? c2 : c1,
     };
   }
-  // One player, drawn in a 100-unit tall box with his feet at 0,0. o.k kit, o.b seen from behind, o.p pose, o.a run phase.
+  // Shadow, light and rim tones of one cloth, kept so a frame does not mix them again.
+  const TONE = new Map();
+  const tone = (col) => {
+    let t = TONE.get(col);
+    if (t) return t;
+    const h = col.length === 4 ? "#" + [1, 2, 3].map((i) => col[i] + col[i]).join("") : col,
+      v = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)),
+      mix = (to, a) => `rgb(${v.map((q, i) => Math.round(q + (to[i] - q) * a))})`,
+      l = (v[0] * 0.3 + v[1] * 0.59 + v[2] * 0.11) / 255;
+    t = { c: col, d: mix([14, 18, 46], l > 0.7 ? 0.3 : 0.4), l: mix([255, 244, 220], l < 0.15 ? 0.2 : 0.3) };
+    if (TONE.size > 300) TONE.clear();
+    TONE.set(col, t);
+    return t;
+  };
+  // How heavy he is, 0 a receiver to 1 a lineman, read from the number when o.bd does not say.
+  const build = (n) => (n >= 60 && n < 80) || n >= 90 ? 1 : n >= 50 && n < 60 ? 0.78 : n >= 40 && n < 50 ? 0.55 : n >= 20 && n < 40 ? 0.36 : 0.1;
+  // Men who hold still (linemen, stances, men on the ground) are painted once per size step and stamped after that,
+  // so a full line costs little more than one man. Everybody else is drawn fresh each frame.
+  const STAMP = new Map(),
+    SEEN = new Map();
   function man(c, X, Y, h, o) {
+    const q = c.getTransform ? c.getTransform().a : 0;
+    if (q && (Y - h * 1.3 > c.canvas.height / q || Math.abs(X - c.canvas.width / q / 2) > c.canvas.width / q / 2 + h)) return; // out of the picture
+    if (!/^(set|block|stand|hold|down)$/.test(o.p) || o.lean || o.up || o.ns || o.ball || !q || h < 8 || h * q > 270) return draw1(c, X, Y, h, o);
+    const k = o.k,
+      b = Math.pow(1.13, Math.ceil(Math.log(h) / Math.log(1.13))),
+      look = Math.round((o.look || 0) * 4) / 4,
+      id = [k.j, k.num, k.h, k.st, k.p, k.sock, k.trim, o.n, o.sk, o.b, o.p, o.bd, o.d, look, o.gl, q, Math.round(b)].join();
+    let v = STAMP.get(id);
+    if (!v) {
+      // the camera is running at him: a size that will not last is not worth keeping
+      const t = (SEEN.get(id) || 0) + 1;
+      if (SEEN.size > 400) SEEN.clear();
+      SEEN.set(id, t);
+      if (t < 8) return draw1(c, X, Y, h, o);
+      v = document.createElement("canvas");
+      v.width = Math.ceil(b * 1.7 * q);
+      v.height = Math.ceil(b * 1.46 * q);
+      const g = v.getContext("2d");
+      g.scale(q, q);
+      draw1(g, b * 0.85, b * 1.15, b, { ...o, look });
+      if (STAMP.size > 110) STAMP.delete(STAMP.keys().next().value);
+      STAMP.set(id, v);
+    }
+    c.drawImage(v, X - h * 0.85, Y - h * 1.15, h * 1.7, h * 1.46);
+  }
+  // One player, drawn in a 100-unit tall box with his feet at 0,0, about seven helmets tall, lit from the upper left.
+  // o.k kit, o.b seen from behind, o.p pose, o.a run phase, o.bd build 0 to 1 (else from his number).
+  function draw1(c, X, Y, h, o) {
     const s = h / 100,
       k = o.k,
-      a = o.a || 0,
       p = o.p || "run",
+      B = o.bd == null ? build(o.n || 0) : o.bd,
+      n = o.n || 0,
+      v1 = ((n * 7 + 3) % 11) / 5 - 1, // small differences from man to man
+      back = !!o.b,
       run = p === "run" || p === "carry" || p === "reach",
-      low = p === "set" ? 13 : p === "block" ? 7 : p === "qb" ? 3 : 0;
+      sw = run ? Math.sin(o.a || 0) : 0,
+      three = p === "set" && B > 0.9,
+      fine = h > 62 && !o.ns,
+      mid = h > 34 && !o.ns, // a ghost in his own trail is flat color only
+      P = 16.8 + B * 6.2, // half the pads
+      W = 8.8 + B * 5.4, // half the waist
+      T = 1 + B * 0.32, // limb thickness
+      ow = Math.max(2.3, 1.7 / s),
+      sk = tone(o.sk || "#a56b43"),
+      dim = (q) => (lum(q) < 0.012 ? "#262a33" : q), // black cloth still needs a lit side
+      J = tone(k.j),
+      PT = tone(dim(k.p)),
+      SO = tone(dim(k.sock)),
+      TR = tone(k.trim),
+      HE = tone(k.h),
+      GL = tone(dim(o.gl || k.trim)),
+      SH = tone(o.b || n % 3 ? "#f2f2ee" : "#23272e");
     c.save();
     c.translate(X, Y);
     if (!o.ns) {
-      c.fillStyle = "rgba(2,14,8,.38)";
+      c.fillStyle = "rgba(2,14,8,.4)";
       c.beginPath();
-      c.ellipse(0, 1 * s, 27 * s, 8 * s, 0, 0, TAU);
+      const flat = p === "down" || p === "dive";
+      c.ellipse(3 * s, 0.5 * s, (flat ? 42 : 17 + P * 0.5) * s, (flat ? 8 : 5.5) * s, 0, 0, TAU);
       c.fill();
     }
     c.translate(0, -(o.up || 0) * s);
     c.scale(s, s);
+    let L = 1; // the side of him that is in shadow
     if (p === "down") {
-      c.translate(0, -12);
+      c.translate(0, -11);
       c.rotate((o.d || 1) * 1.42);
-      c.translate(0, 44);
+      c.translate(0, 46);
+      L = o.d || 1;
     } else if (p === "dive") {
       c.translate(0, -26);
       c.rotate((o.d || 1) * 1.05);
-      c.translate(0, 40);
+      c.translate(0, 44);
+      L = o.d || 1;
     } else if (o.lean) c.rotate(o.lean);
+    if (run) c.translate(0, (Math.abs(sw) - 1) * 1.6);
     c.lineCap = c.lineJoin = "round";
-    const line = (pts, w, col, ow = 5) => {
-      c.beginPath();
-      c.moveTo(pts[0], pts[1]);
-      for (let i = 2; i < pts.length; i += 2) c.lineTo(pts[i], pts[i + 1]);
-      if (ow) {
-        c.lineWidth = w + ow;
-        c.strokeStyle = INK;
-        c.stroke();
+
+    /* pens: every shape is inked first, a touch heavier on the shadow side, then filled in two or three flat tones */
+    const seg = (a, b, r1, r2, bulge = 0) => {
+      const dx = b[0] - a[0],
+        dy = b[1] - a[1],
+        t = Math.atan2(dy, dx),
+        nx = -Math.sin(t),
+        ny = Math.cos(t),
+        q = (r1 + r2) / 2 + bulge,
+        mx = a[0] + dx * 0.4,
+        my = a[1] + dy * 0.4;
+      c.moveTo(a[0] + nx * r1, a[1] + ny * r1);
+      c.arc(a[0], a[1], r1, t + Math.PI / 2, t - Math.PI / 2);
+      c.quadraticCurveTo(mx - nx * q, my - ny * q, b[0] - nx * r2, b[1] - ny * r2);
+      c.arc(b[0], b[1], r2, t - Math.PI / 2, t + Math.PI / 2);
+      c.quadraticCurveTo(mx + nx * q, my + ny * q, a[0] + nx * r1, a[1] + ny * r1);
+    };
+    const ink = () => {
+      if (o.ns) return;
+      c.save();
+      c.translate(0.45 * L, 0.45);
+      c.lineWidth = ow;
+      c.strokeStyle = c.fillStyle = INK;
+      c.stroke();
+      c.fill();
+      c.restore();
+    };
+    // a limb: [from, to, r1, r2, tone, bulge] parts sharing one outline
+    const limb = (S_) => {
+      if (o.ns) {
+        for (const z of S_) {
+          c.fillStyle = z[4].c;
+          c.beginPath();
+          seg(z[0], z[1], z[2], z[3], z[5]);
+          c.fill();
+        }
+        return;
       }
+      // the outline is the same shape a little fatter: a plain fill, far cheaper than a stroke
+      const g = ow / 2,
+        e = 0.45 * L;
+      c.fillStyle = INK;
+      c.beginPath();
+      for (const z of S_) seg([z[0][0] + e, z[0][1] + 0.45], [z[1][0] + e, z[1][1] + 0.45], z[2] + g, z[3] + g, z[5]);
+      c.fill();
+      for (const z of S_) {
+        c.fillStyle = z[4].d;
+        c.beginPath();
+        seg(z[0], z[1], z[2], z[3], z[5]);
+        c.fill();
+        // the lit plane, moved toward the light, leaves a crisp shadow down the far side
+        const m = Math.min(z[2], z[3]) * 0.3 * L;
+        c.fillStyle = z[4].c;
+        c.beginPath();
+        seg([z[0][0] - m, z[0][1] - 0.2], [z[1][0] - m, z[1][1] - 0.2], z[2] * 0.74, z[3] * 0.72, (z[5] || 0) * 0.8);
+        c.fill();
+        if (fine) {
+          c.strokeStyle = z[4].l;
+          c.lineWidth = 0.9;
+          c.beginPath();
+          c.moveTo(z[0][0] - z[2] * 0.72 * L, z[0][1] + (z[1][1] - z[0][1]) * 0.25);
+          c.lineTo(z[1][0] - z[3] * 0.72 * L, z[0][1] + (z[1][1] - z[0][1]) * 0.8);
+          c.stroke();
+        }
+      }
+    };
+    const lerp = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+    const stripe = (a, b, w, col) => {
+      c.beginPath();
+      c.moveTo(a[0], a[1]);
+      c.lineTo(b[0], b[1]);
       c.lineWidth = w;
+      c.lineCap = "butt";
       c.strokeStyle = col;
       c.stroke();
+      c.lineCap = "round";
     };
-    const dot = (x, y, r, col, ow = 2.5) => {
-      c.beginPath();
-      c.arc(x, y, r, 0, TAU);
-      if (ow) {
-        c.lineWidth = ow * 2;
-        c.strokeStyle = INK;
-        c.stroke();
-      }
-      c.fillStyle = col;
-      c.fill();
+    // a band around a limb at t, width along the limb g
+    const band = (a, b, t, r, g, col) => {
+      const q = lerp(a, b, t),
+        l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1,
+        nx = (-(b[1] - a[1]) / l) * r,
+        ny = ((b[0] - a[0]) / l) * r;
+      stripe([q[0] - nx, q[1] - ny], [q[0] + nx, q[1] + ny], g, col);
     };
-    /* legs */
-    const sw = Math.sin(a),
-      leg = (d, v) => {
-        const up = run ? Math.max(0, v) * 20 : 0,
-          w = p === "set" || p === "block" ? 17 : p === "throw" || p === "qb" ? 13 : 10,
-          kx = d * (w + (run ? 1 : 3)),
-          ky = -19 - up * 0.5 + low * 0.35,
-          fx = d * w,
-          fy = -4 - up;
-        line([d * 7, -36 + low, kx, ky], 13, k.p);
-        line([kx, ky, fx, fy], 9.5, k.sock);
-        c.beginPath();
-        c.ellipse(fx + d * 1.5, fy + 1, 8, up > 6 && o.b ? 7 : 4.6, 0, 0, TAU);
-        c.lineWidth = 5;
-        c.strokeStyle = INK;
-        c.stroke();
-        c.fillStyle = up > 6 && o.b ? "#2b3038" : "#f7f7f4";
-        c.fill();
-      };
-    if (p === "kick") {
-      const v = o.kv || 0;
-      line([-7, -36, -9, -19], 13, k.p);
-      line([-9, -19, -8, -4], 9.5, k.sock);
-      dot(-8, -3, 5.5, "#f7f7f4");
-      line([7, -36, 10 + v * 6, -22 - v * 10], 13, k.p);
-      line([10 + v * 6, -22 - v * 10, 9 + v * 16, -4 - v * 26], 9.5, k.sock);
-      dot(9 + v * 16, -4 - v * 26, 6, "#f7f7f4");
-    } else {
-      leg(-1, sw);
-      leg(1, -sw);
+
+    /* where everything is: hips, shoulders, helmet, then knees, feet, elbows and hands for each side */
+    let hip = -49,
+      sho = -80,
+      hy = 0,
+      hx = (o.look || 0) * 1.6,
+      kn = [[-7.4, -27], [7.4, -27]],
+      ft = [[-8.6, -4], [8.6, -4]],
+      fm = ["flat", "flat"], // flat, sole (heel kicked up) or toe
+      el = [[-P - 4, -62], [P + 4, -62]],
+      ha = [[-P - 2, -47], [P + 2, -47]],
+      over = [1, 1], // arm in front of the body
+      thr = [1, 1]; // knee toward us swells
+    if (run) {
+      [-1, 1].forEach((d, i) => {
+        const v = d < 0 ? sw : -sw,
+          u = Math.max(0, (v + 0.35) / 1.35), // both feet leave the grass between strides
+          e = Math.max(0, -v);
+        if (back) {
+          kn[i] = [d * (7 + u * 2.4), -27 - u * 6];
+          ft[i] = [d * (6.4 - e * 2), -4 - u * 24 + e * 2];
+          fm[i] = u > 0.35 ? "sole" : "flat";
+        } else {
+          kn[i] = [d * (7 + u * 2.6), -27 - u * 14];
+          ft[i] = [d * (6.4 - e * 2), -4 - u * 19 - e * 3];
+          fm[i] = u > 0.3 ? "toe" : "flat";
+          thr[i] = 1 + u * 0.22;
+        }
+        // arms swing against the legs
+        el[i] = [d * (P + 5 + e), -64 - v * 3];
+        ha[i] = [d * (P + 2 - e * 5.5), -55 - e * 14 + u * 2];
+        over[i] = back ? u > 0 : e > 0;
+      });
+      if (back) sho += 2;
     }
-    /* arms behind the body */
-    const Yb = low,
-      sk = o.sk || "#a56b43",
-      arm = (d, ex, ey, hx, hy) => {
-        line([d * 20, -61 + Yb, ex, ey], 13, k.j);
-        line([d * 17, -52 + Yb, ex, ey], 0.1, k.trim, 0);
-        line([ex, ey, hx, hy], 8.5, sk);
-        dot(hx, hy, 5.6, o.gl || k.trim);
-      };
-    let front = [];
-    const A = (...z) => front.push(z);
     if (p === "reach" || p === "cheer") {
-      const wv = p === "cheer" ? Math.sin(a * 1.3) * 5 : 0;
-      arm(-1, -30, -78, -22 + wv, -106);
-      arm(1, 30, -78, 22 - wv, -106);
+      const wv = p === "cheer" ? Math.sin((o.a || 0) * 1.3) * 3 : 0;
+      el = p === "cheer" ? [[-P - 8, -86], [P + 8, -86]] : [[-P - 1, -92], [P + 1, -92]];
+      ha = p === "cheer" ? [[-P - 5 + wv, -103], [P + 5 - wv, -103]] : [[-9 + v1 * 2, -106 - v1], [9 + v1 * 2, -106 + v1]];
+      over = [0, 0];
+      if (p === "cheer") {
+        ft = [[-10, -4], [10, -4]];
+        kn = [[-9, -26], [9, -26]];
+      }
+    } else if (p === "carry") {
+      el[1] = [P + 5, -64];
+      ha[1] = back ? [P + 1.5, -51] : [P - 8, -58];
+      over[1] = 1;
     } else if (p === "throw") {
       const v = o.v || 0;
-      A(-1, -29, -52, -24 + v * 4, -40);
-      if (v < 0.5) arm(1, 35, -68, 28, -92);
-      else arm(1, 30, -80, 20, -106);
+      kn = [[-9, -26], [8, -25]];
+      ft = [[-13, -4], [10, -5]];
+      el = [[-P - 5, -64], v < 0.5 ? [P + 9, -80] : [P + 4, -91]];
+      ha = [[-P + 4, -58], v < 0.5 ? [P + 5, -96] : [P - 5, -106]];
+      over = [back ? 0 : 1, 0];
     } else if (p === "qb") {
-      A(-1, -30, -46, -12, -46);
-      A(1, 31, -48, 16, -52);
+      hip = -45;
+      sho = -76;
+      kn = [[-9, -25], [9, -25]];
+      ft = [[-11, -4], [11, -4]];
+      el = [[-P - 3, -62], [P + 6, -64]];
+      ha = back ? [[-6, -70], [P + 1, -76]] : [[-1, -66], [8, -66]];
+      over = back ? [0, 1] : [1, 1];
     } else if (p === "dive") {
-      arm(-1, -24, -84, -16, -112);
-      arm(1, 24, -84, 16, -112);
-    } else if (p === "block") {
-      if (o.b) {
-        arm(-1, -33, -56, -25, -74);
-        arm(1, 33, -56, 25, -74);
-      } else {
-        A(-1, -34, -52, -17, -62);
-        A(1, 34, -52, 17, -62);
-      }
-    } else if (p === "set") {
-      A(-1, -32, -38, -16, -26);
-      A(1, 32, -38, 16, -26);
-    } else if (p === "carry") {
-      A(-1, -34, -48 + sw * 7, -30, -36 + sw * 16);
-      A(1, 31, -48, 15, -50);
-    } else if (p === "kick") {
-      arm(-1, -38, -64, -46, -76);
-      arm(1, 34, -54, 42, -44);
+      kn = [[-6, -26], [8, -27]];
+      ft = [[-8, -5], [13, -9]];
+      fm = ["sole", "sole"];
+      el = [[-P + 1, -94], [P - 1, -94]];
+      ha = [[-9, -112], [9, -110]];
+      over = [0, 0];
     } else if (p === "down") {
-      arm(-1, -34, -70, -40, -90);
-      arm(1, 34, -64, 44, -76);
-    } else {
-      A(-1, -34, -48 + sw * 7, -29, -37 + sw * 17);
-      A(1, 34, -48 - sw * 7, 29, -37 - sw * 17);
+      kn = [[-9, -27], [13, -30]];
+      ft = [[-8, -5], [8, -13]];
+      fm = ["sole", "sole"];
+      el = [[-P - 9, -72], [P + 7, -66]];
+      ha = [[-P - 14, -87], [P + 13, -78]];
+      over = [0, 0];
+    } else if (p === "block") {
+      hip = -41;
+      sho = -69;
+      kn = [[-13, -23], [13 + v1, -23]];
+      ft = [[-14 - v1 * 2, -4 - Math.max(0, v1) * 2], [14 + v1 * 2, -4 - Math.max(0, -v1) * 2]];
+      el = back ? [[-P - 5, -58], [P + 5, -58]] : [[-P - 6, -56], [P + 6, -56]];
+      ha = back ? [[-P + 1, -70 - v1 * 2], [P - 1, -70 + v1 * 2]] : [[-9, -61 - v1 * 2], [9, -61 + v1 * 2]];
+      over = back ? [0, 0] : [1, 1];
+    } else if (p === "kick") {
+      const v = o.kv || 0;
+      kn = [[-7, -26], [8 + v * 7, -26 - v * 17]];
+      ft = [[-7, -4], [11 + v * 14, -13 - v * 46]];
+      fm = ["flat", v < 0.4 ? "sole" : "toe"];
+      el = [[-P - 9, -70], [P + 9, -78]];
+      ha = [[-P - 19, -60], [P + 20, -89]];
+      over = [0, 0];
+    } else if (p === "hold") {
+      // on one knee, hands out to the ball beside him
+      hip = -24;
+      sho = -52;
+      kn = [[-10, -22], [9, -8]];
+      ft = [[-13, -4], [17, -5]];
+      el = [[-P - 5, -39], [6, -40]];
+      ha = [[-P - 12, -27], [-P - 6, -22]];
+      hx = -3;
+    } else if (three) {
+      // three-point stance: hips up, one hand in the grass
+      hip = back ? -39 : -33;
+      sho = back ? -55 : -49;
+      kn = [[-13, -21], [13, -21]];
+      ft = [[-13, -4], [15, -4]];
+      el = [[-P - 2, -31], [P - 1, -26]];
+      ha = [[-12, -22], [P - 5, -5]];
+      over = back ? [0, 0] : [1, 1];
+    } else if (p === "set") {
+      // on his feet, bent at the knees; a receiver stands taller with one foot back
+      const w = B < 0.3;
+      hip = w ? -45 : -39;
+      sho = w ? -73 : -64;
+      kn = w ? [[-7, -25], [8, -27]] : [[-14, -23], [14, -23]];
+      ft = w ? [[-7, -4], [9, -8]] : [[-15, -4], [16, -5]];
+      el = w ? [[-P - 3, -59], [P + 3, -59]] : [[-P - 5, -50], [P + 5, -50]];
+      ha = w ? [[-P + 1, -46], [P - 1, -46]] : [[-P + 5, -36], [P - 5, -36]];
+      over = back ? [0, 0] : [1, 1];
     }
-    if (o.b) front.forEach((z) => arm(...z));
-    /* jersey */
-    c.beginPath();
-    c.moveTo(-14, -74 + Yb);
-    c.quadraticCurveTo(-27, -73 + Yb, -27, -61 + Yb);
-    c.quadraticCurveTo(-23, -52 + Yb, -14, -34 + low);
-    c.lineTo(14, -34 + low);
-    c.quadraticCurveTo(23, -52 + Yb, 27, -61 + Yb);
-    c.quadraticCurveTo(27, -73 + Yb, 14, -74 + Yb);
-    c.closePath();
-    c.lineWidth = 5;
-    c.strokeStyle = INK;
-    c.stroke();
-    c.fillStyle = k.j;
-    c.fill();
-    c.save();
-    c.clip();
-    c.fillStyle = "rgba(0,0,0,.2)";
-    c.fillRect(10, -80, 24, 60);
-    c.fillStyle = "rgba(255,255,255,.2)";
-    c.beginPath();
-    c.ellipse(-13, -70 + Yb, 13, 5, -0.2, 0, TAU);
-    c.fill();
-    c.fillStyle = k.trim;
-    c.fillRect(-20, -39 + low, 40, 6);
-    c.restore();
-    if (h > 34) {
-      c.font = font(27);
-      c.textAlign = "center";
-      c.textBaseline = "alphabetic";
-      c.lineWidth = 2.5;
-      c.strokeStyle = cr(k.num, k.j) > 6 ? "rgba(0,0,0,0)" : "rgba(0,0,0,.4)";
-      c.strokeText(o.n == null ? "" : o.n, 0, -42 + Yb);
-      c.fillStyle = k.num;
-      c.fillText(o.n == null ? "" : o.n, 0, -42 + Yb);
-    }
-    if (!o.b) front.forEach((z) => arm(...z));
-    if (o.ball) {
-      const q = { carry: [17, -53], throw: [27, -100], qb: [15, -58], reach: [0, -110], cheer: [22, -112] }[p] || [17, -52];
-      if (!(p === "throw" && (o.v || 0) > 0.5)) pig(c, q[0], q[1], 9.5, p === "carry" ? 1.1 : -0.7);
-    }
-    /* helmet */
-    const hy = -86 + Yb * 1.25 + (p === "block" ? 3 : 0),
-      hx = o.look ? o.look * 3 : 0;
-    c.beginPath();
-    c.ellipse(hx, hy, 19, 19.5, 0, 0, TAU);
-    c.lineWidth = 5;
-    c.strokeStyle = INK;
-    c.stroke();
-    c.fillStyle = k.h;
-    c.fill();
-    c.save();
-    c.clip();
-    c.fillStyle = "rgba(0,0,0,.24)";
-    c.beginPath();
-    c.ellipse(hx + 13, hy + 6, 13, 21, 0, 0, TAU);
-    c.fill();
-    c.fillStyle = k.st;
-    c.fillRect(hx - 3.5 + (o.look || 0) * 4, hy - 21, 7, o.b ? 42 : 16);
-    c.fillStyle = "rgba(255,255,255,.5)";
-    c.beginPath();
-    c.ellipse(hx - 9, hy - 10, 4.5, 3, -0.7, 0, TAU);
-    c.fill();
-    c.restore();
-    if (o.b) {
-      c.fillStyle = INK;
-      c.beginPath();
-      c.roundRect ? c.roundRect(hx - 10, hy + 14, 20, 6, 3) : c.rect(hx - 10, hy + 14, 20, 6);
-      c.fill();
-    } else {
-      const lx = hx + (o.look || 0) * 5;
-      c.fillStyle = INK;
-      c.beginPath();
-      c.ellipse(lx, hy + 5, 14, 12.5, 0, 0, TAU);
-      c.fill();
-      c.fillStyle = sk;
-      c.beginPath();
-      c.ellipse(lx, hy + 4, 11.5, 10, 0, 0, TAU);
-      c.fill();
-      if (h > 30) {
-        c.fillStyle = "#fff";
-        c.fillRect(lx - 8, hy - 0.5, 6, 4);
-        c.fillRect(lx + 2, hy - 0.5, 6, 4);
-        c.fillStyle = INK;
-        c.fillRect(lx - 5.5 + (o.look || 0) * 1.5, hy, 2.8, 4);
-        c.fillRect(lx + 3.4 + (o.look || 0) * 1.5, hy, 2.8, 4);
-        line([lx - 9, hy - 4, lx - 2, hy - 2], 2, INK, 0);
-        line([lx + 9, hy - 4, lx + 2, hy - 2], 2, INK, 0);
+    hy = three ? (back ? sho - 7 : sho - 1) : sho - 11.6 + (p === "block" || (p === "set" && B >= 0.3) ? 2 : 0) + (run && back ? 1 : 0);
+
+    /* legs */
+    const socks = B > 0.6 || n % 4 === 1 ? 0.08 : 0.42; // where the sock starts below the knee
+    const leg = (i) => {
+      const d = i ? 1 : -1,
+        H0 = [d * W * 0.52, hip],
+        K = kn[i],
+        F = ft[i],
+        q = thr[i],
+        cut = lerp(K, F, socks),
+        bare = socks > 0.2 && Math.abs(F[1] - K[1]) > 9;
+      limb([
+        ...(bare ? [[K, cut, 3.9 * T, 4.4 * T, sk, 0.3], [cut, F, 4.4 * T, 2.7 * T, SO, 0.7 * T]] : [[K, F, 4.1 * T, 2.7 * T, SO, 1.7 * T]]),
+        [H0, K, 6.4 * T, 4.6 * T * q, PT, 1.2 * T],
+      ]);
+      if (fine) band(K, F, bare ? socks + 0.06 : 0.5, 4.3 * T, 1.7, k.trim);
+      if (mid) {
+        // pant stripe down the outside, knee and thigh pads
+        const o1 = [H0[0] + d * 4.4 * T, H0[1] + 1],
+          o2 = [K[0] + d * 3 * T * q, K[1] - 2.4];
+        stripe(o1, o2, 2.2, k.st === k.p ? k.trim : k.sock === k.p ? k.trim : k.sock);
+        if (fine && !back) {
+          c.strokeStyle = PT.d;
+          c.lineWidth = 0.9;
+          c.beginPath();
+          const t = lerp(H0, K, 0.52);
+          c.ellipse(t[0] - d * 0.6, t[1], 3 * T, 4.2 * T, 0, 0.2, 2.6);
+          c.moveTo(K[0] - 2.6 * T, K[1] + 1.4 * T);
+          c.quadraticCurveTo(K[0], K[1] + 3.4 * T, K[0] + 2.6 * T, K[1] + 1.4 * T);
+          c.stroke();
+        } else if (fine) {
+          c.strokeStyle = PT.d;
+          c.lineWidth = 1;
+          c.beginPath();
+          c.moveTo(K[0] - 2.8 * T, K[1] - 1.4);
+          c.quadraticCurveTo(K[0], K[1] + 0.6, K[0] + 2.8 * T, K[1] - 1.4);
+          c.stroke();
+        }
       }
-      c.strokeStyle = INK;
-      c.lineWidth = 5;
-      const bars = () => {
+      cleat(F, d, fm[i]);
+    };
+    const cleat = (F, d, m) => {
+      const [x, y] = F;
+      c.beginPath();
+      if (m === "sole") c.ellipse(x, y + 0.6, 3.3 * T, 5.4, d * 0.12, 0, TAU);
+      else if (m === "toe") {
+        c.moveTo(x - 3 * T, y - 1);
+        c.quadraticCurveTo(x - 3.6 * T, y + 7, x + d * 0.6, y + 7.4);
+        c.quadraticCurveTo(x + 3.6 * T, y + 7, x + 3 * T, y - 1);
+        c.closePath();
+      } else {
+        c.moveTo(x - d * 3 * T, y - 1.6);
+        c.lineTo(x - d * 3.5 * T, y + 4);
+        c.lineTo(x + d * (back ? 5 : 6.6) * T, y + 4);
+        c.quadraticCurveTo(x + d * (back ? 5 : 6.4) * T, y + 0.8, x + d * 3 * T, y - 1.6);
+        c.closePath();
+      }
+      ink();
+      c.fillStyle = m === "sole" ? "#3a414c" : SH.c;
+      c.fill();
+      if (m === "sole") {
+        if (fine) {
+          c.fillStyle = "#c9ced6";
+          for (const [a, b] of [[-1.3, -2.4], [1.3, -2.4], [-1.4, 0.6], [1.4, 0.6], [-1, 3.6], [1, 3.6]]) c.fillRect(x + a * T - 0.6, y + b - 0.1, 1.2, 1.2);
+        }
+      } else if (m === "flat") {
+        c.fillStyle = "#1b2028";
+        c.fillRect(Math.min(x - d * 3.5 * T, x + d * 5 * T), y + 2.8, 8.5 * T, 1.4);
+        if (fine) stripe([x + d * 0.5, y - 0.6], [x + d * 2.6 * T, y + 2.2], 1.3, k.trim);
+      } else {
+        c.fillStyle = SH.d;
         c.beginPath();
-        c.moveTo(lx - 14, hy + 6);
-        c.quadraticCurveTo(lx, hy + 11, lx + 14, hy + 6);
-        c.moveTo(lx - 12, hy + 12);
-        c.quadraticCurveTo(lx, hy + 18, lx + 12, hy + 12);
-        c.moveTo(lx, hy + 8);
-        c.lineTo(lx, hy + 16);
-        c.stroke();
+        c.ellipse(x + 1.6 * L, y + 4, 1.4, 3, 0, 0, TAU);
+        c.fill();
+      }
+    };
+    /* arms: jersey sleeve with stripes to the middle of the biceps, bare arm, wrist tape, glove */
+    const wear = n % 5, // 0 long sleeve on the right, 1 and 2 wrist tape, 3 elbow band, 4 bare
+      arm = (i) => {
+        const d = i ? 1 : -1,
+          S0 = [d * (P - 3.2), sho + 4.6],
+          E = el[i],
+          H = ha[i],
+          m = lerp(S0, E, 0.56),
+          lo = wear === 0 && i ? tone(lum(k.j) > 0.5 ? k.trim : "#f2f2ee") : sk;
+        limb([
+          [E, H, 3.5 * T, 2.3 * T, lo, 1 * T],
+          [S0, E, 4.6 * T, 3.4 * T, lo, 0.7 * T],
+          [S0, m, 5.6 * T, 4.9 * T, J, 0.2],
+        ]);
+        if (mid) {
+          band(S0, m, 1.18, 4.5 * T, 1.9, k.trim);
+          if (fine) {
+            band(S0, m, 0.74, 4.9 * T, 1.3, k.trim);
+            if (wear === 1 || wear === 2) band(E, H, 0.72, 2.7 * T, 3, "#f4f4f0");
+            if (wear === 3) band(E, H, 0.1, 3.5 * T, 2, k.trim);
+          }
+        }
+        // glove
+        const g = 3.1 * T,
+          a = Math.atan2(H[1] - E[1], H[0] - E[0]);
+        c.beginPath();
+        c.ellipse(H[0], H[1], g * 1.22, g, a, 0, TAU);
+        const open = p === "reach" || p === "dive" || (p === "block" && !back) || p === "cheer";
+        if (open && mid) for (const f of [-0.75, -0.25, 0.25, 0.75]) seg(H, [H[0] + Math.cos(a + f) * g * 2, H[1] + Math.sin(a + f) * g * 2], 0.9, 0.85);
+        ink();
+        c.fillStyle = GL.c;
+        c.fill();
+        c.fillStyle = GL.d;
+        c.beginPath();
+        c.ellipse(H[0] + g * 0.4 * L, H[1] + g * 0.35, g * 0.7, g * 0.55, a, 0, TAU);
+        c.fill();
       };
-      bars();
-      c.lineWidth = 2.4;
-      c.strokeStyle = cr(k.st, "#a56b43") > 1.6 ? k.st : "#e8ebee";
-      bars();
+    /* helmet */
+    const R = 7.9,
+      helmet = () => {
+        c.save();
+        c.translate(hx, hy);
+        c.scale(0.9, 0.9);
+        c.translate(-hx, -hy);
+        const look = o.look || 0,
+          shell = () => {
+            c.beginPath();
+            c.moveTo(hx - R * 0.8, hy + 6.6);
+            c.bezierCurveTo(hx - R * 1.28, hy + 1, hx - R * 1.12, hy - 9.2, hx, hy - 9.2);
+            c.bezierCurveTo(hx + R * 1.12, hy - 9.2, hx + R * 1.28, hy + 1, hx + R * 0.8, hy + 6.6);
+            c.quadraticCurveTo(hx, hy + 8.6, hx - R * 0.8, hy + 6.6);
+            c.closePath();
+          };
+        shell();
+        ink();
+        shell();
+        c.fillStyle = HE.c;
+        c.fill();
+        // shadow plane
+        c.beginPath();
+        c.moveTo(hx + 2.4 * L, hy - 8.8);
+        c.bezierCurveTo(hx + R * 1.16 * L, hy - 8.4, hx + R * 1.24 * L, hy + 1, hx + R * 0.8 * L, hy + 6.6);
+        c.quadraticCurveTo(hx + R * 0.4 * L, hy + 7.8, hx + 1 * L, hy + 7.7);
+        c.bezierCurveTo(hx + 5.4 * L, hy + 3, hx + 5.6 * L, hy - 4, hx + 2.4 * L, hy - 8.8);
+        c.fillStyle = HE.d;
+        c.fill();
+        // center stripe, bending with the shell
+        const sx = hx + look * 2.6;
+        c.beginPath();
+        c.moveTo(hx + look, hy - 9);
+        c.quadraticCurveTo(sx + look * 1.2, hy - 5, sx + look * 1.4, back ? hy + 7.4 : hy - 2.4);
+        c.lineCap = "butt";
+        c.lineWidth = 3;
+        c.strokeStyle = k.st;
+        c.stroke();
+        c.lineCap = "round";
+        if (mid) {
+          c.fillStyle = "rgba(255,255,255,.72)";
+          c.beginPath();
+          c.ellipse(hx - 4 * L, hy - 5, 2.3, 1.2, -0.75 * L, 0, TAU);
+          c.fill();
+        }
+        if (back) {
+          if (mid) {
+            c.strokeStyle = "rgba(0,0,0,.45)";
+            c.lineWidth = 1;
+            c.beginPath();
+            c.moveTo(hx - R * 0.72, hy + 4.4);
+            c.quadraticCurveTo(hx, hy + 6.4, hx + R * 0.72, hy + 4.4);
+            c.stroke();
+          }
+          c.restore();
+          return;
+        }
+        // the open front, a face in shade, then the cage
+        const x = hx + look * 2.4;
+        c.beginPath();
+        c.moveTo(x - 5.6, hy - 2.6);
+        c.quadraticCurveTo(x, hy - 4.4, x + 5.6, hy - 2.6);
+        c.quadraticCurveTo(x + 6.2, hy + 4, x + 3.6, hy + 8);
+        c.quadraticCurveTo(x, hy + 9.8, x - 3.6, hy + 8);
+        c.quadraticCurveTo(x - 6.2, hy + 4, x - 5.6, hy - 2.6);
+        c.fillStyle = INK;
+        c.fill();
+        c.beginPath();
+        c.moveTo(x - 4.6, hy - 1.6);
+        c.quadraticCurveTo(x, hy - 3, x + 4.6, hy - 1.6);
+        c.quadraticCurveTo(x + 5, hy + 4, x + 2.8, hy + 7.2);
+        c.quadraticCurveTo(x, hy + 8.8, x - 2.8, hy + 7.2);
+        c.quadraticCurveTo(x - 5, hy + 4, x - 4.6, hy - 1.6);
+        c.fillStyle = sk.c;
+        c.fill();
+        c.beginPath();
+        c.moveTo(x - 4.6, hy - 1.6);
+        c.quadraticCurveTo(x, hy - 3, x + 4.6, hy - 1.6);
+        c.quadraticCurveTo(x + 5, hy + 4, x + 2.8, hy + 7.2);
+        c.quadraticCurveTo(x + 2.2, hy + 2, x + 1.4, hy + 0.6);
+        c.lineTo(x - 4.7, hy + 0.4);
+        c.closePath();
+        c.fillStyle = sk.d;
+        c.fill();
+        if (fine) {
+          const e = look * 0.6;
+          c.fillStyle = "#f4efe8";
+          c.fillRect(x - 3.6, hy - 0.2, 2.4, 1.3);
+          c.fillRect(x + 1.2, hy - 0.2, 2.4, 1.3);
+          c.fillStyle = INK;
+          c.fillRect(x - 2.8 + e, hy - 0.3, 1.1, 1.5);
+          c.fillRect(x + 1.8 + e, hy - 0.3, 1.1, 1.5);
+          c.fillRect(x - 3.9, hy - 1.2, 3, 0.8);
+          c.fillRect(x + 0.9, hy - 1.2, 3, 0.8);
+        }
+        const bar = () => {
+          c.beginPath();
+          c.moveTo(x - 6.4, hy + 2.4);
+          c.quadraticCurveTo(x, hy + 4.6, x + 6.4, hy + 2.4);
+          c.moveTo(x - 5.6, hy + 5.2);
+          c.quadraticCurveTo(x, hy + 8.4, x + 5.6, hy + 5.2);
+          if (fine) {
+            c.moveTo(x - 4, hy + 8);
+            c.quadraticCurveTo(x, hy + 11, x + 4, hy + 8);
+            if (B > 0.6) {
+              c.moveTo(x, hy - 3);
+              c.lineTo(x, hy + 9);
+            } else {
+              c.moveTo(x - 1.8, hy + 3.4);
+              c.lineTo(x - 1.6, hy + 9);
+              c.moveTo(x + 1.8, hy + 3.4);
+              c.lineTo(x + 1.6, hy + 9);
+            }
+          }
+          c.stroke();
+        };
+        c.strokeStyle = INK;
+        c.lineWidth = Math.max(1.9, 1.3 / s);
+        bar();
+        c.lineWidth = Math.max(1, 0.8 / s);
+        c.strokeStyle = cr(k.st, o.sk || "#a56b43") > 1.8 ? k.st : "#e8ebee";
+        bar();
+        c.restore();
+      };
+    /* body: pads, chest and the taper to the belt, as one outline */
+    const mY = (sho + hip) / 2,
+      bl = W + B * 2.6, // a lineman carries it in front
+      side = (d) => {
+        // from the neck out over the pads and down to the belt
+        c.quadraticCurveTo(d * 9, sho - 3, d * (P - 5), sho - 2.2);
+        c.quadraticCurveTo(d * (P + 1), sho - 1.4, d * (P + 1), sho + 5);
+        c.quadraticCurveTo(d * (P + 0.6), sho + 9, d * (P - 3), sho + 11);
+        c.quadraticCurveTo(d * bl, mY + 3, d * W, hip);
+      },
+      torso = () => {
+        c.beginPath();
+        c.moveTo(-4.6, sho - 5);
+        side(-1);
+        c.lineTo(W, hip);
+        c.quadraticCurveTo(bl, mY + 3, P - 3, sho + 11);
+        c.quadraticCurveTo(P + 0.6, sho + 9, P + 1, sho + 5);
+        c.quadraticCurveTo(P + 1, sho - 1.4, P - 5, sho - 2.2);
+        c.quadraticCurveTo(9, sho - 3, 4.6, sho - 5);
+        c.closePath();
+      },
+      seat = () => {
+        c.beginPath();
+        c.moveTo(-W, hip - 3);
+        c.quadraticCurveTo(-W - 2.4 * T, hip + 3, -W - 0.6 * T, hip + 8);
+        c.quadraticCurveTo(-W * 0.4, hip + 11 * T, 0, hip + 8.6);
+        c.quadraticCurveTo(W * 0.4, hip + 11 * T, W + 0.6 * T, hip + 8);
+        c.quadraticCurveTo(W + 2.4 * T, hip + 3, W, hip - 3);
+        c.closePath();
+      };
+    const pants = () => {
+      seat();
+      if (back) ink();
+      c.fillStyle = PT.c;
+      c.fill();
+      c.beginPath();
+      c.moveTo(W * 0.5 * L, hip - 2);
+      c.quadraticCurveTo(W * 0.9 * L, hip + 4, W * 0.34 * L, hip + 9);
+      c.lineTo((W + 0.4) * L, hip + 8);
+      c.quadraticCurveTo((W + 2.2 * T) * L, hip + 3, W * L, hip - 2);
+      c.fillStyle = PT.d;
+      c.fill();
+      if (mid) {
+        c.strokeStyle = back ? INK : PT.d;
+        c.lineWidth = 1;
+        c.beginPath();
+        c.moveTo(0, hip + (back ? 1 : 3));
+        c.lineTo(0, hip + 8.4);
+        c.stroke();
+      }
+    };
+    const shirt = () => {
+      // neck and traps
+      if (!three) {
+      c.beginPath();
+      seg([hx * 0.6, hy + 4], [0, sho + 1], 4.6 * T, 6 * T);
+      ink();
+      c.fillStyle = sk.d;
+      c.fill();
+      }
+      torso();
+      ink();
+      torso();
+      c.fillStyle = J.c;
+      c.fill();
+      // shadow plane down the far side
+      c.fillStyle = J.d;
+      c.beginPath();
+      c.moveTo((P - 3) * L, sho - 1.8);
+      c.quadraticCurveTo((P + 1) * L, sho - 1, (P + 1) * L, sho + 5);
+      c.quadraticCurveTo((P + 0.6) * L, sho + 9, (P - 3) * L, sho + 11);
+      c.quadraticCurveTo(bl * L, mY + 3, W * L, hip);
+      c.lineTo(W * 0.3 * L, hip);
+      c.quadraticCurveTo(W * 0.95 * L, mY + 2, (P - 7) * L, sho + 9);
+      c.quadraticCurveTo((P - 2) * L, sho + 5, (P - 3) * L, sho - 1.8);
+      c.fill();
+      // shade under the helmet
+      c.beginPath();
+      c.ellipse(hx + 1.2 * L, sho - 1.4, 8.4, 3, 0, 0, Math.PI);
+      c.fill();
+      if (mid) {
+        c.strokeStyle = J.l;
+        c.lineWidth = 1.7;
+        c.beginPath();
+        c.moveTo(-(P - 0.6) * L, sho + 3.6);
+        c.quadraticCurveTo(-(P - 1) * L, sho - 0.4, -(P - 6) * L, sho - 0.7);
+        c.stroke();
+        // collar, belt
+        c.strokeStyle = k.trim;
+        c.lineWidth = 1.9;
+        c.beginPath();
+        c.moveTo(-5.8, sho - 3.6);
+        c.quadraticCurveTo(0, sho + (back ? 0 : 5), 5.8, sho - 3.6);
+        c.stroke();
+        stripe([-W + 0.2, hip - 0.6], [W - 0.2, hip - 0.6], 2.4, k.trim === k.j ? INK : k.trim);
+      }
+      if (fine) {
+        // cloth pulling in to the belt
+        c.strokeStyle = J.d;
+        c.lineWidth = 1.1;
+        c.beginPath();
+        c.moveTo(-(P - 4.4) * L, sho + 11.5);
+        c.quadraticCurveTo(-(P - 7) * L, sho + 14, -(P - 9) * L, sho + 14.4);
+        c.moveTo(-(W - 1) * L, hip - 6);
+        c.quadraticCurveTo(-(W - 4) * L, hip - 3.6, -(W - 6) * L, hip - 3.4);
+        c.moveTo(-(W - 2.6) * L, hip - 10);
+        c.quadraticCurveTo(-(W - 5) * L, hip - 7.6, -(W - 8) * L, hip - 7);
+        c.stroke();
+        if (!back) {
+          // the buckle
+          c.fillStyle = "#d9dde2";
+          c.fillRect(-1.6, hip - 1.6, 3.2, 2);
+        } else if (n % 5 === 2 && B < 0.6) {
+          // towel at the back
+          c.beginPath();
+          c.moveTo(-3.6, hip - 0.4);
+          c.lineTo(-4.8 - sw, hip + 11);
+          c.lineTo(-0.2 - sw, hip + 11.6);
+          c.lineTo(0.2, hip - 0.4);
+          c.closePath();
+          c.lineWidth = 1.4;
+          c.strokeStyle = INK;
+          c.stroke();
+          c.fillStyle = "#f4f4f0";
+          c.fill();
+        }
+      }
+      if (mid && o.n != null && !three) {
+        const z = 20 + B * 3;
+        c.save();
+        c.translate(0, sho + 20.5 + B);
+        c.font = font(z);
+        c.textAlign = "center";
+        c.textBaseline = "alphabetic";
+        if (cr(k.num, k.j) <= 6) {
+          c.lineWidth = 1.8;
+          c.strokeStyle = "rgba(0,0,0,.45)";
+          c.strokeText(o.n, 0, 0);
+        }
+        c.fillStyle = k.num;
+        c.fillText(o.n, 0, 0);
+        c.restore();
+      }
+    };
+
+    /* put him together from the far parts to the near ones */
+    const first = back ? (ft[0][1] < ft[1][1] ? 1 : 0) : kn[0][1] < kn[1][1] ? 1 : 0;
+    const legs = () => {
+      seat();
+      ink();
+      leg(first);
+      leg(1 - first);
+      pants();
+    };
+    // the shoulders turn against the hips
+    const tilt = run ? sw * 0.07 : p === "block" || p === "set" ? v1 * 0.05 : p === "throw" ? -0.09 : p === "kick" ? 0.1 : 0,
+      sway = run ? sw * 0.05 : p === "block" ? v1 * 0.06 : p === "kick" ? 0.12 : p === "throw" ? 0.06 : 0,
+      top = (f) => {
+        c.save();
+        c.transform(1, tilt, sway, 1, -sway * hip, 0);
+        f();
+        c.restore();
+      };
+    top(() => [0, 1].forEach((i) => over[i] || arm(i)));
+    if (three && back) {
+      // hips toward us, helmet beyond the shoulders
+      helmet();
+      shirt();
+      legs();
+    } else {
+      legs();
+      top(() => {
+        shirt();
+        helmet();
+      });
     }
+    const ball = () => {
+      if (!o.ball || (p === "throw" && (o.v || 0) > 0.5)) return;
+      const q = { carry: back ? [P + 2.4, -59] : [P - 6, -64], throw: [P + 4, -101], qb: back ? [P + 2, -82] : [4, -71], reach: [0, -112], cheer: [P + 6, -109] }[p] || [P, -56];
+      pig(c, q[0], q[1], 5.6, p === "carry" ? 1.15 : p === "reach" ? 0.2 : -0.75);
+    };
+    top(() => {
+      const under = (p === "carry" && !back) || p === "qb";
+      if (under) ball();
+      [0, 1].forEach((i) => over[i] && arm(i));
+      if (!under) ball();
+    });
     c.restore();
   }
   // the ball
@@ -1000,8 +1568,8 @@ const ARCADE = (() => {
     c.restore();
   }
 
-  /* ---------- the four moments ---------- */
-  // Each scene is {init, step, draw, tap, key}. step and the inputs never touch the canvas, so tests can play them blind.
+  /* ---------- the moments on the field ---------- */
+  // Each scene is {init, step, draw, tap, key}, and drag, up and keyup where a thumb or a key is held. step and the inputs never touch the canvas, so tests can play them blind.
   // A scene ends by setting S.q; the overlay then asks the game what happened and hands it back as S.out for the finish.
   const lv = (S, a, b, c) => [a, b, c][S.diff];
   // jersey numbers that suit the position
@@ -1219,6 +1787,7 @@ const ARCADE = (() => {
             man(c, X, Y, S.mh * k, {
               k: K.off,
               n: 50 + ((i * 7 + S.seed) % 29),
+              bd: 1,
               sk: SK[(i * 5 + S.seed) % 6],
               b: 1,
               p: t < 0.05 ? "set" : "block",
@@ -1721,7 +2290,7 @@ const ARCADE = (() => {
           1,
           () => {
             const [X, Y, k] = at(S, x, 1);
-            man(c, X, Y, S.mh * k * 0.9, { k: K.off, n: 60 + i * 5, sk: SK[(i + S.seed) % 6], b: 1, p: fin ? "block" : "set" });
+            man(c, X, Y, S.mh * k * 0.9, { k: K.off, n: 60 + i * 5, bd: 1, sk: SK[(i + S.seed) % 6], b: 1, p: fin ? "block" : "set" });
           },
         ]);
         if (i < 6)
@@ -1732,6 +2301,7 @@ const ARCADE = (() => {
               man(c, X, Y, S.mh * k * 0.9, {
                 k: K.def,
                 n: 91 + i,
+                bd: 1,
                 sk: SK[(i * 3 + S.seed) % 6],
                 p: fin && ft < 0.7 ? "reach" : "set",
                 up: fin && ft < 0.6 ? Math.sin(cl(ft / 0.6, 0, 1) * Math.PI) * 26 : 0,
@@ -1744,7 +2314,7 @@ const ARCADE = (() => {
         -0.1,
         () => {
           const [X, Y, k] = at(S, 1.35, -0.1);
-          man(c, X, Y, S.mh * k * 0.72, { k: K.off, n: 12, sk: SK[S.seed % 6], p: "set", look: -1 });
+          man(c, X, Y, S.mh * k, { k: K.off, n: 12, sk: SK[S.seed % 6], p: "hold", look: -1 });
         },
       ]);
       P_.push([
@@ -1968,6 +2538,7 @@ const ARCADE = (() => {
             man(c, X, Y, S.mh * k, {
               k: K.off,
               n: 58 + i * 4,
+              bd: 1,
               sk: SK[(i * 5 + S.seed) % 6],
               p: t < 0.05 ? "set" : pull > 0.1 ? "run" : "block",
               a: S.ct * 12,
@@ -2143,7 +2714,611 @@ const ARCADE = (() => {
     },
   };
 
-  /* ---------- two short ones for the week: a blocking sled and a tape to watch ---------- */
+  /* ---------- three more for the field, each with its own thumb ---------- */
+  // Return: hold and steer. Five walls of blockers, one way through each.
+  SC.ret = {
+    how: "Hold your thumb down and slide it. The returner follows it into the gold gap in every wall.",
+    keys: "Hold the left and right arrows to steer",
+    init(S) {
+      const e = cl((S.r.rb - S.r.rd) / 30, -0.5, 0.6);
+      if (S.g0 == null) S.g0 = S.goal;
+      if (S.g0 < 76) S.bare = 1;
+      S.goal = Math.max(76, S.g0);
+      S.los = S.fd = null;
+      S.cz = -11;
+      S.cx = 0;
+      S.z = S.x = S.tx = S.vx = S.dir = S.sc = S.slow = 0;
+      S.hp = 1;
+      S.sp = lv(S, 9, 9.8, 10.6);
+      S.xr = 5.4 * S.wx;
+      const w = lv(S, 1.8, 1.42, 1.15) * S.wx ** 0.6 * (1 + e * 0.3) * (S.pw === "wall" ? 1.45 : 1);
+      let g = 0;
+      S.wv = [0, 1, 2, 3, 4].map((i) => {
+        // the next gap is always a real move away from the last one, never out of reach
+        const d = S.xr * (0.55 + hsh(S.seed, 60 + i) * 0.5),
+          s = Math.abs(g) > S.xr * 0.4 ? -Math.sign(g) : hsh(S.seed, 70 + i) < 0.5 ? -1 : 1;
+        g = cl(g + s * d, -S.xr * 0.86, S.xr * 0.86);
+        return { z: 15 + i * 10.5, g, w, k: i, m: i > 1 ? lv(S, 0, 0.45, 0.8) * S.wx : 0, d: 0 };
+      });
+      S.hint = "Slide to the gold gap";
+    },
+    gx: (S, r) => cl(r.g + Math.sin(S.t * 1.7 + r.k * 2) * r.m, -S.xr, S.xr),
+    step(S, dt) {
+      if (S.q != null) return;
+      if (S.slow > 0) S.slow -= dt;
+      if (S.t > 0.45) S.z += S.sp * (S.slow > 0 ? 0.45 : 1) * dt;
+      if (S.dir) S.tx = cl(S.tx + S.dir * 12 * S.wx * dt, -S.xr, S.xr);
+      const x0 = S.x,
+        m = dt * 10.5 * S.wx;
+      S.x += cl(S.tx - S.x, -m, m);
+      S.vx += ((dt ? (S.x - x0) / dt : 0) - S.vx) * Math.min(1, dt * 14);
+      S.cz = S.z - 11;
+      S.cx = S.x * 0.22;
+      const r = S.wv.find((r) => !r.d);
+      if (!r || S.z < r.z - 0.3) return;
+      r.d = 1;
+      const off = Math.abs(S.x - this.gx(S, r));
+      if (off < r.w * 0.8) {
+        S.sc += 0.19;
+        S.pop = ["Clean", "Through", "Found the seam", "Still going", "Daylight"][r.k];
+        sfx("tick");
+      } else if (off < r.w * 1.2) {
+        S.sc += 0.1;
+        S.pop = "Squeezed by";
+        sfx("cut");
+      } else {
+        S.bump = 1;
+        sfx("hit");
+        if (S.hp-- > 0) {
+          S.slow = 0.5;
+          S.pop = "Spins off him";
+        } else {
+          S.q = cl(0.05 + S.sc, 0, 1);
+          S.end = "tackle";
+          S.word = "Wrapped up";
+          return;
+        }
+      }
+      if (r.k > 3) {
+        S.q = cl(0.05 + S.sc, 0, 1);
+        S.end = "free";
+      }
+    },
+    drag(S, X) {
+      S.tx = cl((X / S.W - 0.5) * 2.5 * S.xr, -S.xr, S.xr);
+    },
+    tap(S, X) {
+      this.drag(S, X);
+    },
+    key(S, k) {
+      const d = k === "ArrowLeft" || k === "a" ? -1 : k === "ArrowRight" || k === "d" ? 1 : 0;
+      if (!d) return;
+      if (S.dir !== d) S.tx = S.x;
+      S.dir = d;
+      S.tx = cl(S.tx + d * 0.7 * S.wx, -S.xr, S.xr);
+    },
+    keyup(S, k) {
+      if (S.dir === { ArrowLeft: -1, a: -1, ArrowRight: 1, d: 1 }[k]) S.dir = 0;
+    },
+    draw(S, c) {
+      const K = S.kit,
+        P_ = [],
+        fin = S.q != null,
+        ft = S.ft || 0,
+        td = S.out && S.out.td,
+        nx = S.wv.find((r) => !r.d),
+        z = S.z + (fin && S.end === "free" ? Math.min(ft, td ? 1.6 : 0.8) * S.sp * 0.8 : 0);
+      if (fin && S.end === "free" && !S.calm) S.cz = z - 11;
+      S.wv.forEach((r) => {
+        const g = this.gx(S, r),
+          d = r.z - S.z;
+        if (d < -0.9 || d > 34) return;
+        if (!r.d && (S.pw === "eye" || r === nx) && !fin) {
+          // the way through, painted on the grass
+          const [a, b, e, f0] = [
+            [g - r.w, r.z - 5.5],
+            [g + r.w, r.z - 5.5],
+            [g + r.w * 0.85, r.z + 2],
+            [g - r.w * 0.85, r.z + 2],
+          ].map((p) => at(S, p[0], p[1]));
+          c.fillStyle = `rgba(255,205,20,${0.78 + Math.sin(S.ct * 11) * 0.12})`;
+          c.beginPath();
+          [a, b, e, f0].forEach((p) => c.lineTo(p[0], p[1]));
+          c.closePath();
+          c.fill();
+          c.lineWidth = 3;
+          c.strokeStyle = "#fff";
+          c.stroke();
+          const [X, Y, k] = at(S, g, r.z, S.mh * 1.25);
+          arrow2(c, X, Y - Math.abs(Math.sin(S.ct * 8)) * 8, Math.max(9, k * 0.62));
+        }
+        // each wall is pairs of blockers and tacklers, with the pair at the gap missing
+        const n = Math.ceil((S.xr * 2 + 5) / (2.5 * S.wx ** 0.5));
+        for (let i = 0; i <= n; i++) {
+          const x0 = -S.xr - 2.5 + (i * (S.xr * 2 + 5)) / n,
+            o = x0 - g;
+          if (Math.abs(o) < r.w * 0.75 + 0.35) continue;
+          const x = Math.abs(o) < r.w + 1.1 ? g + Math.sign(o) * (r.w + 1.1) : x0,
+            wob = Math.sin(S.ct * 9 + i * 2 + r.k) * 0.08,
+            id = i * 5 + r.k * 3 + S.seed;
+          P_.push([
+            r.z + 0.5,
+            () => {
+              const [X, Y, k] = at(S, x + wob, r.z + 0.5);
+              man(c, X, Y, S.mh * k, { k: K.def, n: 20 + (id % 38), sk: SK[id % 6], p: d > 20 ? "run" : "block", a: S.ct * 12 + i, look: cl((S.x - x) * 0.3, -1, 1) });
+            },
+          ]);
+          if (d < 24)
+            P_.push([
+              r.z - 0.5,
+              () => {
+                const [X, Y, k] = at(S, x - wob, r.z - 0.5);
+                man(c, X, Y, S.mh * k, { k: K.off, n: 30 + ((id * 3) % 27), sk: SK[(id + 2) % 6], b: 1, p: "block" });
+              },
+            ]);
+        }
+      });
+      const down = fin && !td && (S.end === "tackle" ? ft > 0.12 : ft > 0.75);
+      P_.push([
+        z,
+        () => {
+          const [X, Y, k] = at(S, S.x, z),
+            ln = cl(S.vx / (24 * S.wx), -0.36, 0.36);
+          if (!S.calm && !fin && S.z > 1)
+            for (let i = 1; i < 4; i++) {
+              c.globalAlpha = 0.17 - i * 0.04;
+              man(c, X - ln * i * k * 0.9, Y + i * 6, S.mh * k, { k: K.off, b: 1, p: "carry", a: S.ct * 15 - i * 0.4, ns: 1 });
+            }
+          c.globalAlpha = 1;
+          const early = S.t < 0.4;
+          man(c, X, Y, S.mh * k * 1.06, {
+            k: K.off,
+            n: nums(S.pl.rb, 2),
+            sk: skin(S.pl.rb, 2),
+            b: 1,
+            p: down ? "down" : td && ft > 0.9 ? "cheer" : early ? "reach" : "carry",
+            a: early ? 0 : S.ct * 15,
+            ball: !early || S.t > 0.3,
+            lean: down ? 0 : ln,
+            d: 1,
+          });
+          if (early && S.t < 0.3) pig(c, X, Y - S.mh * k * (1.2 + (0.3 - S.t) * 5), k * 0.42, S.ct * 8);
+        },
+      ]);
+      if (down || (S.end === "tackle" && fin))
+        P_.push([
+          z - 0.1,
+          () => {
+            const v = ease(ft / 0.2),
+              [X, Y, k] = at(S, S.x - 2.6 + v * 1.3, z - 0.1);
+            man(c, X, Y, S.mh * k, { k: K.def, n: 41, sk: SK[S.seed % 6], p: "dive", d: 1 });
+          },
+        ]);
+      P_.sort((a, b) => b[0] - a[0]).forEach((q) => q[1]());
+      if (S.bump) {
+        S.bump = 0;
+        const [X, Y] = at(S, S.x, S.z + 0.6, 1.8);
+        burst(S, X, Y, 20, ["#fff", "#ffb51f", K.off.trim], 360);
+        S.shake = 0.28;
+      }
+      // the thumb strip: where you are, and where the gap is
+      if (!fin && S.phase !== "ready") {
+        const w = Math.min(S.W * 0.8, 520),
+          y = S.H - 92,
+          X = (x) => S.W / 2 + (x / S.xr) * w * 0.5;
+        c.fillStyle = "rgba(8,12,18,.78)";
+        c.beginPath();
+        c.roundRect ? c.roundRect(S.W / 2 - w / 2 - 18, y - 13, w + 36, 26, 13) : c.rect(S.W / 2 - w / 2 - 18, y - 13, w + 36, 26);
+        c.fill();
+        if (nx) {
+          const g = this.gx(S, nx),
+            h = (nx.w / S.xr) * w * 0.5;
+          c.fillStyle = "#ffd21f";
+          c.fillRect(X(g) - h, y - 7, h * 2, 14);
+        }
+        c.beginPath();
+        c.arc(X(S.x), y, 15, 0, TAU);
+        c.fillStyle = "#fff";
+        c.fill();
+        c.lineWidth = 5;
+        c.strokeStyle = INK;
+        c.stroke();
+      }
+    },
+    fin: (S) => (S.end === "free" ? 1.5 : 1),
+    bot(S, sk) {
+      const r = S.wv.find((r) => !r.d);
+      if (!r) return;
+      if (r.jt == null) r.jt = (R() - 0.5) * 2 * (1 - sk) * r.w * 3.4;
+      S.tx = cl(this.gx(S, r) + r.jt, -S.xr, S.xr);
+    },
+  };
+
+  // Jump ball: slide under it, then let go to jump.
+  SC.jump = {
+    how: "Slide your thumb to stay under the ball. Let go to jump when the ring turns gold.",
+    keys: "Arrows slide, Space jumps",
+    init(S) {
+      const e = cl((S.r.wr - S.r.pd) / 30, -0.5, 0.6);
+      if (S.g0 == null) S.g0 = S.goal;
+      S.hail = S.g0 < 36 || (G.live && G.live.dec && G.live.dec.k === "eoh");
+      S.goal = S.hail ? 4 : 24;
+      S.bare = 1;
+      S.los = S.fd = null;
+      S.cz = -4.4;
+      S.mz = 7;
+      S.x = S.tx = S.vx = S.dir = 0;
+      S.jt = null;
+      S.xr = 3.7 * S.wx;
+      S.T = lv(S, 4.7, 4.3, 3.9);
+      S.tj = S.T - 0.27;
+      S.tw = lv(S, 0.175, 0.125, 0.092) * (1 + e * 0.4);
+      S.L1 = (hsh(S.seed, 3) * 2 - 1) * S.xr * 0.8;
+      S.ds_ = S.L1 > 0 ? -1 : 1;
+      S.dx = S.ds_ * 1.7;
+      S.am = S.xr * lv(S, 0.45, 0.62, 0.78) * (hsh(S.seed, 4) < 0.5 ? -1 : 1);
+      S.call = "deep";
+      S.hint = "Get under it";
+    },
+    // the wind moves the spot around until the ball starts down
+    land: (S, t) => cl(S.L1 + S.am * Math.sin(t * 2.1 + S.seed) * cl((S.T - 0.75 - t) / 1.3, 0, 1), -S.xr, S.xr),
+    step(S, dt) {
+      if (S.q != null) return;
+      if (S.dir) S.tx = cl(S.tx + S.dir * 9 * S.wx * dt, -S.xr, S.xr);
+      const x0 = S.x,
+        m = dt * 6.6 * S.wx,
+        l = this.land(S, S.t);
+      S.x += cl(S.tx - S.x, -m, m);
+      S.vx += ((dt ? (S.x - x0) / dt : 0) - S.vx) * Math.min(1, dt * 12);
+      const dv = lv(S, 3.2, 4, 4.8) * S.wx * dt;
+      S.dx += cl(l + S.ds_ * 1.5 - S.dx, -dv, dv);
+      if (S.t > S.tj - 0.9) S.hint = "Let go on gold";
+      if (S.t > S.T + 0.1) this.leap(S, 1);
+    },
+    leap(S, no) {
+      if (S.q != null) return;
+      if (!no && S.t < S.tj - 0.62) return;
+      const d = Math.abs(S.t - S.tj),
+        e = Math.abs(S.x - this.land(S, S.T)),
+        a = e < 0.65 ? 1 : cl(1 - (e - 0.65) / 1.7, 0, 1),
+        b = no ? 0 : d < S.tw ? 1 : cl(1 - (d - S.tw) / (S.tw * 2.6), 0, 1);
+      S.jt = no ? null : S.t;
+      S.q = cl(a * 0.5 + b * 0.5 - (Math.min(a, b) < 0.2 ? 0.22 : 0), 0, 1);
+      S.word = no ? "Never jumped" : S.q > 0.9 ? "High point" : S.q > 0.6 ? "Got up there" : a < 0.4 ? "Out of reach" : S.t < S.tj ? "Too early" : "Too late";
+      sfx("cut");
+    },
+    drag(S, X) {
+      S.tx = cl((X - S.W / 2) / at(S, 0, S.mz)[2], -S.xr, S.xr);
+    },
+    tap(S, X) {
+      this.drag(S, X);
+    },
+    up(S) {
+      this.leap(S);
+    },
+    key(S, k) {
+      if (k === " " || k === "Enter" || k === "ArrowUp") return this.leap(S);
+      const d = k === "ArrowLeft" || k === "a" ? -1 : k === "ArrowRight" || k === "d" ? 1 : 0;
+      if (!d) return;
+      if (S.dir !== d) S.tx = S.x;
+      S.dir = d;
+      S.tx = cl(S.tx + d * 0.35 * S.wx, -S.xr, S.xr);
+    },
+    keyup(S, k) {
+      SC.ret.keyup(S, k);
+    },
+    draw(S, c) {
+      const K = S.kit,
+        P_ = [],
+        fin = S.q != null,
+        ft = S.ft || 0,
+        t = fin ? S.t + ft : S.t,
+        l = this.land(S, t),
+        hit = t >= S.T,
+        out = S.out,
+        got = out && ((out.ps && out.g > 0) || out.td || out.two),
+        bad = out && /int|six/.test(out.e),
+        since = t - S.T,
+        hop = (t0) => (t0 == null || t < t0 ? 0 : Math.sin(cl((t - t0) / 0.66, 0, 1) * Math.PI)),
+        rx = got || !fin ? S.x : S.x;
+      if (!hit) {
+        ring(S, c, l, S.mz, 1.35 + Math.sin(S.ct * 10) * 0.08, 1, Math.abs(S.x - l) < 0.75 ? "#ffd21f" : "#fff", 7);
+        const [X, Y, k] = at(S, l, S.mz);
+        c.fillStyle = "rgba(2,14,8,.5)";
+        c.beginPath();
+        c.ellipse(X, Y, k * 0.5, k * 0.2, 0, 0, TAU);
+        c.fill();
+      }
+      const others = S.hail
+        ? [
+            [-3.4, 1.9, 0],
+            [3.2, 2.1, 1],
+            [-1.7, 2.7, 1],
+            [1.8, 2.9, 0],
+          ]
+        : [[S.ds_ * 3.4, 3.2, 1]];
+      others.forEach(([x, z, d], i) => {
+        const X_ = S.L1 * 0.5 + x * S.wx ** 0.6;
+        P_.push([
+          S.mz + z,
+          () => {
+            const [X, Y, k] = at(S, X_, S.mz + z);
+            man(c, X, Y, S.mh * k, {
+              k: d ? K.def : K.off,
+              n: nums(d ? S.pl.cb[(i + 1) % 3] : S.pl.wr[1 + (i % 2)], 60 + i),
+              sk: skin(d ? S.pl.cb[(i + 1) % 3] : S.pl.wr[1 + (i % 2)], 60 + i),
+              p: t > S.tj - 0.1 && since < 0.6 ? "reach" : "run",
+              a: S.ct * 8 + i,
+              up: hop(S.tj - 0.05 + i * 0.05) * 30,
+            });
+          },
+        ]);
+      });
+      // the man covering him
+      P_.push([
+        S.mz + 0.6,
+        () => {
+          const x = S.dx + (fin && !got ? cl(l - S.dx, -1, 1) * Math.min(1, ft * 5) : 0),
+            [X, Y, k] = at(S, x, S.mz + 0.6);
+          man(c, X, Y, S.mh * k * 1.02, {
+            k: K.def,
+            n: nums(S.pl.cb[0], 31),
+            sk: skin(S.pl.cb[0], 31),
+            p: got && since > 0.5 ? "down" : t > S.tj - 0.12 && since < 0.7 && !(bad && since > 0.4) ? "reach" : bad && since > 0.4 ? "carry" : "run",
+            a: S.ct * 11,
+            up: hop(S.tj - 0.04) * (got ? 26 : 44),
+            ball: bad && hit,
+            d: -1,
+          });
+        },
+      ]);
+      P_.push([
+        S.mz,
+        () => {
+          const [X, Y, k] = at(S, rx, S.mz),
+            mv = Math.abs(S.vx) > 0.8 && !fin,
+            air = hop(S.jt);
+          if (air > 0.1) S.hd = [X, Y - S.mh * k * (1.08 + air * 0.5), k];
+          man(c, X, Y, S.mh * k * 1.08, {
+            k: K.off,
+            n: nums(S.pl.wr[0], 5),
+            sk: skin(S.pl.wr[0], 5),
+            p: got && since > 0.65 ? (out.td || out.two ? "cheer" : "carry") : S.jt != null || t > S.tj - 0.7 ? "reach" : "run",
+            a: mv ? S.ct * 14 : Math.PI * Math.round(S.ct * 2) * 0,
+            up: air * 50,
+            lean: fin ? 0 : cl(S.vx / (30 * S.wx), -0.22, 0.22),
+            ball: got && hit,
+          });
+        },
+      ]);
+      P_.sort((a, b) => b[0] - a[0]).forEach((q) => q[1]());
+      // the ball: up out of the bottom of the screen, over everybody and down
+      const ball = (v) => {
+        const h = 3 + Math.sin(v * Math.PI) * 9.6 + v * 1.9;
+        return at(S, l * v ** 0.7, -1.2 + (S.mz + 1.2) * v, h);
+      };
+      if (!hit) {
+        const u = cl(t / S.T, 0, 1);
+        for (let i = 6; i > 0 && !S.calm; i--) {
+          const [X, Y, k] = ball(Math.max(0, u - i * 0.018));
+          c.fillStyle = `rgba(255,225,120,${0.42 - i * 0.055})`;
+          c.beginPath();
+          c.arc(X, Y, Math.min(13, k * 0.24), 0, TAU);
+          c.fill();
+        }
+        const [X, Y, k] = ball(u);
+        pig(c, X, Y, Math.min(60, k * 0.44), -0.8 + S.ct * 5);
+      } else if (fin && !got && !bad) {
+        const [X, Y, k] = at(S, l + since * 5 * S.ds_, S.mz - 0.5, Math.max(0.3, 4.6 + since * 5 - since * since * 16));
+        pig(c, X, Y, k * 0.44, ft * 13);
+      }
+      if (!fin) {
+        const [X, Y, k] = at(S, S.x, S.mz, S.mh * 1.42),
+          u = S.tj - S.t,
+          r0 = k * 0.8,
+          hot_ = Math.abs(u) < S.tw;
+        if (u < 1.35) {
+          const r = r0 * (1 + cl(u, 0, 1.4) * 2.1);
+          [
+            [r0, 10, INK],
+            [r0, 5, hot_ ? "#ffd21f" : "#fff"],
+            [r, 11, INK],
+            [r, 6, hot_ ? "#ffd21f" : "#ff5a4d"],
+          ].forEach(([q, w, col]) => {
+            c.lineWidth = w;
+            c.strokeStyle = col;
+            c.beginPath();
+            c.arc(X, Y, q, 0, TAU);
+            c.stroke();
+          });
+        }
+        const off = l - S.x;
+        if (Math.abs(off) > 1 && S.t > 0.4) {
+          const [X2, Y2, k2] = at(S, S.x + Math.sign(off) * 1.7, S.mz, 1.8);
+          arrow(c, X2 + Math.sign(off) * Math.sin(S.ct * 9) * 5, Y2, k2 * 0.6, Math.sign(off), "#ffd21f");
+        }
+      }
+      if (fin && hit && !S.boom) {
+        S.boom = 1;
+        const [X, Y] = at(S, l, S.mz, 5);
+        burst(S, X, Y, got ? 26 : 14, got ? ["#fff", "#ffd21f", K.off.trim] : ["#fff", "#c9d2da"], 340);
+        S.shake = 0.22;
+        sfx("hit");
+      }
+    },
+    fin: (S) => Math.max(0, S.T - S.t) + 1.25,
+    bot(S, sk) {
+      if (S.jit == null) S.jit = [(R() - 0.5) * 2 * (1 - sk) * 0.6, (R() - 0.5) * 2 * (1 - sk) * 4.4];
+      S.tx = cl(this.land(S, S.t) + S.jit[1], -S.xr, S.xr);
+      if (S.t >= S.tj + S.jit[0]) this.leap(S);
+    },
+  };
+
+  // Trench: left, right, left, right, in time.
+  SC.pile = {
+    how: "Drive your legs: tap left, right, left, right, each time the ball lands on that foot.",
+    keys: "Left and right arrows are your feet",
+    init(S) {
+      const e = cl((S.r.ol - S.r.dl) / 26, -0.5, 0.6);
+      if (S.g0 == null) S.g0 = S.goal;
+      S.need = 2.8;
+      S.los = 0;
+      if (S.g0 < 4) {
+        S.goal = S.need;
+        S.fd = null;
+      } else {
+        S.fd = S.need;
+        S.goal = Math.max(24, S.g0);
+      }
+      S.bare = 1;
+      S.cz = S.W < S.H ? -14.5 : -11.5;
+      S.call = "run";
+      S.n = 0;
+      S.sum = S.push = S.vis = S.jolt = 0;
+      S.side = hsh(S.seed, 2) < 0.5 ? -1 : 1;
+      S.gap = lv(S, 0.76, 0.66, 0.57);
+      S.nx = 1.25;
+      S.pv = 0.35;
+      S.tw = lv(S, 0.11, 0.08, 0.06) * (1 + e * 0.3) * (S.pw === "wall" ? 1.4 : 1);
+      S.pwr = 0.37 * (1 + e * 0.12);
+      S.hint = "Stay on the beat";
+    },
+    step(S, dt) {
+      S.vis += (S.push - S.vis) * Math.min(1, dt * 7);
+      S.jolt = Math.max(0, S.jolt - dt * 5);
+      if (S.q != null) return;
+      // they push back the whole time
+      if (S.pw !== "wall") S.push = Math.max(-0.8, S.push - dt * lv(S, 0.04, 0.07, 0.1));
+      if (S.t > S.nx + S.tw * 2.6) this.beat(S, 0);
+    },
+    beat(S, v, w) {
+      S.sum += v;
+      S.push += v > 0.25 ? v * S.pwr : -0.16;
+      S.n++;
+      S.hb = [S.side, v, S.ct];
+      if (v < 0.4 || v > 0.9) S.pop = w || (v > 0.9 ? ["Drive", "Dig", "Push", "Again", "Move", "Heave"][S.n % 6] : "Slipped");
+      if (v > 0.4) {
+        S.jolt = v;
+        S.bump = v;
+        sfx("hit");
+      }
+      S.side = -S.side;
+      S.pv = S.nx;
+      S.gap *= 0.975;
+      S.nx = Math.max(S.t + 0.3, S.nx + S.gap);
+      if (S.n > 8) {
+        S.q = cl(S.sum / 9, 0, 1);
+        S.word = S.q > 0.85 ? "Moved the world" : S.q > 0.6 ? "Leaning forward" : S.q > 0.35 ? "Stalemate" : "Stood up";
+      }
+    },
+    go(S, s) {
+      if (S.q != null || S.t < 0.4) return;
+      const d = Math.abs(S.t - S.nx);
+      if (S.nx - S.t > S.gap * 0.5) return;
+      if (s !== S.side) return this.beat(S, 0, "Wrong foot");
+      this.beat(S, d < S.tw ? 1 : cl(1 - (d - S.tw) / (S.tw * 2.4), 0, 1));
+    },
+    tap(S, X) {
+      this.go(S, X < S.W / 2 ? -1 : 1);
+    },
+    key(S, k) {
+      if (k === "ArrowLeft" || k === "a" || k === "1") this.go(S, -1);
+      if (k === "ArrowRight" || k === "d" || k === "3") this.go(S, 1);
+    },
+    draw(S, c) {
+      const K = S.kit,
+        P_ = [],
+        fin = S.q != null,
+        ft = S.ft || 0,
+        won = fin && S.out && S.out.good,
+        v = S.vis + S.jolt * 0.16 + (won ? ease(ft / 0.7) * Math.max(0, S.need + 0.9 - S.vis) : 0),
+        sg = Math.sin(S.ct * 7) * 0.05,
+        ln = S.hb ? S.hb[0] * 0.09 * Math.max(0, 1 - (S.ct - S.hb[2]) * 4) : 0;
+      const put = (x, z, o) =>
+        P_.push([
+          z,
+          () => {
+            const [X, Y, k] = at(S, x, z);
+            man(c, X, Y, S.mh * k, o);
+          },
+        ]);
+      for (let i = 0; i < 5; i++) {
+        const x = (i - 2) * 1.5,
+          o = Math.abs(i - 2) * -0.16;
+        put(x + sg * (i % 2 ? 1 : -1), v - 0.5 + o, { k: K.off, n: 54 + i * 5, sk: SK[(i * 5 + S.seed) % 6], b: 1, p: "block", lean: ln });
+        put(x + 0.3 - sg, v + 0.75 + o, {
+          k: K.def,
+          n: 90 + i,
+          sk: SK[(i * 3 + S.seed) % 6],
+          p: won && ft > 0.35 && i % 2 ? "down" : "block",
+          lean: -ln,
+          d: i < 2 ? -1 : 1,
+        });
+        if (i < 4) put((i - 1.5) * 1.8, v + 1.9 + (i % 2) * 0.4, { k: K.def, n: nums(S.pl.def[i % 4], 70 + i), sk: skin(S.pl.def[i % 4], 70 + i), p: won && ft > 0.45 ? "down" : "block", d: i < 2 ? -1 : 1 });
+      }
+      // two friends shove from behind, the back squeezed between them
+      [-1, 1].forEach((d) => put(d * 1.55, v - 2.25, { k: K.off, n: d < 0 ? 44 : 86, sk: SK[(S.seed + d + 7) % 6], b: 1, p: "block", lean: ln }));
+      const bz = v - 1.7 + (won ? ease((ft - 0.2) / 0.6) * 2.6 : 0);
+      put(0, bz, {
+        k: K.off,
+        n: nums(S.pl.rb, 2),
+        sk: skin(S.pl.rb, 2),
+        b: 1,
+        p: won && ft > 0.75 ? "cheer" : fin && !won && ft > 0.45 ? "down" : "carry",
+        a: S.ct * (fin ? 14 : 9),
+        ball: 1,
+        lean: ln * 1.4,
+        up: won ? Math.sin(cl((ft - 0.2) / 0.6, 0, 1) * Math.PI) * 42 : 0,
+      });
+      P_.sort((a, b) => b[0] - a[0]).forEach((z) => z[1]());
+      if (S.bump) {
+        const [X, Y] = at(S, S.side * -1.5, v + 0.2, 2.6);
+        burst(S, X, Y, Math.round(14 * S.bump), ["#fff", "#ffb51f", K.off.trim], 320);
+        S.shake = 0.14 * S.bump;
+        S.bump = 0;
+      }
+      if (fin) return;
+      // two feet and a ball that bounces from one to the other
+      const pw = Math.min(150, S.W * 0.34),
+        ph_ = 74,
+        y = S.H - 146,
+        dx = Math.min(S.W / 2 - pw / 2 - 12, 330),
+        hot_ = Math.abs(S.nx - S.t) < S.tw * 1.1;
+      [-1, 1].forEach((d) => {
+        const X = S.W / 2 + d * dx,
+          on_ = S.side === d,
+          fl = S.hb && S.hb[0] === d && S.ct - S.hb[2] < 0.22;
+        c.beginPath();
+        c.roundRect ? c.roundRect(X - pw / 2, y, pw, ph_, 10) : c.rect(X - pw / 2, y, pw, ph_);
+        c.fillStyle = fl ? (S.hb[1] > 0.4 ? "#35c05a" : "#e2402f") : on_ && hot_ ? "#ffd21f" : "rgba(8,12,18,.86)";
+        c.fill();
+        c.lineWidth = on_ ? 6 : 3;
+        c.strokeStyle = on_ ? "#ffd21f" : "rgba(255,255,255,.6)";
+        c.stroke();
+        c.font = font(34);
+        c.textAlign = "center";
+        c.textBaseline = "middle";
+        c.fillStyle = on_ && hot_ && !fl ? "#15171a" : "#fff";
+        c.fillText(d < 0 ? "Left" : "Right", X, y + ph_ / 2 + 2);
+      });
+      const u = cl((S.t - S.pv) / Math.max(0.1, S.nx - S.pv), 0, 1),
+        X = S.W / 2 + S.side * dx * (S.n ? u * 2 - 1 : u),
+        Y = y - 12 - Math.sin(u * Math.PI) * 62;
+      pig(c, X, Y, 17, S.side * u * 5);
+    },
+    bar: (S) => ["Push", cl((S.vis + 0.4) / (S.need + 0.4), 0, 1)],
+    fin: () => 1.25,
+    bot(S, sk) {
+      if (S.jn !== S.n) {
+        S.jit = (R() - 0.5) * 2 * (1 - sk) * 0.36;
+        S.jw = R() < (1 - sk) * 0.18;
+      }
+      S.jn = S.n;
+      if (S.t >= S.nx + S.jit) this.go(S, S.jw ? -S.side : S.side);
+    },
+  };
+
+  /* ---------- four short ones for the week: sled, tape, gauntlet and a campus visit ---------- */
   SC.sled = {
     how: "Tap each time the ring closes on the pad. Six hits, and it speeds up.",
     keys: "Space hits the sled",
@@ -2222,7 +3397,7 @@ const ARCADE = (() => {
           0.9 + v + jolt,
           () => {
             const [X, Y, k] = at(S, x, 0.9 + v + jolt);
-            man(c, X, Y, S.mh * k, { k: K, n: 52 + i * 6, sk: SK[(i * 5 + S.seed) % 6], b: 1, p: "block" });
+            man(c, X, Y, S.mh * k, { k: K, n: 52 + i * 6, bd: 1, sk: SK[(i * 5 + S.seed) % 6], b: 1, p: "block" });
           },
         ]);
       }
@@ -2342,7 +3517,7 @@ const ARCADE = (() => {
         .forEach(([r, i]) => {
           const [X, Y, k] = at(S, r.x, this.z(S, r));
           if (stop && S.pk != null) ring(S, c, r.x, this.z(S, r), 1.5, 1, i === S.best ? "#ffd21f" : "#7d8792", 8);
-          man(c, X, Y, S.mh * k, {
+          man(c, X, Y, S.mh * k * 1.2, {
             k: {
               ...S.kit.off,
               j: ["#e2492f", "#2a7de1", "#f0b429", "#2c9c5a"][i],
@@ -2374,6 +3549,480 @@ const ARCADE = (() => {
     fin: () => 0.5,
     bot(S, sk) {
       if (S.t - S.t0 > 2.5 && S.pk == null) this.go(S, R() < sk ? S.best : (S.best + 1) % 4);
+    },
+  };
+
+  // Gauntlet: nine balls at your own two hands.
+  SC.gaunt = {
+    how: "Nine balls, three arms. Tap each ball as it fills its ring.",
+    keys: "Keys 1, 2, 3 catch left, middle, right",
+    init(S) {
+      S.cz = -9;
+      S.goal = 40;
+      S.bare = 1;
+      S.sum = 0;
+      S.n = 0;
+      S.fl = lv(S, 1.05, 0.9, 0.78);
+      S.tw = lv(S, 0.15, 0.11, 0.085);
+      let t = 1.4,
+        l = -1;
+      S.bl = [...Array(9)].map((_, i) => {
+        let k = Math.floor(hsh(S.seed, 80 + i) * 3);
+        if (k === l) k = (k + 1) % 3;
+        l = k;
+        const b = { t, k, h: hsh(S.seed, 95 + i) < 0.5 ? 0 : 1, a: Math.floor(hsh(S.seed, 110 + i) * 3), v: null };
+        t += lv(S, 0.92, 0.8, 0.7) * (1 - i * 0.035);
+        return b;
+      });
+      S.hint = "Eyes on the ball";
+    },
+    spot: (S, b) => [S.W / 2 + (b.k - 1) * Math.min(S.W * 0.31, 250), S.H * (b.h ? 0.44 : 0.62) + (b.k === 1 ? -S.H * 0.03 : 0)],
+    step(S) {
+      if (S.q != null) return;
+      for (const b of S.bl) if (b.v == null && S.t > b.t + S.tw * 2.2) this.catch_(S, b, 0);
+    },
+    catch_(S, b, v) {
+      b.v = v;
+      b.ct = S.ct;
+      S.sum += v;
+      S.n++;
+      S.gl = b;
+      if (v < 0.35) S.pop = "Dropped";
+      else if (v > 0.9 && S.n % 3 === 0) S.pop = ["Glue", "Soft hands", "Snatched it"][(S.n / 3 - 1) % 3];
+      sfx(v > 0.35 ? "tick" : "cut");
+      if (S.n > 8) {
+        S.q = cl(S.sum / 9, 0, 1);
+        S.word = S.q > 0.85 ? "Glue hands" : S.q > 0.6 ? "Good set" : "Balls everywhere";
+      }
+    },
+    go(S, f0) {
+      if (S.q != null) return;
+      const b = S.bl.filter((b) => b.v == null && b.t - S.t < 0.42 && f0(b)).sort((a, b) => a.t - b.t)[0];
+      if (!b) return;
+      const d = Math.abs(S.t - b.t);
+      this.catch_(S, b, d < S.tw ? 1 : cl(1 - (d - S.tw) / (S.tw * 2), 0, 1));
+    },
+    tap(S, X, Y) {
+      this.go(S, (b) => {
+        const [x, y] = this.spot(S, b);
+        return Math.hypot(x - X, y - Y) < 88;
+      });
+    },
+    key(S, k) {
+      const i = { 1: 0, ArrowLeft: 0, a: 0, 2: 1, ArrowUp: 1, ArrowDown: 1, s: 1, 3: 2, ArrowRight: 2, d: 2 }[k];
+      if (i != null) this.go(S, (b) => b.k === i);
+    },
+    draw(S, c) {
+      const K = S.kit.off;
+      [0, 1, 2].forEach((i) => {
+        const x = (i - 1) * 4.6 * S.wx ** 0.7,
+          [X, Y, k] = at(S, x, 9),
+          b = S.bl.find((b) => b.a === i && S.t > b.t - S.fl - 0.35 && S.t < b.t - S.fl + 0.3),
+          v = b ? cl((S.t - (b.t - S.fl) + 0.1) * 6, 0, 1) : 0;
+        man(c, X, Y, S.mh * k, { k: K, n: [11, 8, 16][i], sk: SK[(i * 5 + S.seed) % 6], p: b ? "throw" : "qb", v, ball: !b || v < 0.5 });
+      });
+      // farthest ball first
+      [...S.bl]
+        .sort((a, b) => b.t - a.t)
+        .forEach((b) => {
+          const u = 1 - (b.t - S.t) / S.fl;
+          if (u < 0 || (b.v != null && S.ct - b.ct > 0.35)) return;
+          const [x1, y1] = this.spot(S, b),
+            [x0, y0] = at(S, (b.a - 1) * 4.6 * S.wx ** 0.7 + 0.5, 9, 3.4),
+            w = Math.min(1, u),
+            e = w ** 1.7,
+            R0 = 47;
+          if (b.v == null) {
+            const hot_ = Math.abs(S.t - b.t) < S.tw;
+            c.lineWidth = 11;
+            c.strokeStyle = INK;
+            c.beginPath();
+            c.arc(x1, y1, R0, 0, TAU);
+            c.stroke();
+            c.lineWidth = 6;
+            c.strokeStyle = hot_ ? "#ffd21f" : "#fff";
+            c.stroke();
+            pig(c, x0 + (x1 - x0) * e, y0 + (y1 - y0) * e - Math.sin(w * Math.PI) * 34, 6 + e * 27, S.ct * 9 + b.k);
+          } else if (b.v > 0.35) this.gloves(S, c, x1, y1, 1);
+          else pig(c, x1 + (S.ct - b.ct) * 160 * (b.k - 1 || 0.6), y1 + (S.ct - b.ct) * 420, 30, S.ct * 12);
+        });
+      if (S.gl == null || S.ct - S.gl.ct > 0.35 || S.gl.v <= 0.35) {
+        const n = S.bl.find((b) => b.v == null),
+          [x, y] = n && n.t - S.t < 0.5 ? this.spot(S, n) : [S.W / 2, S.H * 0.76];
+        S.gx = S.gx == null ? x : S.gx + (x - S.gx) * 0.1;
+        S.gy = S.gy == null ? y + 80 : S.gy + (Math.min(y + 96, S.H * 0.8) - S.gy) * 0.1;
+        this.gloves(S, c, S.gx, S.gy, 0);
+      } else [S.gx, S.gy] = this.spot(S, S.gl);
+      for (let i = 0; i < 9; i++) {
+        const b = S.bl[i];
+        c.beginPath();
+        c.arc(S.W / 2 + (i - 4) * 28, S.H - 78, 8.5, 0, TAU);
+        c.fillStyle = b.v == null ? "rgba(5,10,16,.6)" : b.v > 0.35 ? "#ffd21f" : "#e2402f";
+        c.fill();
+        c.lineWidth = 3;
+        c.strokeStyle = "#fff";
+        c.stroke();
+      }
+    },
+    // your own hands, open or closed on a ball
+    gloves(S, c, x, y, shut_) {
+      const g = S.kit.off,
+        col = cr(g.h, "#2f9e45") > 1.35 ? g.h : "#f4f4f1";
+      if (shut_) pig(c, x, y, 33, 0.2);
+      [-1, 1].forEach((d) => {
+        c.save();
+        c.translate(x + d * (shut_ ? 33 : 41), y + 12);
+        c.scale(d, 1);
+        c.rotate(shut_ ? -0.45 : -0.12);
+        c.lineCap = c.lineJoin = "round";
+        const fg = (w, sc) => {
+          c.lineWidth = w;
+          c.strokeStyle = sc;
+          c.beginPath();
+          // sleeve, then four fingers and a thumb
+          c.moveTo(10, 60);
+          c.lineTo(4, 22);
+          [-12, -4, 4, 12].forEach((q, i) => {
+            c.moveTo(q * 0.8, 8);
+            c.lineTo(q * 1.25, -24 - (i === 1 || i === 2 ? 7 : 0));
+          });
+          c.moveTo(-8, 14);
+          c.lineTo(-23, -3);
+          c.stroke();
+          c.beginPath();
+          c.arc(0, 10, 15 + (w - 10) / 2, 0, TAU);
+          c.fillStyle = sc;
+          c.fill();
+        };
+        fg(16, INK);
+        fg(10, col);
+        c.fillStyle = g.st;
+        c.fillRect(-9, 23, 26, 7);
+        c.restore();
+      });
+    },
+    fin: () => 0.7,
+    bot(S, sk) {
+      const b = S.bl.find((b) => b.v == null);
+      if (!b) return;
+      if (b.j == null) b.j = (R() - 0.5) * 2 * (1 - sk) * 0.42;
+      if (S.t >= b.t + b.j) this.go(S, (x) => x === b);
+    },
+  };
+
+  // Campus visit: remember what he asked to see.
+  const STOPS = ["Stadium", "Weight room", "Library", "Locker room", "Dining hall", "Dorm"];
+  SC.visit = {
+    how: "He tells you what he wants to see. Then tap those places in the same order. Two rounds.",
+    keys: "Keys 1 to 6 pick a place",
+    flat: 1,
+    init(S) {
+      S.rd = 0;
+      S.right = 0;
+      S.all = 0;
+      S.px = S.py = null;
+      this.next(S);
+    },
+    next(S) {
+      const n = lv(S, [3, 4], [4, 5], [4, 6])[S.rd];
+      S.sq = [0, 1, 2, 3, 4, 5].sort((a, b) => hsh(S.seed + S.rd * 11, a) - hsh(S.seed + S.rd * 11, b)).slice(0, n);
+      S.all += n;
+      S.ph = "show";
+      S.t0 = S.t;
+      S.per = lv(S, 0.78, 0.66, 0.56);
+      S.i = 0;
+      S.bad = null;
+      S.hint = `Round ${S.rd + 1} of 2. Watch`;
+    },
+    cur(S) {
+      const i = Math.floor((S.t - S.t0 - 0.35) / S.per);
+      return S.ph === "show" && i >= 0 && i < S.sq.length ? i : -1;
+    },
+    step(S) {
+      if (S.q != null) return;
+      if (S.ph === "show" && S.t - S.t0 > 0.35 + S.per * S.sq.length) {
+        S.ph = "go";
+        S.pt = S.t;
+        S.hint = "Your turn. Same order";
+      }
+      if (S.ph === "go" && S.t - S.pt > 2 + S.sq.length * 1.1) {
+        S.pop = "He is looking at his phone";
+        S.ph = "end";
+        S.pt = S.t;
+      }
+      if (S.ph === "end" && S.t - S.pt > 0.75) {
+        if (++S.rd > 1) {
+          S.q = S.right / S.all;
+          S.word = S.q > 0.95 ? "Perfect host" : S.q > 0.6 ? "He had fun" : S.q > 0.3 ? "Polite handshake" : "Got lost twice";
+        } else this.next(S);
+      }
+    },
+    go(S, k) {
+      if (S.q != null || S.ph !== "go" || k < 0 || k > 5) return;
+      S.at = k;
+      S.hitc = S.ct;
+      if (S.sq[S.i] === k) {
+        S.i++;
+        S.right++;
+        sfx("tick");
+        if (S.i >= S.sq.length) {
+          S.pop = S.rd ? "That is everything" : "He loved it";
+          S.ph = "end";
+          S.pt = S.t;
+        }
+      } else {
+        S.bad = k;
+        S.pop = "Not there";
+        S.ph = "end";
+        S.pt = S.t;
+        sfx("cut");
+      }
+    },
+    box(S, i) {
+      const wide = S.W > S.H,
+        n = wide ? 3 : 2,
+        m = wide ? 2 : 3,
+        gw = Math.min(S.W, 900),
+        gh = S.H - 70,
+        w = gw / n,
+        h = gh / m;
+      return [(S.W - gw) / 2 + (i % n) * w + 10, 6 + Math.floor(i / n) * h + 6, w - 20, h - 14];
+    },
+    tap(S, X, Y) {
+      for (let i = 0; i < 6; i++) {
+        const [x, y, w, h] = this.box(S, i);
+        if (X >= x - 8 && X <= x + w + 8 && Y >= y - 6 && Y <= y + h + 6) return this.go(S, i);
+      }
+    },
+    key(S, k) {
+      if (k >= "1" && k <= "6") this.go(S, k - 1);
+    },
+    draw(S, c) {
+      const K = S.kit.off,
+        cur = this.cur(S);
+      c.fillStyle = "#2f9e45";
+      c.fillRect(0, 0, S.W, S.H);
+      c.fillStyle = "#278f3d";
+      for (let i = 0; i < S.H / 44; i += 2) c.fillRect(0, i * 44, S.W, 44);
+      // brick walks between the buildings
+      c.strokeStyle = "#cf9a6b";
+      c.lineWidth = 22;
+      c.beginPath();
+      const B = [0, 1, 2, 3, 4, 5].map((i) => this.box(S, i));
+      c.moveTo(S.W / 2, 0);
+      c.lineTo(S.W / 2, S.H);
+      c.stroke();
+      B.forEach(([x, y, w, h], i) => {
+        const lit = cur >= 0 && S.sq[cur] === i,
+          done = S.ph !== "show" && S.sq.slice(0, S.i).includes(i),
+          bad = S.bad === i,
+          s = lit && !S.calm ? 1.04 : 1;
+        c.save();
+        c.translate(x + w / 2, y + h / 2);
+        c.scale(s, s);
+        c.translate(-w / 2, -h / 2);
+        c.beginPath();
+        c.roundRect ? c.roundRect(0, 0, w, h, 8) : c.rect(0, 0, w, h);
+        c.fillStyle = lit ? "#ffd21f" : done ? "#bfeec9" : bad ? "#ffb3a8" : "#dff0f7";
+        c.fill();
+        c.save();
+        c.clip();
+        const bh = h - 38,
+          q = Math.min(w / 100, bh / 82);
+        c.fillStyle = lit ? "#e8b90c" : "#8fcf8f";
+        c.fillRect(0, bh - 10 * q, w, 12 * q + 2);
+        c.translate(w / 2 - 50 * q, bh - 80 * q);
+        c.scale(q, q);
+        this.house(c, i, K);
+        c.restore();
+        c.fillStyle = INK;
+        c.fillRect(0, h - 36, w, 28);
+        c.beginPath();
+        c.roundRect ? c.roundRect(0, h - 36, w, 36, [0, 0, 8, 8]) : c.rect(0, h - 36, w, 36);
+        c.fill();
+        c.font = font(Math.min(25, w * 0.16));
+        c.textAlign = "center";
+        c.textBaseline = "middle";
+        c.fillStyle = "#fff";
+        c.fillText(S.keys ? `${i + 1}  ${STOPS[i]}` : STOPS[i], w / 2, h - 16);
+        c.beginPath();
+        c.roundRect ? c.roundRect(0, 0, w, h, 8) : c.rect(0, 0, w, h);
+        c.lineWidth = lit || done || bad ? 6 : 4;
+        c.strokeStyle = bad ? "#d1332a" : done ? "#1f8a43" : INK;
+        c.stroke();
+        const no = lit ? cur + 1 : done ? S.sq.indexOf(i) + 1 : 0;
+        if (no) {
+          c.beginPath();
+          c.arc(24, 24, 18, 0, TAU);
+          c.fillStyle = done ? "#1f8a43" : INK;
+          c.fill();
+          c.font = font(26);
+          c.fillStyle = "#fff";
+          c.fillText(String(no), 24, 26);
+        }
+        c.restore();
+      });
+      // the recruit walks to wherever you point
+      const tg = S.at == null ? (S.W > S.H ? [Math.max(26, B[0][0] - 40), S.H * 0.55] : [S.W / 2, S.H * 0.5]) : [B[S.at][0] + B[S.at][2] * 0.8, B[S.at][1] + B[S.at][3] - 30],
+        k = Math.min(1, (S.dt || 0.016) * 9);
+      S.px = S.px == null ? tg[0] : S.px + (tg[0] - S.px) * k;
+      S.py = S.py == null ? tg[1] : S.py + (tg[1] - S.py) * k;
+      this.kid(S, c, S.px, S.py, Math.hypot(tg[0] - S.px, tg[1] - S.py) > 6);
+    },
+    // each place in a 100 by 80 box
+    house(c, i, K) {
+      const bx = (x, y, w, h, f0, lw = 3) => {
+          c.fillStyle = f0;
+          c.fillRect(x, y, w, h);
+          if (lw) {
+            c.lineWidth = lw;
+            c.strokeStyle = INK;
+            c.strokeRect(x, y, w, h);
+          }
+        },
+        sh = (p, f0, lw = 3) => {
+          c.beginPath();
+          p.forEach((q) => c.lineTo(q[0], q[1]));
+          c.closePath();
+          c.fillStyle = f0;
+          c.fill();
+          c.lineWidth = lw;
+          c.strokeStyle = INK;
+          c.stroke();
+        },
+        el_ = (x, y, a, b, f0, lw = 3) => {
+          c.beginPath();
+          c.ellipse(x, y, a, b, 0, 0, TAU);
+          c.fillStyle = f0;
+          c.fill();
+          if (lw) {
+            c.lineWidth = lw;
+            c.strokeStyle = INK;
+            c.stroke();
+          }
+        };
+      c.lineJoin = "round";
+      if (i === 0) {
+        [14, 86].forEach((x) => {
+          bx(x - 1.5, 14, 3, 34, INK, 0);
+          bx(x - 9, 8, 18, 9, "#fffbe0", 2.5);
+        });
+        sh([[6, 38], [94, 38], [84, 72], [16, 72]], K.h);
+        el_(50, 38, 44, 14, mix(K.h, "#ffffff", 0.35));
+        el_(50, 40, 30, 8.5, "#2f9e45", 2.5);
+        [38, 50, 62].forEach((x) => bx(x - 0.7, 33, 1.4, 14, "#fff", 0));
+        [26, 42, 58, 74].forEach((x) => bx(x - 5, 56, 10, 15, INK, 0));
+      } else if (i === 1) {
+        bx(12, 26, 76, 46, "#6d7682");
+        bx(8, 20, 84, 9, K.h);
+        bx(24, 40, 52, 5, "#d8dee4", 2);
+        [22, 32, 64, 74].forEach((x, j) => bx(x - 1, j % 3 ? 32 : 35, 6, j % 3 ? 21 : 15, "#22272f", 2));
+        bx(42, 56, 16, 16, "#22272f", 2.5);
+      } else if (i === 2) {
+        sh([[8, 32], [50, 8], [92, 32]], "#e9dcc0");
+        bx(12, 32, 76, 40, "#f4ead2");
+        [20, 36, 58, 74].forEach((x) => bx(x, 34, 7, 34, "#ffffff", 2.5));
+        bx(46, 44, 9, 28, "#7d4b2c", 2);
+        bx(8, 68, 84, 5, "#cbb992", 2.5);
+        sh([[40, 26], [50, 21], [60, 26], [50, 30]], "#2a7de1", 2);
+      } else if (i === 3) {
+        bx(12, 18, 76, 54, "#39424f");
+        [16, 40, 64].forEach((x) => bx(x, 22, 20, 46, "#9aa5b1", 2.5));
+        sh([[43, 28], [47, 26], [53, 26], [57, 28], [59, 36], [55, 36], [55, 50], [45, 50], [45, 36], [41, 36]], K.h, 2.5);
+        c.font = font(14);
+        c.textAlign = "center";
+        c.textBaseline = "alphabetic";
+        c.fillStyle = K.st;
+        c.fillText("1", 50, 46);
+        [26, 74].forEach((x) => el_(x, 34, 7, 7, x < 50 ? K.h : K.st, 2.5));
+        [26, 74].forEach((x) => bx(x - 6, 56, 12, 5, "#f7f7f4", 2));
+      } else if (i === 4) {
+        bx(12, 30, 76, 42, "#b5482f");
+        for (let j = 0; j < 8; j++) bx(8 + j * 10.5, 24, 10.5, 12, j % 2 ? "#fff" : "#e2402f", 2);
+        el_(34, 54, 13, 13, "#fff", 2.5);
+        el_(34, 54, 6, 6, "#f0b429", 2);
+        bx(56, 44, 22, 28, "#f4ead2", 2.5);
+        c.lineWidth = 2.5;
+        c.beginPath();
+        c.moveTo(62, 48);
+        c.lineTo(62, 66);
+        c.moveTo(71, 48);
+        c.lineTo(71, 66);
+        c.stroke();
+      } else {
+        bx(22, 8, 56, 64, "#c56a45");
+        bx(18, 4, 64, 7, "#7d3a22");
+        for (let r_ = 0; r_ < 3; r_++) for (let q = 0; q < 3; q++) bx(28 + q * 16.5, 16 + r_ * 14, 11, 9, (r_ + q) % 2 ? "#ffe08a" : "#a9d8f0", 2);
+        bx(44, 58, 12, 14, "#4a2a19", 2.5);
+      }
+    },
+    // a kid in a hoodie, no helmet
+    kid(S, c, X, Y, walk) {
+      const s = Math.min(1.25, S.H / 620),
+        a = walk ? Math.sin(S.ct * 16) * 6 : 0,
+        sk = S.sk || "#7d4b2c",
+        K = S.kit.off;
+      c.save();
+      c.translate(X, Y - (walk ? Math.abs(a) * 0.7 : 0));
+      c.scale(s, s);
+      c.lineCap = "round";
+      const ln = (p, w, col) => {
+        [
+          [w + 5, INK],
+          [w, col],
+        ].forEach(([q, z]) => {
+          c.lineWidth = q;
+          c.strokeStyle = z;
+          c.beginPath();
+          c.moveTo(p[0], p[1]);
+          c.lineTo(p[2], p[3]);
+          c.stroke();
+        });
+      };
+      ln([-6, -22, -7 + a, -3], 8, "#2b3a55");
+      ln([6, -22, 7 - a, -3], 8, "#2b3a55");
+      ln([-14, -46, -19 - a * 0.6, -28], 7, K.h);
+      ln([14, -46, 19 + a * 0.6, -28], 7, K.h);
+      c.beginPath();
+      c.moveTo(-15, -52);
+      c.lineTo(15, -52);
+      c.lineTo(13, -20);
+      c.lineTo(-13, -20);
+      c.closePath();
+      c.lineWidth = 5;
+      c.lineJoin = "round";
+      c.strokeStyle = INK;
+      c.stroke();
+      c.fillStyle = K.h;
+      c.fill();
+      c.fillStyle = K.st;
+      c.fillRect(-9, -42, 18, 5);
+      const cir = (x, y, r_, f0, o = 1) => {
+        c.beginPath();
+        c.arc(x, y, r_, 0, TAU);
+        if (o) {
+          c.lineWidth = 5;
+          c.stroke();
+        }
+        c.fillStyle = f0;
+        c.fill();
+      };
+      cir(0, -66, 14, "#1d1512");
+      cir(0, -63, 11.5, sk, 0);
+      cir(-4.5, -64, 2, INK, 0);
+      cir(4.5, -64, 2, INK, 0);
+      c.lineWidth = 2.2;
+      c.beginPath();
+      c.arc(0, -61, 5, S.bad != null ? Math.PI * 1.15 : 0.2, S.bad != null ? Math.PI * 1.85 : Math.PI - 0.2);
+      c.stroke();
+      c.restore();
+    },
+    fin: () => 0.5,
+    bot(S, sk) {
+      if (S.ph === "go" && S.t - S.pt > 0.45 && !(S.bt > S.t)) {
+        S.bt = S.t + 0.38;
+        this.go(S, R() < 0.5 + sk * 0.5 ? S.sq[S.i] : (S.sq[S.i] + 1) % 6);
+      }
     },
   };
 
@@ -2483,11 +4132,12 @@ const ARCADE = (() => {
     el = null,
     scale = 2,
     raf = 0;
+  const WK = ["sled", "film", "gaunt", "visit"];
   const quiet = () => typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
   // Everything a scene needs to know about the snap, read from the live game.
   function scene(kind, x) {
     const L = G.live,
-      wk = kind === "sled" || kind === "film",
+      wk = WK.includes(kind),
       s = {
         kind,
         t: 0,
@@ -2516,7 +4166,7 @@ const ARCADE = (() => {
           kit: { off: k, def: k },
           wxk: "clear",
           goal: 40,
-          sky: kind === "film" ? "day" : "dusk",
+          sky: kind === "film" || kind === "gaunt" ? "day" : "dusk",
           pl: {},
           r: {},
         },
@@ -2543,8 +4193,8 @@ const ARCADE = (() => {
         kit: { off: kit(L.t[o], o === 0), def: kit(L.t[d], d === 0) },
         wxk: L.wx.k,
         los: kind === "stop" ? 3.8 : 0,
-        fd: kind === "kick" || two ? null : kind === "stop" ? 3.8 - L.ds : L.ds,
-        goal: kind === "stop" ? 3.8 + L.y : go,
+        fd: kind === "kick" || kind === "ret" || two ? null : kind === "stop" ? 3.8 - L.ds : L.ds,
+        goal: kind === "stop" ? 3.8 + L.y : kind === "ret" ? (L.dec && L.dec.c === "pu" ? cl(L.y + 40, 45, 95) : 95) : go,
         dist: 117 - L.y,
         call: kind === "stop" ? (L.dec && L.dec.oc) || (R() < ctx(o).pr ? "pass" : "run") : null,
         r: {
@@ -2580,8 +4230,13 @@ const ARCADE = (() => {
     run: "The run",
     kick: "The kick",
     stop: "The stop",
+    ret: "The return",
+    jump: "The jump ball",
+    pile: "The trenches",
     sled: "Thursday practice",
     film: "Tape night",
+    gaunt: "Tuesday practice",
+    visit: "Campus visit",
   };
   const btn = (a, t, c = "") => `<button class="${c}" data-ar="${a}">${t}</button>`;
   // who has the edge, in one line and with real ratings
@@ -2596,6 +4251,11 @@ const ARCADE = (() => {
         `${n(p.rb, "Your back")} against ${Math.round(r.rd)} linebackers.${r.rb >= 78 ? " He can run through one tackle." : ""}`,
       kick: () => `${n(p.k, "Your kicker")} from ${s.dist} yards. Wind ${s.mph} mph.`,
       stop: () => `${n(p.lb, "Your linebacker")} leads a ${Math.round(r.d)} defense against a ${Math.round(r.o)} offense.`,
+      ret: () => `${n(p.rb, "Your return man")} against ${Math.round(r.rd)} coverage. He can shake off one hit.`,
+      jump: () => `${n(p.wr[0], "Your receiver")} up against ${n(p.cb[0], "their corner")}.`,
+      pile: () => `Your line is ${Math.round(r.ol)}. Theirs is ${Math.round(r.dl)}. ${n(p.rb, "Your back")} is right behind you.`,
+      gaunt: () => "Do well and the week pays you a power-up.",
+      visit: () => `${s.rn} wants a tour. A good one is worth up to 4 points of interest.`,
       sled: () => "Do well and the week pays you a power-up.",
       film: () => "Get two of three and a recruit on your board gets a free film grade and a warmer feeling about you.",
     }[s.kind]();
@@ -2608,15 +4268,15 @@ const ARCADE = (() => {
     if (s.phase === "ready") {
       const D = G.live && !G.live.over && G.live.dec,
         usable = s.wk ? [] : held().filter((k) => PW[k].k.includes(s.kind));
-      h = `<p class="ar_k">${TITLE[s.kind]}</p><h2>${s.wk ? { sled: "Move the sled", film: "Spot the sleeper" }[s.kind] : D && D.k === "arc" ? D.h : s.lab}</h2>${
+      h = `<p class="ar_k">${TITLE[s.kind]}</p><h2>${s.wk ? { sled: "Move the sled", film: "Spot the sleeper", gaunt: "Run the gauntlet", visit: s.rn }[s.kind] : D && D.k === "arc" ? D.h : s.lab}</h2>${
         seen ? `<p>${edge(s)}</p>` : `<p class="ar_how">${SC[s.kind].how}${s.keys ? ` ${SC[s.kind].keys}.` : ""}</p>`
       }${
         usable.length
           ? `<div class="ar_pw" role="group" aria-label="Power-ups">${usable.map((k) => `<button data-ar="pw|${k}" aria-pressed="${s.pick === k}">${icon(k, 38)}<span>${PW[k].s}</span></button>`).join("")}</div><p class="ar_pd">${s.pick ? PW[s.pick].x : "Tap a power-up to use it on this one, or save it."}</p>`
           : ""
-      }<div class="ar_b">${btn("start", s.wk ? "Start" : { throw: "Snap it", run: "Snap it", kick: "Line it up", stop: "Get set" }[s.kind], "ar_go")}${btn("skip", s.wk ? "Not this week" : "Let them play it", "ar_no")}${s.back ? btn("back", "Change the call", "ar_no") : ""}</div>`;
+      }${s.kind === "stop" && !s.wk ? loudV("ar") : ""}<div class="ar_b">${btn("start", s.wk ? "Start" : { throw: "Snap it", run: "Snap it", kick: "Line it up", stop: "Get set", ret: "Catch it", jump: "Throw it up", pile: "Dig in" }[s.kind], "ar_go")}${btn("skip", s.wk ? "Not this week" : "Let them play it", "ar_no")}${s.back ? btn("back", "Change the call", "ar_no") : ""}</div>`;
     } else if (s.phase === "pause")
-      h = `<h2>Paused</h2><p>${s.wk ? "The drill will wait." : "Leaving now counts as a broken play, a little worse than letting the team run it."}</p><div class="ar_b">${btn("resume", "Resume", "ar_go")}${btn("quit", s.wk ? "Stop here" : "Throw it away", "ar_no")}</div>`;
+      h = `<h2>Paused</h2><p>${s.wk ? s.kind === "visit" ? "He can wait a minute." : "The drill will wait." : "Leaving now counts as a broken play, a little worse than letting the team run it."}</p><div class="ar_b">${btn("resume", "Resume", "ar_go")}${btn("quit", s.wk ? "Stop here" : "Throw it away", "ar_no")}</div>`;
     else if (s.phase === "result") h = result();
     else h = "";
     f0.innerHTML = h;
@@ -2628,6 +4288,7 @@ const ARCADE = (() => {
   function headline(s) {
     const o = s.out || {};
     if (s.wk) return s.word;
+    if (o.ret) return o.td ? "Touchdown" : o.ko ? (o.y > 50 ? `To their ${100 - o.y}` : o.y === 50 ? "To midfield" : `Out to the ${o.y}`) : o.g > 0 ? `${o.g} yard${o.g === 1 ? "" : "s"} back` : "Fair catch";
     if (s.kind === "kick") return o.pts && o.pts[o.o] === 3 ? "It is good" : "No good";
     if (o.two) return "Two points";
     if (o.td) return o.mine ? "Touchdown" : "They score";
@@ -2644,9 +4305,9 @@ const ARCADE = (() => {
       o = s.out || {},
       g = s.wk ? s.q >= 0.6 : o.good,
       od = s.od;
-    return `<p class="ar_k">${s.wk ? TITLE[s.kind] : `Your ${{ throw: "read", run: "run", kick: "kick", stop: "stop" }[s.kind]}: ${grade(s.q)}`}</p><h2 class="${g ? "ar_w" : "ar_l"}">${headline(s)}</h2><p>${s.wk ? s.say || "" : o.tx || ""}</p>${
+    return `<p class="ar_k">${s.wk ? TITLE[s.kind] : `Your ${{ throw: "read", run: "run", kick: "kick", stop: "stop", ret: "return", jump: "jump", pile: "push" }[s.kind]}: ${grade(s.q)}`}</p><h2 class="${g ? "ar_w" : "ar_l"}">${headline(s)}</h2><p>${s.wk ? s.say || "" : o.tx || ""}</p>${
       od && !s.wk
-        ? `<div class="ar_od"><span>Chance it worked</span><b>${pc(od[0])}</b><i><u style="width:${pc(od[1])}"></u><s style="left:${pc(od[0])}"></s></i><b>${pc(od[1])}</b></div>`
+        ? `<div class="ar_od"><span>Before</span><b>${pc(od[0])}</b><i><u style="width:${pc(od[1])}"></u><s style="left:${pc(od[0])}"></s></i><span>After your play</span><b>${pc(od[1])}</b></div>`
         : ""
     }${s.won ? `<div class="ar_won">${icon(s.won, 44)}<p><b>${PW[s.won].n}</b>${PW[s.won].x}</p></div>` : ""}<div class="ar_b">${btn("close", s.wk ? "Back to campus" : "Keep going", "ar_go")}</div>`;
   }
@@ -2665,7 +4326,7 @@ const ARCADE = (() => {
   function paint_() {
     const s = S,
       c = el.querySelector("canvas").getContext("2d");
-    if (!s.bg) {
+    if (!s.bg && !SC[s.kind].flat) {
       const g = s.goal,
         z = s.cz;
       s.goal = Math.min(s.goal, 80);
@@ -2676,7 +4337,7 @@ const ARCADE = (() => {
     c.setTransform(s.dpr, 0, 0, s.dpr, 0, 0);
     const loud = s.phase === "live" || s.phase === "fin" ? 0.22 : 0.45,
       fr = s.calm ? 0 : Math.floor(s.ct / loud) % 2;
-    c.drawImage(s.bg[fr], 0, 0, s.W, s.H);
+    if (s.bg) c.drawImage(s.bg[fr], 0, 0, s.W, s.H);
     if (!s.calm && s.phase !== "ready" && !s.wk) {
       // camera flashes in the far stand
       for (let i = 0; i < 5; i++) {
@@ -2690,8 +4351,10 @@ const ARCADE = (() => {
       }
     }
     if (s.shake > 0 && !s.calm) c.translate((R() - 0.5) * 26 * s.shake, (R() - 0.5) * 20 * s.shake);
-    turf(s, c);
-    if (s.kind !== "kick" && s.goal < 70) posts(s, c, s.goal + 10, 6.6);
+    if (!SC[s.kind].flat) {
+      turf(s, c);
+      if (s.kind !== "kick" && s.goal < 70) posts(s, c, s.goal + 10, 6.6);
+    }
     SC[s.kind].draw(s, c);
     weather(s, c);
     drawFx(s, c, s.dt || 0);
@@ -2848,7 +4511,7 @@ const ARCADE = (() => {
       return `<div class="ar_t" style="${tc(G.u)}">${helm(G.u, 36)}<b>${T[G.u].a}</b></div><div class="ar_c"><b>${TITLE[s.kind]}</b></div>`;
     const t = (i) =>
       `<div class="ar_t" style="${tc(L.t[i])}">${helm(L.t[i], 36)}<span>${T[L.t[i]].a}</span><b>${L.s[i]}</b></div>`;
-    return `${t(0)}<div class="ar_c"><b>${L.ot ? "OT" : clk(L.c)}</b><span>${L.ot ? "" : `Q${L.q}, `}${L.k2 ? "the try" : `${ordn(Math.min(4, L.dn))} & ${L.ds >= 100 - L.y ? "goal" : L.ds}`}</span></div>${t(1)}`;
+    return `${t(0)}<div class="ar_c"><b>${L.ot ? "OT" : clk(L.c)}</b><span>${L.ot ? "" : `Q${L.q}, `}${L.k2 ? "the try" : s.kind === "ret" ? (L.dec && L.dec.c === "pu" ? "punt" : "kickoff") : `${ordn(Math.min(4, L.dn))} & ${L.ds >= 100 - L.y ? "goal" : L.ds}`}</span></div>${t(1)}`;
   }
   // Public: run one moment. kind is any word (see kindOf), x overrides scene facts, done({q}) returns what happened (or nothing).
   // on.skip runs for "let them play it", on.back for changing the call, on.close when the player is finished with it.
@@ -2859,7 +4522,7 @@ const ARCADE = (() => {
     Object.assign(S, {
       done,
       on,
-      wk: kind === "sled" || kind === "film",
+      wk: WK.includes(kind),
       back: !!on.back,
       lab: on.lab || TITLE[kind],
       odf: on.odds,
@@ -2876,7 +4539,11 @@ const ARCADE = (() => {
     size();
     SC[kind].init(S);
     el.addEventListener("click", click);
-    el.querySelector(".ar_s").addEventListener("pointerdown", down);
+    const st = el.querySelector(".ar_s");
+    st.addEventListener("pointerdown", down);
+    st.addEventListener("pointermove", move);
+    st.addEventListener("pointerup", lift);
+    st.addEventListener("pointercancel", lift);
     panel();
     S.last = 0;
     if (G.ar_snd) sfx("crowd");
@@ -2913,12 +4580,13 @@ const ARCADE = (() => {
     s.st = s.calm ? 0.8 : 0.55;
     panel();
     el.querySelector(".ar_s").focus({ preventScroll: true });
-    say_(s.wk ? "Ready" : { throw: "Set", run: "Set", kick: "Set", stop: "Eyes up" }[s.kind]);
+    say_(s.wk ? "Ready" : { stop: "Eyes up", ret: "Here it comes", jump: "Deep ball", pile: "Low man wins" }[s.kind] || "Set");
     sfx("whistle");
   }
   function pause() {
     if (S && (S.phase === "live" || S.phase === "set")) {
       S.was = S.phase;
+      S.dir = 0;
       S.phase = "pause";
       panel();
     }
@@ -2950,9 +4618,14 @@ const ARCADE = (() => {
       s.pw = null;
       s.word = "Thrown away";
       if (s.kind === "throw" && s.to == null) s.end = "sack";
-      if (s.kind === "run") s.end = "tackle";
+      if (s.kind === "run" || s.kind === "ret") s.end = "tackle";
       panel();
       over_();
+    }
+    if (k === "loud") {
+      loud();
+      panel();
+      saveNow();
     }
     if (k === "snd") {
       G.ar_snd = G.ar_snd ? 0 : 1;
@@ -2971,7 +4644,24 @@ const ARCADE = (() => {
     if (!S || S.phase !== "live" || S.q != null) return;
     const b = el.querySelector("canvas").getBoundingClientRect();
     S.keys = e.pointerType === "mouse" && S.keys;
+    S.hold = e.pointerId;
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch (x) {}
     SC[S.kind].tap(S, e.clientX - b.left, e.clientY - b.top);
+  }
+  function move(e) {
+    if (!S || S.phase !== "live" || S.q != null || !SC[S.kind].drag) return;
+    // a thumb already down when play starts counts too
+    if (S.hold !== e.pointerId && !(e.pointerType !== "mouse" || e.buttons)) return;
+    S.hold = e.pointerId;
+    const b = el.querySelector("canvas").getBoundingClientRect();
+    SC[S.kind].drag(S, e.clientX - b.left, e.clientY - b.top);
+  }
+  function lift(e) {
+    if (!S || S.hold !== e.pointerId) return;
+    S.hold = null;
+    if (e.type === "pointerup" && S.phase === "live" && S.q == null && SC[S.kind].up) SC[S.kind].up(S);
   }
   if (typeof document !== "undefined") {
     document.addEventListener("keydown", (e) => {
@@ -2986,6 +4676,7 @@ const ARCADE = (() => {
       S.keys = true;
       SC[S.kind].key(S, e.key);
     });
+    document.addEventListener("keyup", (e) => S && S.phase === "live" && SC[S.kind].keyup && SC[S.kind].keyup(S, e.key));
     document.addEventListener("visibilitychange", () => document.hidden && pause());
     addEventListener("resize", () => {
       if (!S) return;
@@ -3106,6 +4797,84 @@ const ARCADE = (() => {
     };
     requestAnimationFrame(go);
   }
+  /* ---------- two small extras: a halftime talk and the home crowd ---------- */
+  const TALK = {
+    calm: ["Calm them down", 0.5, 0, "Everybody breathes. The second half starts with eleven men who know the play.", "They nod. Half of them were already calm."],
+    fire: ["Fire them up", 1.1, -0.9, "They nearly take the door off on the way out.", "It was loud. It was not new."],
+    chal: ["Challenge them", 1.7, -1.5, "{l} stands up before you finish and says the rest himself.", "Nobody looks up. That one will sit in the room a while."],
+  };
+  // How likely each talk is to land: the score, the mood in the room and the leaders you have.
+  function talkP(k) {
+    const m = lead_(G.live),
+      mood = G.m.room - 55,
+      d = G.sk.day * 0.02;
+    return cl(
+      {
+        calm: 0.6 + (m > 0 ? 0.12 : m < -10 ? -0.18 : 0),
+        fire: 0.44 + (m < 0 ? 0.2 : m > 7 ? -0.2 : 0) + mood * 0.002,
+        chal: 0.3 + leaders() * 0.09 + mood * 0.005 + (m < -10 ? 0.05 : 0),
+      }[k] + d,
+      0.12,
+      0.88,
+    );
+  }
+  function talk(k) {
+    const L = G.live,
+      u = L.u,
+      t = TALK[k];
+    if (!t || !L.dec || L.dec.k !== "half" || L.tk) return;
+    const ok = R() < talkP(k),
+      v = t[ok ? 1 : 2],
+      l = my().r.filter((p) => p.t === 0).sort((a, b) => b.o - a.o)[0] || lineup()[u][0][0];
+    L.ob[u] += v;
+    L.db[u] += v;
+    if (k !== "calm") addMo(u, ok ? 14 : -10);
+    if (k === "chal") bump({ room: ok ? 1 : -1 });
+    L.tk = [t[0], ok ? 1 : 0, (ok ? t[3] : t[4]).replace("{l}", l ? sn(l.n) : "A senior")];
+    say(L.tk[2], "d", u);
+  }
+  const talkV = () => {
+    const L = G.live;
+    return L.tk
+      ? `<div class="ar_tk done"><p><b class="${L.tk[1] ? "good" : "bad"}">${L.tk[0]}: ${L.tk[1] ? "it lands" : "it falls flat"}.</b> ${L.tk[2]}</p></div>`
+      : `<div class="ar_tk"><p><b>Say something first?</b> Up to you.</p><div role="group" aria-label="Halftime talk">${Object.keys(TALK)
+          .map((k) => `<button data-a="artk|${k}"><b>${TALK[k][0]}</b><span>${pc(talkP(k))} it lands</span></button>`)
+          .join("")}</div></div>`;
+  };
+  // Once a half at home, on their third down: harder to run on and harder to throw on until the drive ends.
+  const half_ = () => (G.live.q < 3 ? 1 : 2);
+  function canLoud() {
+    const L = G.live,
+      g = myGame();
+    return !!L && !L.pre && !L.over && !L.auto && L.u === 0 && !(g && g.n) && L.p === 1 && L.dn === 3 && !L.k2 && L.ko == null && L.ld !== half_();
+  }
+  function loud() {
+    const L = G.live;
+    if (!canLoud()) return;
+    const v = cl(1.5 + G.m.fans * 0.025, 2, 4),
+      dv = L.dv || 0;
+    L.ld = half_();
+    L.ldp = L.np;
+    fx(0, "rd", v, dv);
+    fx(0, "pd", v, dv);
+    addMo(0, 6);
+    say("You wave your arms and the whole building stands up.", "d", 0);
+    sfx("cheer");
+  }
+  const loudV = (a) =>
+    canLoud()
+      ? `<button class="ar_lo" data-${a === "ar" ? "ar" : "a"}="${a === "ar" ? "loud" : "arloud"}">${icon("noise", 34)}<span><b>Get loud</b>Once a half. Tougher on them until this drive ends.</span></button>`
+      : G.live && G.live.ldp === G.live.np && !G.live.over
+        ? `<p class="ar_lo on" role="status">${icon("noise", 34)}<span><b>The place is shaking</b>They cannot hear a thing.</span></p>`
+        : "";
+  // Both are laid into the game screen after it is drawn.
+  function extras(L) {
+    const o = document.querySelector("#call .opts");
+    if (o && L.dec && L.dec.k === "half") o.insertAdjacentHTML("beforebegin", talkV());
+    const w = !L.dec || L.dec.k === "def" ? document.querySelector(".fld.call .wrap") : null,
+      h = w && !w.querySelector(".ar_lo") ? loudV("a") : "";
+    if (h) (w.querySelector(".opts,.row") || w.lastElementChild).insertAdjacentHTML("beforebegin", h);
+  }
   // Called after every render: puts the overlay up when a moment is waiting, settles one that was left, and celebrates new points.
   function sync() {
     if (typeof A !== "undefined" && !A.ar) Object.assign(A, acts);
@@ -3115,6 +4884,7 @@ const ARCADE = (() => {
       was = null;
       return;
     }
+    if (!L.pre && !L.over) extras(L);
     if (S) return;
     if (L.ar && L.ar.st) {
       // The page was closed in the middle of it. It cannot be tried again; it counts as a broken play.
@@ -3176,26 +4946,52 @@ const ARCADE = (() => {
     return a && PW[a] ? PW[a].n : "";
   };
   const wkey = () => G.y * 100 + G.w,
-    wkind = () => ((G.w + G.y) % 2 ? "sled" : "film");
+    // the recruit who gets the tour: on your board, undecided, and the best mix of good and interested
+    guest = () => G.rec.filter((r) => r.u && r.c === -1 && r.I[G.u] != null).sort((a, b) => b.o * 0.6 + b.I[G.u] * 0.4 - a.o * 0.6 - a.I[G.u] * 0.4)[0],
+    wkind = () => {
+      const k = ["visit", "sled", "film", "gaunt"][(G.w + G.y) % 4];
+      return k === "visit" && !guest() ? "film" : k;
+    };
+  const WKC = {
+    sled: ["Hit the sled", () => "Six hits, ten seconds. A good set earns a power-up for Saturday."],
+    film: ["Spot the sleeper", () => "Three clips from a camp nobody else drove to. A good eye helps with a recruit."],
+    gaunt: ["Run the gauntlet", () => "Nine balls, ten seconds. Good hands earn a power-up for Saturday."],
+    visit: ["Show him around", () => `${guest().n} is on campus. Remember what he wants to see and he likes you a little more.`],
+  };
+  const WKP = {
+    gaunt:
+      '<svg viewBox="0 0 120 90"><path d="M0 0h120v90H0Z" fill="#2f9e45"/><path d="M0 30h120v30H0Z" fill="#278f3d"/><g stroke="#0a0e14" stroke-width="3" stroke-linejoin="round"><circle cx="60" cy="36" r="27" fill="none" stroke="#0a0e14" stroke-width="9"/><circle cx="60" cy="36" r="27" fill="none" stroke="#ffd21f" stroke-width="4"/><path d="M36 36q24-26 48 0q-24 26-48 0Z" fill="#a4521f"/><path d="M50 36h20M55 32v8M60 32v8M65 32v8" stroke="#fff"/><path d="M14 90V64l-6-16 7-4 6 10 1-20 8 0 2 18 5-14 7 3-3 20 8-4 4 6-15 17v10ZM106 90V64l6-16-7-4-6 10-1-20-8 0-2 18-5-14-7 3 3 20-8-4-4 6 15 17v10Z" fill="var(--c1)"/></g></svg>',
+    visit:
+      '<svg viewBox="0 0 120 90"><path d="M0 0h120v90H0Z" fill="#9ed4f5"/><path d="M0 58h120v32H0Z" fill="#2f9e45"/><path d="M50 90 57 58h8l9 32Z" fill="#cf9a6b"/><g stroke="#0a0e14" stroke-width="3" stroke-linejoin="round"><path d="M26 30 61 10l35 20Z" fill="var(--c1)"/><path d="M30 30h62v30H30Z" fill="#f4ead2"/><path d="M37 32h7v26h-7ZM49 32h7v26h-7ZM67 32h7v26h-7ZM79 32h7v26h-7Z" fill="#fff"/><path d="M6 78V40M6 40h20l-5 7 5 7H6" fill="var(--c2)"/><path d="M88 88V68q0-6 9-6t9 6v20Z" fill="var(--c1)"/><circle cx="97" cy="54" r="9" fill="#7d4b2c"/><path d="M88 53q1-10 9-10t9 10q-9-6-18 0Z" fill="#1d1512"/></g></svg>',
+  };
   function home() {
     if (!enabled() || G.ph !== "season" || G.w > 13 || G.ar_w === wkey()) return "";
     const g = myGame();
     if (g && g.d) return "";
     const k = wkind();
-    return `<section class="ar_wk ar_${k}"><div class="ar_pic" aria-hidden="true">${k === "sled" ? '<svg viewBox="0 0 120 90"><path d="M0 60h120v30H0Z" fill="#2f9e45"/><path d="M0 68h120v6H0Z" fill="#278f3d"/><path d="M20 72h84" stroke="#0a0e14" stroke-width="9"/><path d="M20 72h84" stroke="#ffd21f" stroke-width="4"/><g stroke="#0a0e14" stroke-width="3"><path d="M24 20h20v50H24ZM80 20h20v50H80Z" fill="var(--c2)"/><path d="M50 12h24v58H50Z" fill="var(--c1)"/></g><path d="M62 24l4 9 10-3-5 9 9 5-10 3 2 10-9-5-7 8-1-10-10 0 7-7-6-8 10 1Z" fill="#fff" stroke="#0a0e14" stroke-width="2.500"/></svg>' : '<svg viewBox="0 0 120 90"><path d="M8 8h104v74H8Z" fill="#0a0e14"/><path d="M16 16h88v58H16Z" fill="#2f9e45"/><path d="M16 50h88v24H16Z" fill="#278f3d"/><g stroke="#0a0e14" stroke-width="2.500"><path d="M26 40h12v18H26ZM48 36h12v18H48ZM82 44h12v18H82Z" fill="#fff"/><path d="M65 28h13v20H65Z" fill="#ffd21f"/><circle cx="32" cy="34" r="6" fill="#e2492f"/><circle cx="54" cy="30" r="6" fill="#2a7de1"/><circle cx="71.500" cy="21" r="7" fill="var(--c1)"/><circle cx="88" cy="38" r="6" fill="#f0b429"/></g><path d="M16 26h88M16 36h88M16 46h88M16 56h88M16 66h88" stroke="#0a0e14" opacity=".25"/></svg>'}</div><div><h2>${k === "sled" ? "Hit the sled" : "Spot the sleeper"}</h2><p>${k === "sled" ? "Six hits, ten seconds. A good set earns a power-up for Saturday." : "Three clips from a camp nobody else drove to. A good eye helps with a recruit."}</p><div class="row"><button class="p" data-a="arwk">Play it</button><button class="q" data-a="arno">Skip this week</button></div></div></section>`;
+    return `<section class="ar_wk ar_${k}"><div class="ar_pic" aria-hidden="true">${WKP[k] || (k === "sled" ? '<svg viewBox="0 0 120 90"><path d="M0 60h120v30H0Z" fill="#2f9e45"/><path d="M0 68h120v6H0Z" fill="#278f3d"/><path d="M20 72h84" stroke="#0a0e14" stroke-width="9"/><path d="M20 72h84" stroke="#ffd21f" stroke-width="4"/><g stroke="#0a0e14" stroke-width="3"><path d="M24 20h20v50H24ZM80 20h20v50H80Z" fill="var(--c2)"/><path d="M50 12h24v58H50Z" fill="var(--c1)"/></g><path d="M62 24l4 9 10-3-5 9 9 5-10 3 2 10-9-5-7 8-1-10-10 0 7-7-6-8 10 1Z" fill="#fff" stroke="#0a0e14" stroke-width="2.500"/></svg>' : '<svg viewBox="0 0 120 90"><path d="M8 8h104v74H8Z" fill="#0a0e14"/><path d="M16 16h88v58H16Z" fill="#2f9e45"/><path d="M16 50h88v24H16Z" fill="#278f3d"/><g stroke="#0a0e14" stroke-width="2.500"><path d="M26 40h12v18H26ZM48 36h12v18H48ZM82 44h12v18H82Z" fill="#fff"/><path d="M65 28h13v20H65Z" fill="#ffd21f"/><circle cx="32" cy="34" r="6" fill="#e2492f"/><circle cx="54" cy="30" r="6" fill="#2a7de1"/><circle cx="71.500" cy="21" r="7" fill="var(--c1)"/><circle cx="88" cy="38" r="6" fill="#f0b429"/></g><path d="M16 26h88M16 36h88M16 46h88M16 56h88M16 66h88" stroke="#0a0e14" opacity=".25"/></svg>')}</div><div><h2>${WKC[k][0]}</h2><p>${WKC[k][1]()}</p><div class="row"><button class="p" data-a="arwk">Play it</button><button class="q" data-a="arno">Skip this week</button></div></div></section>`;
   }
   function weekly() {
-    const k = wkind();
+    const k = wkind(),
+      vr = k === "visit" ? guest() : null;
     moment(
       k,
-      {},
+      vr ? { rn: vr.n, sk: typeof fskinOf === "function" ? skin(vr, vr.i) : undefined } : {},
       ({ q }) => {
         const s = S;
-        if (k === "sled") {
+        if (vr) {
+          const n = Math.round(q * 4);
+          if (n && vr.I[G.u] != null) vr.I[G.u] = Math.round((vr.I[G.u] + n) * 10) / 10;
+          s.say = n
+            ? `${vr.n}'s interest is up ${n}. ${n > 3 ? "His mother asked about the library twice." : n > 1 ? "He took pictures of the locker room." : "He got a free lunch out of it."}`
+            : `${vr.n} saw a lot of parking lots. No harm done.`;
+        } else if (k === "sled" || k === "gaunt") {
           if (q >= 0.6) {
             s.won = give();
             s.say = s.won
-              ? "The line moves as one, and the assistants pretend they expected it."
+              ? k === "gaunt"
+                ? "Nothing hits the ground, and the managers get to go home early."
+                : "The line moves as one, and the assistants pretend they expected it."
               : "Clean work. Your bag of power-ups is already full, so the credit goes to the locker room.";
             if (!s.won) bump({ room: 1 });
           } else s.say = "Nobody got hurt and nobody got better.";
@@ -3236,6 +5032,16 @@ const ARCADE = (() => {
       save();
     },
     arwk: () => weekly(),
+    artk(k) {
+      talk(k);
+      render();
+      save();
+    },
+    arloud() {
+      loud();
+      render();
+      save();
+    },
     arno() {
       G.ar_w = wkey();
       render();
@@ -3246,7 +5052,12 @@ const ARCADE = (() => {
   return {
     r,
     f,
+    ret,
     ask,
+    talk,
+    talkP,
+    loud,
+    canLoud,
     kindOf,
     kindFor,
     resolve,

@@ -406,7 +406,7 @@ SHOW.year = () => {
         return `<div class="${w ? "w" : "l"}" style="--v:${v.toFixed(0)}%;--w:${(0.35 + i * 0.04).toFixed(2)}s"><i></i><span>${T[o].a}</span></div>`;
       })
       .join("")}</div>
-${best ? `<div class="sh-mvp">${shPhoto(face(best, G.u, 300))}<p><b>${best.n}</b>${aa || "Player of the year"}, ${POS[best.p]}<br>${st}</p></div>` : ""}</div>
+${best ? `<div class="sh-mvp">${shPhoto(face(best, G.u, 300))}<p><b>${best.n}</b>${aa || "Team MVP"}, ${POS[best.p]}<br>${st}</p></div>` : ""}</div>
 <div class="sh-fx">${shFact(`${h.rk <= 25 ? "No. " : "#"}${h.rk}`, `Final ranking, from ${G.pre <= 25 ? "No. " : "#"}${G.pre}`)}${ok ? shFact(plural(h.w, "win"), `The school asked for ${h.goal}`) : shFact(`${h.w} of ${h.goal}`, "wins the school asked for")}${shFact(`${G.car.w}-${G.car.l}`, "career record")}</div>${shBtn()}`,
   };
 };

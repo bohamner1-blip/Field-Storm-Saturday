@@ -541,7 +541,9 @@ function ctx(o) {
   }
   const cov = L.cov[d] + mod(d, "cov");
   // up two scores, a team plays it safe and the clock does the rest: the bigger the lead, the plainer the calls
-  const ez = L.ot || df < 11 ? 0 : Math.min(14, (df - 7) * 0.5) * (L.q > 1 ? 1 : 0.5);
+  // and in a shootout both defenses adjust: past 42 combined points the easy yards dry up for everybody
+  const ez =
+    (L.ot || df < 11 ? 0 : Math.min(14, (df - 7) * 0.5) * (L.q > 1 ? 1 : 0.5)) + cl((L.s[0] + L.s[1] - 42) * 0.45, 0, 13);
   if (ez) tp *= 1 + ez * 0.012;
   return {
     pr,
@@ -570,6 +572,8 @@ function roll(X, call, dn, ds, y, r) {
   if (ds <= 2) pr -= 0.22;
   const pas = call ? call !== "run" : r() < pr,
     goal = 100 - y,
+    // Inside the 25 there is less grass to cover, so drives stall and the kicker comes out. 0 at the 25, 1 at the goal line.
+    rz = cl((25 - goal) / 25, 0, 1),
     ga = () => {
       let u = 0;
       for (let i = 0; i < 6; i++) u += r();
@@ -577,8 +581,8 @@ function roll(X, call, dn, ds, y, r) {
     };
   if (!pas) {
     const f = X.run + (call === "run" && dn === 3 ? -1 : 0);
-    let g = Math.round(4 + f * 0.062 + ga() * 3.1);
-    if (r() < 0.055 + f * 0.0014 + X.bz * 0.02) g += Math.round(6 - Math.log(1 - r()) * 15);
+    let g = Math.round(4.1 + f * 0.062 - rz * 1.4 + ga() * 3.1);
+    if (r() < 0.053 + f * 0.0014 + X.bz * 0.02) g += Math.round(6 - Math.log(1 - r()) * 13.5);
     g = cl(g, -6, goal);
     return { t: r() < X.fu ? "F" : "R", g };
   }
@@ -588,18 +592,18 @@ function roll(X, call, dn, ds, y, r) {
     short = call === "short" || (!call && !deep && r() < X.sh);
   if (r() < cl(0.062 - D * 0.0013 + bz * 0.03 * X.pf + (deep && goal > 24 ? 0.02 : 0) - (short ? 0.035 : 0), 0.012, 0.18))
     return { t: "S", g: -(4 + Math.floor(r() * 7)), deep };
-  const cp = cl(0.65 + D * 0.0048 - (deep ? 0.27 - X.wd + (goal < 25 ? 0.02 : 0) : 0) + (short ? 0.12 : 0) - bz * 0.03 * X.pf + X.cp, 0.12, 0.86);
+  const cp = cl(0.688 + D * 0.0048 - rz * 0.135 - (deep ? 0.27 - X.wd + (goal < 25 ? 0.02 : 0) : 0) + (short ? 0.12 : 0) - bz * 0.03 * X.pf + X.cp, 0.12, 0.86);
   if (r() < cl(0.024 - D * 0.0005 + (deep ? (goal < 25 ? 0.016 : 0.028) : 0) + bz * 0.006, 0.006, 0.09))
     return { t: "I", g: deep ? 18 + Math.floor(r() * 19) : 3 + Math.floor(r() * 12), deep, six: r() < 0.1 };
   if (r() > cp) return { t: "N", g: 0, deep };
   let g = Math.round(
     deep
-      ? 19.5 + r() * 19 + (r() < 0.3 ? 5 + r() * 26 : 0)
+      ? 19 + r() * 17 + (r() < 0.22 ? 5 + r() * 24 : 0)
       : short
         ? 3 - Math.log(1 - r()) * 4.6
-        : 4 - Math.log(1 - r()) * 7 + D * 0.05 + bz * 2.2,
+        : 3.9 - Math.log(1 - r()) * 6.7 + D * 0.05 + bz * 2.2,
   );
-  if (!deep && r() < 0.05) g += Math.round(8 + r() * 26);
+  if (!deep && r() < 0.04) g += Math.round(8 + r() * 24);
   return { t: "C", g: cl(g, -3, goal), deep, short };
 }
 const lcg = (s) => () => {
@@ -657,7 +661,7 @@ function oddsD(o, E = [], S = {}, n = 500) {
         }
       }
       const x = roll(X, k === 1 && S.call ? S.call : null, dn, ds, y, r);
-      t += x.t === "N" || x.t === "I" ? 6 : (25 + r() * 14) * X.tp;
+      t += x.t === "N" || x.t === "I" ? 6 : (24 + r() * 13) * X.tp;
       if (x.t === "F" || x.t === "I") {
         z.to++;
         break;
@@ -685,11 +689,13 @@ function oddsD(o, E = [], S = {}, n = 500) {
   return z;
 }
 const pc = (x) => Math.round(x * 100) + "%";
+// a win chance in a choice: never a sure thing either way, same as everywhere else
+const wc = (x) => pc(cl(x, 0.01, 0.99));
 
 /* ---------- win chance ---------- */
 // One set of numbers for every win chance in the game: winP (engine.js), the campus, the pregame, kickoff and every snap.
 // df: your lead, t: seconds left, b: 1 you have the ball, -1 they do, 0 nobody yet. Fitted to simulated games.
-const EPV = (y, dn, ds) => -0.6 + y * 0.062 - (dn - 1) * 0.55 - Math.max(0, ds - 10) * 0.05;
+const EPV = (y, dn, ds) => -0.7 + y * 0.066 - (dn - 1) * 0.7 - Math.max(0, ds - 10) * 0.05;
 // How much stronger side u is in the state S (a live game or a stand-in), in rating points, averaged over the time left.
 function gapOf(S, u) {
   const o = 1 - u,
@@ -698,7 +704,7 @@ function gapOf(S, u) {
     h1 = live ? (S.q < 3 ? Math.max(0, left - 1800) : 0) : 1800,
     A = rate(S.t[u]),
     B = rate(S.t[o]);
-  let g = (S.ob[u] + S.db[u] - S.ob[o] - S.db[o]) / 2 + G.sk.day * 0.1 + 0.9; // 0.9 is what good answers on the sideline are worth
+  let g = (S.ob[u] + S.db[u] - S.ob[o] - S.db[o]) / 2 + G.sk.day * 0.1 + 0.4; // 0.4: good answers on the sideline are worth about 0.9, letting the staff call it nothing
   const w = (f) =>
       f[3] == null
         ? 1
@@ -862,6 +868,18 @@ function post(o) {
   L.ko = o;
   L.p = o;
 }
+// Side i takes a kick all the way back.
+function runBack(i, t) {
+  const L = G.live;
+  L.p = i;
+  score(i, 6);
+  addMo(i, 30);
+  say(t, "s");
+  banner("Kick return touchdown", "s", T[L.t[i]].n);
+  L.k2 = 1;
+  L.dr.push([i, L.q, Math.round(L.c), 1, 0, 99, "Return TD", 12]);
+  L.cd = null;
+}
 const onsP = (s) => 0.17 + (s === G.live.u ? G.sk.day * 0.012 : 0),
   onsS = () => 0.34 + G.sk.day * 0.012;
 function kick(s, on) {
@@ -886,25 +904,18 @@ function kick(s, on) {
     return;
   }
   tick(5);
-  if (R() < 0.012) {
-    L.p = 1 - s;
-    score(1 - s, 6);
+  if (R() < arH("f", 0.012, 1 - s)) {
     const r = lineup()[1 - s][1][0];
-    addMo(1 - s, 30);
-    say(
+    runBack(
+      1 - s,
       pick([
         `${sn(r.n)} takes the kickoff all the way back.`,
         `${sn(r.n)} catches it at the goal line, finds a wall of blockers, and does not stop. Touchdown.`,
       ]),
-      "s",
     );
-    banner("Kickoff return touchdown", "s", T[L.t[1 - s]].n);
-    L.k2 = 1;
-    L.dr.push([1 - s, L.q, Math.round(L.c), 1, 0, 99, "Return TD", 12]);
-    L.cd = null;
     return;
   }
-  turn(R() < 0.7 ? 25 : ri(16, 42));
+  turn(arH("ret", R() < 0.7 ? 25 : ri(16, 42), 1)); // ARC
 }
 function turn(y) {
   const L = G.live;
@@ -927,7 +938,7 @@ function endOT() {
   }
   if (L.s[0] !== L.s[1]) return over();
   L.ot++;
-  if (L.ot > 3) {
+  if (L.ot > 2) {
     const w = R() < winP(L.t[0], L.t[1], 1) ? 0 : 1;
     score(w, 2);
     say(`${T[L.t[w]].n} converts in the two-point shootout.`, "s", w);
@@ -1064,7 +1075,7 @@ function play(Q, o, d) {
     ds0 = L.ds,
     X = withQ(ctx(o), o),
     x = arH("r", roll(X, call, L.dn, L.ds, L.y, R), () => roll(X, call, L.dn, L.ds, L.y, R), o), // ARC
-    dt = ri(25, 39) * X.tp,
+    dt = ri(24, 37) * X.tp,
     t = T[L.t[o]].n,
     dd = T[L.t[d]].n,
     us = o === L.u;
@@ -1322,7 +1333,7 @@ function gain(g, o, txt, who, k, qb) {
 }
 function hurt(p, o) {
   const L = G.live;
-  if (!p || R() > (p.t === 7 ? 0.02 : 0.008) * (o === L.u ? 1 - G.f.md * 0.04 : 1)) return;
+  if (!p || R() > (p.t === 7 ? 0.02 : 0.008) * (o === L.u ? (1 - G.f.md * 0.04) * dl("inj") : 1)) return;
   if (o === L.u && !L.auto && askLv() && p.o > 66 && !L.dec && avail(p)) {
     const bk = lineup()[o][p.p].find((x) => x !== p && avail(x)),
       big = p.p === 0 || p.o >= rate(G.u).v + 2;
@@ -1428,6 +1439,15 @@ function starOf(t, ps) {
 const where = (L) => `${L.s[L.u]}-${L.s[1 - L.u]}, ${L.ot ? "overtime" : clk(L.c) + " left in the " + ordn(L.q)}`;
 const fakeP = () => cl(0.56 - G.live.ds * 0.022 + G.sk.day * 0.015, 0.2, 0.7);
 
+// A line nobody has read yet this season. G.sdl remembers which ones were used.
+function lineNew(k, L) {
+  if (!G.sdl || G.sdl.y !== G.y) G.sdl = { y: G.y };
+  let u = G.sdl[k] || [];
+  if (u.length >= L.length) u = u.slice(-1);
+  const i = pick(L.map((_, i) => i).filter((i) => !u.includes(i)));
+  G.sdl[k] = [...u, i];
+  return L[i];
+}
 function ask4(f) {
   const L = G.live,
     u = L.u,
@@ -1463,9 +1483,13 @@ function ask4(f) {
     gap = s[0] - (s[1] || 0),
     big = ot || lt || (W.mk - W.ms > 0.2 && gap < 0.035) || (L.q === 4 && Math.abs(diff) <= 8 && gap < 0.05);
   if ((L.y < 30 && !lt && !ot) || !can("4th", W ? W.mk - W.ms : 1)) return false;
+  // before the fourth quarter a call that moves nothing is left to the staff: a better one will come
+  if (W && L.q < 4 && s[0] - s[s.length - 1] < 0.0151) return false;
+  // and nobody needs you once it is won
+  if (W && s[s.length - 1] > 0.96) return false;
   // a real question: the choices are close, or nobody has asked you anything for a while
   if (!big && !((gap < 0.03 || (behind() && L.y > 44)) && (L.ds <= 6 || fgo) && (L.seen.k_4th || 0) < 2 + askLv())) return false;
-  const wt = (a, b) => (W ? `. Make it: ${pc(a)} to win. Miss: ${pc(b)}` : ""),
+  const wt = (a, b) => (W ? `. Make it: ${wc(a)} to win. Miss: ${wc(b)}` : ""),
     fake =
       !ot && !L.seen.fk && L.ds <= 8 && L.y > 35 && hsh(L.ln, L.y) < 0.55
         ? L.y < 72
@@ -1476,16 +1500,16 @@ function ask4(f) {
         : 0;
   const op = [["go", gl ? "Go for the touchdown" : "Go for it", pc(go) + wt(W && W.mk, W && W.ms)]];
   if (fgo) op.push(["fg", `${117 - L.y}-yard field goal`, pc(f) + wt(W && W.fk, W && W.fm)]);
-  if (!ot && L.y < 72) op.push(["pu", "Punt it away", `Leaves you ${pc(W.pu)} to win. No surprises`]);
+  if (!ot && L.y < 72) op.push(["pu", "Punt it away", `Leaves you ${wc(W.pu)} to win. No surprises`]);
   if (fake === "fk") op.push(["fk", "Fake the punt", `${pc(ff)}. You can only try this once a game`]);
   if (fake === "ffg") op.push(["ffg", "Fake the field goal", `${pc(ff)}. The holder has been asking since August`]);
   const n = L.seen.k_4th || 0,
     E = {};
-  op.forEach((q) => (E[q[0]] = Math.round((ev[q[0]] || 0) * 100)));
+  op.forEach((q) => (E[q[0]] = Math.round((ot ? ev[q[0]] || 0 : cl(ev[q[0]] || 0, 0.01, 0.99)) * 100)));
   askC(
     "4th",
     `4th and ${gl ? "goal" : L.ds} at ${yl(L.y)}`,
-    `${where(L)}. ${lt ? pick(["You may not get the ball back.", "There are not many of these left."]) : n === 0 ? `${sn(lineup()[u][0][0].n)} is looking at you and not at the punter.` : n === 1 ? "Same question as before, different patch of grass." : pick(["The offense has not moved toward the sideline.", "The line coach has two fingers up. Nobody knows why.", "Both units are half on the field."])}`,
+    `${where(L)}. ${lt ? pick(["You may not get the ball back.", "There are not many of these left."]) : n === 0 ? lineNew("4th", [`${sn(lineup()[u][0][0].n)} is looking at you and not at the punter.`, "The punter has one shoe on the field.", "The chains came up short. So did everyone's patience.", "Your line has not walked off yet.", "The headset has gone quiet. They are waiting on you.", "Somebody in row four has already made this call.", "The play clock is not waiting."]) : n === 1 ? "Same question as before, different patch of grass." : pick(["The offense has not moved toward the sideline.", "The line coach has two fingers up. Nobody knows why.", "Both units are half on the field."])}`,
     op,
     { b: ops.slice().sort((a, b) => ev[b] - ev[a])[0], ev: E, w: "p" },
   );
@@ -1597,7 +1621,7 @@ function situations(o) {
       askC(
         "rz",
         pick([`${100 - L.y} yards from the end zone`, `Knocking on the door at ${yl(L.y)}`]),
-        `${where(L)}. ${ordn(L.dn)} and ${L.ds >= 100 - L.y ? "goal" : L.ds}. ${pick(["It gets crowded down here.", "Eleven of them, and not much grass.", "The student section behind the posts is waving things."])}`,
+        `${where(L)}. ${ordn(L.dn)} and ${L.ds >= 100 - L.y ? "goal" : L.ds}. ${lineNew("rz", ["It gets crowded down here.", "Eleven of them, and not much grass.", "The student section behind the posts is waving things.", "Their safeties have nowhere left to back up to.", "The tight end is already pointing at somebody.", "Field goals have been lonely lately.", "Your line coach has taken his headset off.", "One missed tackle settles it.", "The band has stopped playing to watch."])}`,
         [
           ["run", "Pound it", x("run")],
           ["short", "Quick throw", x("short")],
@@ -1897,7 +1921,7 @@ function askBench() {
   L.gb = 1;
   const t = (4 - L.q) * 900 + L.c,
     n = Math.round(t / 26 / 2),
-    p1 = 0.008 * (1 - G.f.md * 0.04),
+    p1 = 0.008 * (1 - G.f.md * 0.04) * dl("inj"),
     hp = 1 - Math.pow(1 - p1 * 0.75, n),
     kid = benchKids();
   askC(
@@ -2019,7 +2043,7 @@ function halfDrive(X, y, tl, r) {
       return { p: 0, t: t + 9, y: cl(100 - y - 40, 12, 90) };
     }
     const x = roll(X, null, dn, ds, y, r);
-    t += x.t === "N" || x.t === "I" ? 6 : (25 + r() * 14) * 0.9 * X.tp;
+    t += x.t === "N" || x.t === "I" ? 6 : (24 + r() * 13) * 0.9 * X.tp;
     if (x.t === "F" || x.t === "I") return { p: x.six ? -7 : 0, t, x: 1, y: cl(100 - y - x.g, 3, 97) };
     y += x.g;
     if (y <= 0) return { p: -2, t, y: 35 };
@@ -2327,16 +2351,16 @@ function liveStep() {
         p = p2(o),
         w = (n) => wpAt(diff + n, t, -1, 25),
         k = xpP(),
-        ek = Math.round((k * w(1) + (1 - k) * w(0)) * 100),
-        ep = Math.round((p * w(2) + (1 - p) * w(0)) * 100);
+        ek = Math.round(cl(k * w(1) + (1 - k) * w(0), 0.01, 0.99) * 100),
+        ep = Math.round(cl(p * w(2) + (1 - p) * w(0), 0.01, 0.99) * 100);
       if (can("two", w(2) - w(0)) && (lvA === 2 || w(2) - w(0) > 0.05)) {
         askC(
           "two",
           pick(["Touchdown. One or two?", "Six on the board. Now what?", "The kicker is halfway out there. Do you want him?"]),
           `${T[G.u].n} ${L.s[L.u]}, ${T[L.t[1 - L.u]].n} ${L.s[1 - L.u]}. ${clk(L.c)} left in the ${ordn(L.q)}.`,
           [
-            ["k", "Kick it", `${pc(k)}. Leaves you ${pc(w(1))} to win`],
-            ["p", "Fade to the corner", `${pc(p)}. Make it: ${pc(w(2))} to win. Miss: ${pc(w(0))}`],
+            ["k", "Kick it", `${pc(k)}. Leaves you ${wc(w(1))} to win`],
+            ["p", "Fade to the corner", `${pc(p)}. Make it: ${wc(w(2))} to win. Miss: ${wc(w(0))}`],
             ["r", "Run it behind the guards", `${pc(p)}. Same math, less air`],
           ],
           { b: ek >= ep ? "k" : "p", ev: { k: ek, p: ep, r: ep }, w: "p" },
@@ -2370,15 +2394,21 @@ function liveStep() {
           ? `You are down ${-df}. Nobody expects an onside kick with ${clk(L.c)} left in the ${ordn(L.q)}.`
           : `Down ${-df} with ${clk(L.c)} left and ${toS(nt)}.`,
         [
-          ["n", "Kick deep", `Leaves you ${pc(c)} to win. Trust the defense`],
-          [y, su ? "Surprise onside" : "Onside kick", `${pc(p)}. Get it: ${pc(a)} to win. Miss: ${pc(b)}`],
+          ["n", "Kick deep", `Leaves you ${wc(c)} to win. Trust the defense`],
+          [y, su ? "Surprise onside" : "Onside kick", `${pc(p)}. Get it: ${wc(a)} to win. Miss: ${wc(b)}`],
         ],
-        { b: ev > c ? y : "n", ev: { n: Math.round(c * 100), [y]: Math.round(ev * 100) }, w: "p" },
+        { b: ev > c ? y : "n", ev: { n: Math.round(cl(c, 0.01, 0.99) * 100), [y]: Math.round(cl(ev, 0.01, 0.99) * 100) }, w: "p" },
       );
       L.kos = s;
       return;
     }
-    kick(s, (!asks || s !== L.u) && L.q === 4 && df < 0 && df >= -16 && L.c < 70 + (3 - nt) * 12 ? 1 : 0);
+    const on = (!asks || s !== L.u) && L.q === 4 && df < 0 && df >= -16 && L.c < 70 + (3 - nt) * 12 ? 1 : 0;
+    // ARC: a kickoff coming to you may be yours to run back. The kick waits for the answer.
+    if (asks && !on && s !== L.u && arH("ask", 0, s, "ko")) {
+      L.ko = s;
+      return;
+    }
+    kick(s, on);
     return;
   }
   // time for one more play before the half or the end
@@ -2454,7 +2484,7 @@ function liveStep() {
       if (L.ot && c === "pu") c = "go";
       if (L.ot && L.oi && diff < -3) c = "go";
     }
-    if (asks && c !== "pu" && arH("ask", 0, o, c)) return; // ARC
+    if (asks && arH("ask", 0, o, c)) return; // ARC
     if (c === "fg") {
       L.np++;
       const kk = Q[o][9][0],
@@ -2492,7 +2522,9 @@ function liveStep() {
       if (L.cd && L.cd[4] <= 3) addMo(d, 4);
       say(pb(n < 36 && y < 100 ? "u2" : "u", { n: Math.min(n, 100 - L.y) }), "", null, "pu");
       endDrive("Punt");
-      turn(y >= 100 ? 20 : Math.min(98, Math.max(3, 100 - y + (R() < 0.4 ? ri(2, 14) : 0))));
+      const b = arH("ret", y < 100 && R() < 0.4 ? ri(2, 14) : 0); // ARC
+      if (b >= 100) return runBack(d, `${sn(Q[d][1][0].n)} takes the punt all the way back.`);
+      turn(y >= 100 ? 20 + b : Math.min(98, Math.max(3, 100 - y + b)));
       return;
     }
     if (c === "fk" || c === "ffg") {

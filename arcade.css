@@ -564,6 +564,90 @@
 .post .ar_won.in {
   grid-column: 1/-1;
 }
+/* halftime talk and the home crowd */
+.ar_tk {
+  display: grid;
+  gap: 8px;
+  margin: 14px 0;
+  max-width: 760px;
+}
+.ar_tk p {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.4;
+}
+.ar_tk > div {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.call .ar_tk button {
+  display: grid;
+  gap: 2px;
+  align-content: center;
+  justify-items: center;
+  min-height: 60px;
+  padding: 7px 6px;
+  background: #0a0e14;
+  color: #fff;
+  border: 2px solid #ffffff59;
+  border-radius: 4px;
+  text-align: center;
+  line-height: 1.1;
+}
+.ar_tk button b {
+  font-size: 17px;
+  font-stretch: 74%;
+}
+.ar_tk button span {
+  font-size: 13px;
+}
+.ar_tk.done {
+  background: #0a0e14;
+  color: #fff;
+  border-left: 6px solid #ffd21f;
+  border-radius: 4px;
+  padding: 10px 14px;
+}
+.call .ar_tk.done b {
+  color: #ffd21f;
+}
+.call .ar_tk.done b.bad {
+  color: #ff8a78;
+}
+.ar_lo {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+  min-height: 54px;
+  padding: 7px 14px;
+  border-radius: 4px;
+}
+#arc .ar_lo,
+.call .ar_lo {
+  background: #0a0e14;
+  color: #fff;
+  border: 2px solid #ffd21f;
+  font-size: 15px;
+  line-height: 1.25;
+}
+.call .ar_lo {
+  margin: 0 0 14px;
+  max-width: 560px;
+}
+.ar_lo b {
+  display: block;
+  font-size: 20px;
+  font-weight: 900;
+  font-stretch: 72%;
+  line-height: 1.1;
+}
+#arc .ar_lo.on,
+.call .ar_lo.on {
+  background: #ffd21f;
+  color: #15171a;
+}
 /* the weekly card */
 .ar_wk {
   display: grid;

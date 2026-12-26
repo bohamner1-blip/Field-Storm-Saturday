@@ -134,6 +134,7 @@ const info = () => ({
   w: G.ph === "off" ? STG[G.os] : "Week " + G.w,
   r: rec(my()),
   n: me().n,
+  ...(G.mine ? { cs: { n: G.mine.n, c1: G.mine.c1 } } : {}),
   at: Date.now(),
   sid: (G.sid = G.sid || Math.random().toString(36).slice(2)),
 });
@@ -391,7 +392,13 @@ function next() {
 const bye1 = () => G.w === 15 && G.cfp && G.cfp.slice(0, 4).includes(G.u);
 // School colors live on the root, because the derived ones (--field, --ac) are worked out there.
 // The same color for dark mode: as strong as it can be with white text on it.
+// Orange and gold cannot go dark without turning brown. At night those schools play on charcoal and keep their color for the trim.
+const muddy = (c) => {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
+  return r > 150 && g > r * 0.3 && g < r * 0.92 && b < g * 0.75;
+};
 const fieldDk = (t) => {
+  if (muddy(lum(t.c1) > 0.3 && lum(t.c2) < 0.12 ? t.c2 : t.c1)) return "#1b222c";
   const c = lum(t.c1) > 0.3 && lum(t.c2) < 0.12 ? t.c2 : t.c1;
   let f = mixC(c, "#0a0d12", 0.1);
   for (let k = 0.14; cr(f, "#ffffff") < 6.5 && k < 0.8; k += 0.04) f = mixC(c, "#0a0d12", k);
@@ -433,6 +440,7 @@ function render(top) {
     f = ae && ae.id,
     fa = ae && ae.dataset && ae.dataset.a,
     ls = $(".log") ? $(".log").scrollTop : 0;
+  csSync(G ? G.mine : U.wz ? U.wz.cs : null);
   if (!G) {
     if (U.wz && U.wz.s > 0 && U.wz.t != null) dress(T[U.wz.t]);
     $("#app").innerHTML = U.wz ? wizard() : title();
@@ -440,6 +448,8 @@ function render(top) {
     return;
   }
   dress(T[G.u]);
+  // a rank never breaks across two lines
+  const nb = (h) => h.replace(/No\. (?=\d)/g, "No.\u00a0");
   const n = next(),
     bg = {
       home: (G.ev && !G.ev.done ? 1 : 0) + (G.ph === "season" && caseOpts().length ? 1 : 0),
@@ -452,7 +462,7 @@ function render(top) {
     if (e) e.focus({ preventScroll: true });
   };
   if (U.v === "game" && G.live) {
-    $("#app").innerHTML = gameV() + gdBar();
+    $("#app").innerHTML = nb(gameV() + gdBar());
     if (ls) $(".log").scrollTop = ls;
     if (top) scrollTo(0, 0);
     refocus();
@@ -462,7 +472,7 @@ function render(top) {
   }
   $("#app").innerHTML =
     `${topBar(bg)}
- ${VW[U.v]()}
+ ${nb(VW[U.v]())}
  <div class="dock">${dockMenu(bg)}<div class="act"><div class="wrap"><p>${n.t}${gdLinks()}${U.nosave ? '<br><span class="m" style="color:#ffd2a8">This browser is blocking saves.</span>' : ""}</p><button class="${n.q ? "" : "gold"}" data-a="${n.a || "stage"}">${n.b}</button></div></div>${dockTabs(bg)}</div>`;
   const so = $(".step .on");
   if (so) so.parentElement.scrollLeft = so.offsetLeft - so.parentElement.offsetLeft - 50;
@@ -521,14 +531,23 @@ function title() {
   const none = !S.some((x) => x),
     slot = (s, i) =>
       s
-        ? `<div class="ofc" style="${tc(s.t)}"><h2>${T[s.t].n}</h2><p>${s.n}<br>${s.y}, ${s.w}, ${s.r}</p><div class="row"><button class="p" data-a="load|${i}">Continue</button><button class="q" data-a="del|${i}">${U.del === i ? "Tap again to erase" : "Delete"}</button></div></div>`
+        ? `<div class="ofc" style="${s.cs ? `--t:${s.cs.c1};--o:${onT(s.cs.c1)}` : tc(s.t)}"><h2>${s.cs ? s.cs.n.replace(/[<>&"]/g, "") : T[s.t].n}</h2><p>${s.n}<br>${s.y}, ${s.w}, ${s.r}</p><div class="row"><button class="p" data-a="load|${i}">Continue</button><button class="q" data-a="del|${i}">${U.del === i ? "Tap again to erase" : "Delete"}</button></div></div>`
         : `<div class="ofc e"><h2>Empty office</h2><p>${["The nameplate is blank and the phone already rings.", "Somebody left a whistle in the desk drawer.", "Good light. Bad carpet. Nobody has won here lately."][i]}</p><div class="row"><button class="${none && !i ? "p" : ""}" data-a="new|${i}">New dynasty</button></div></div>`;
   return `<div class="open"><div class="shot">${campus(th, lay(), 7, false)}</div><div class="wrap"><h1>Field Storm<br>Saturday</h1><div class="ofcs">${S.map(slot).join("")}</div><p class="fine">All 138 FBS schools and their 2026 conferences. School ratings are estimates made for this game, every player and coach is fictional, and no school is affiliated with it.</p></div></div>`;
 }
+// Easy, Medium or Hard. One tap in the wizard, and again on Old Main between seasons. What each one changes is in DF, engine.js.
+const DFN = ["Easy", "Medium", "Hard"],
+  DFX = [
+    "Softer rivals, warmer recruits, a patient boss.",
+    "A fair fight, on Saturdays and on the phone.",
+    "Better rivals, colder recruits, less money, less patience.",
+  ];
+const dfPick = (d) =>
+  `<div class="dfs" role="group" aria-labelledby="dfh"><h2 id="dfh">How hard do you want it?</h2>${DFN.map((n, i) => `<button data-a="wr|diff|${i}" aria-pressed="${d === i}"><b>${n}</b><span>${DFX[i]}</span></button>`).join("")}</div>`;
 function wizard() {
   const w = U.wz;
   if (w.s === 0)
-    return `<main class="pick"><div class="wrap"><div class="row sp"><h1>Choose your school</h1><button data-a="menu">Back</button></div><div class="pk"><div class="cfl" role="group" aria-label="Conference">${CONFS.map((c, i) => `<button data-a="wc|${i}" aria-pressed="${w.c === i}">${c.n}</button>`).join("")}</div><div class="cf wall">${T.map((t, i) => (t.c === w.c ? `<button data-a="wt|${i}" style="${tc(i)}">${helm(i, 64)}<span class="h">${t.n}</span><small>${t.p >= 90 ? "Powerhouse" : t.p >= 78 ? "Contender" : t.p >= 64 ? "Solid" : t.p >= 48 ? "Building" : "Long climb"}, prestige ${t.p}</small></button>` : "")).join("")}</div></div></div></main>${gdAct({ t: `Not sure? ${T[gdPick()].n} is a good first job.`, b: "Start there", a: "wt|" + gdPick() })}`;
+    return `<main class="pick"><div class="wrap"><div class="row sp"><h1>Choose your school</h1><div class="row"><button data-a="mks">Create a school</button><button class="q" data-a="menu">Back</button></div></div><div class="pk"><div class="cfl" role="group" aria-label="Conference">${CONFS.map((c, i) => `<button data-a="wc|${i}" aria-pressed="${w.c === i}">${c.n}</button>`).join("")}</div><div class="cf wall">${T.map((t, i) => (t.c === w.c ? `<button data-a="wt|${i}" style="${tc(i)}">${helm(i, 64)}<span class="h">${t.n}</span><small>${t.p >= 90 ? "Powerhouse" : t.p >= 78 ? "Contender" : t.p >= 64 ? "Solid" : t.p >= 48 ? "Building" : "Long climb"}, prestige ${t.p}</small></button>` : "")).join("")}</div></div></div></main>${gdAct({ t: `Not sure? ${T[gdPick()].n} is a good first job.`, b: "Start there", a: "wt|" + gdPick() })}`;
   const t = T[w.t],
     c2 = cr(t.c1, t.c2) > 1.5 ? t.c2 : "#f2b632",
     ad = brighter(t, "#161c25"),
@@ -538,14 +557,14 @@ function wizard() {
       ["Conference", CONFS[t.c].n],
       ["Prestige", t.p + " of 100"],
     ],
-  )}<div class="gdnm"><label for="cn">Your name, coach</label><input type="text" id="cn" class="sig br" maxlength="28" value="${w.n}" autocomplete="off"></div><p>Everything else is set: ${gdSets()}.</p><div class="row"><button data-a="wo" aria-expanded="${!!w.o}" aria-controls="wset">${w.o ? "Hide settings" : "Change settings"}</button><button class="q" data-a="ws0">Another school</button></div></div><div class="map">${campus(w.t, lay(), cl(Math.round(t.p / 12.5), 2, 8), false)}</div></div>
+  )}<div class="gdnm"><label for="cn">Your name, coach</label><input type="text" id="cn" class="sig br" maxlength="28" value="${w.n}" autocomplete="off"></div>${dfPick(w.r.diff)}<p>Also set: ${gdSets()}.</p><div class="row"><button data-a="wo" aria-expanded="${!!w.o}" aria-controls="wset">${w.o ? "Hide settings" : "Change settings"}</button><button data-a="mkc">Edit your coach</button><button class="q" data-a="ws0">Another school</button></div></div><div class="map">${campus(w.t, lay(), cl(Math.round(t.p / 12.5), 2, 8), false)}</div></div>
  ${w.o ? `<main><div class="wrap"><div class="deal" id="wset"><section><h2>Your background</h2><div class="chs">${BACK.map(
    (b, i) =>
      `<button class="ch" data-a="wb|${i}" aria-pressed="${w.b === i}">${b[0]}<small>${b[1]} ${Object.entries(b[2])
        .map(([k, v]) => SKILL.find((s) => s[0] === k)[1] + " +" + v)
        .join(", ")}</small></button>`,
  ).join("")}</div></section>
- <section><h2>House rules</h2><div class="pl">${row("Difficulty", seg("wr|diff", w.r.diff, ["Easy", "Normal", "Hard"]), ["Recruits listen, rivals are beatable. The place to start.", "A fair fight every Saturday.", "Better opponents, colder recruits, shorter patience."][w.r.diff])}${row("NIL money", seg("wr|nil", w.r.nil, ["Off", "On"]), w.r.nil ? "One budget, three sizes of offer. Your staff handles the rest." : "You win with relationships and fit.")}${row("Transfer portal", seg("wr|portal", w.r.portal, ["Closed", "Open"]), w.r.portal ? "Three rounds after every Signing Day." : "Who you sign is who you have.")}${row("Realignment", seg("wr|re", w.r.re, ["Frozen", "Realistic", "Chaos"]), ["Conferences stay as they are in 2026.", "A move or two most years.", "Nobody is safe in June."][w.r.re])}</div></section></div></div></main>` : ""}${gdAct({ t: `${t.n} wants you.`, b: "Take the job", a: "begin" })}</div>`;
+ <section><h2>House rules</h2><div class="pl">${row("NIL money", seg("wr|nil", w.r.nil, ["Off", "On"]), w.r.nil ? "One budget, three sizes of offer. Your staff handles the rest." : "You win with relationships and fit.")}${row("Transfer portal", seg("wr|portal", w.r.portal, ["Closed", "Open"]), w.r.portal ? "Three rounds after every Signing Day." : "Who you sign is who you have.")}${row("Realignment", seg("wr|re", w.r.re, ["Frozen", "Realistic", "Chaos"]), ["Conferences stay as they are in 2026.", "A move or two most years.", "Nobody is safe in June."][w.r.re])}</div></section></div></div></main>` : ""}${gdAct({ t: `${t.n} wants you.`, b: "Take the job", a: "begin" })}</div>`;
 }
 
 /* ---------- campus home ---------- */
@@ -557,7 +576,7 @@ VW.home = () =>
 const lockup = (t) => {
   const w = Math.max(...t.n.split(" ").map((x) => x.length)),
     z = Math.round(Math.min(96, 292 / (w * 0.485)));
-  return `<div class="lock"><h1 style="--ls:${z}px">${t.n} <span class="br" style="font-size:${Math.round(Math.min(z * 0.62, 56, 270 / (t.k.length * 0.4)))}px">${t.k}</span></h1></div>`;
+  return `<div class="lock"><h1 style="--ls:${z}px">${t.n} <span class="br" style="font-size:${Math.round(Math.min(z * 0.62, 56, 226 / (t.k.length * 0.4)))}px">${t.k}</span></h1></div>`;
 };
 // The hub: the campus is the scene, the school is painted across the corner, and Saturday's game runs underneath.
 function hub() {
@@ -804,7 +823,7 @@ VW.roster = () => {
               [9, 0],
             ],
           ];
-  return `<main class="home">${band(`<div class="bar2 top0"><div class="chips"><button data-a="dc|0" aria-pressed="${!d}">Offense</button><button data-a="dc|1" aria-pressed="${!!d}">Defense</button></div><span>${r.length} on the roster, ${r.filter((p) => p.inj).length} hurt</span></div><div class="form">${R.map((w) => `<div>${w.map((x, j) => `<div class="sl">${!j || w[j - 1][0] !== x[0] ? `<span class="ps">${POSN[x[0]]}</span>` : '<span class="ps"></span>'}${spot(...x)}</div>`).join("")}</div>`).join("")}</div>`, "dep")}
+  return `<main class="home">${band(`<div class="bar2 top0"><div class="chips"><button data-a="dc|0" aria-pressed="${!d}">Offense</button><button data-a="dc|1" aria-pressed="${!!d}">Defense</button></div><span>${r.length} on the roster, ${r.filter((p) => p.inj).length} hurt</span>${mkpBtn()}</div><div class="form">${R.map((w) => `<div>${w.map((x, j) => `<div class="sl">${!j || w[j - 1][0] !== x[0] ? `<span class="ps">${POSN[x[0]]}</span>` : '<span class="ps"></span>'}${spot(...x)}</div>`).join("")}</div>`).join("")}</div>`, "dep")}
  <div class="wrap stk" style="padding-top:26px"><div class="grd">${[-1, ...POS.map((p, i) => i)].map((i) => `<button data-a="pos|${i}" aria-pressed="${U.pos === i}"><span class="big">${i < 0 ? r.length : letter(u[i])}</span>${i < 0 ? "All" : POS[i]}</button>`).join("")}</div><div class="${U.pos < 0 ? "two" : ""}">${PA.filter(
    (i) => U.pos < 0 || U.pos === i,
  )
@@ -855,7 +874,7 @@ function playerM(id) {
     k = depth(G.u, p.p).indexOf(p);
   modal(
     `<h2>${p.n}</h2><p>${POSN[p.p]}${isCap(p) ? ", captain" : ""}</p>${vit([["Class", (p.rs ? "Redshirt " : "") + (p.rs ? ["freshman", "sophomore", "junior", "senior"] : ["Freshman", "Sophomore", "Junior", "Senior"])[p.y]], ST[p.h] && ["Home", p.h], ["Plays like", ARCH[p.p][p.a]], ["Makeup", TRAIT[p.t]], ["Our scheme", fitP(G.u, p) ? "A fit" : "Not a natural fit"], ["Depth chart", k < START[p.p] ? "Starter" : "No. " + (k + 1)]])}`,
-    `<div class="rng"><span><span class="big">${p.o}</span><b>Now</b></span><span><span class="big">${p.q}</span><b>Ceiling</b></span><span><span class="big ${p.m < 45 ? "bad" : ""}">${Math.round(p.m)}</span><b>Mood</b></span></div><p>${TRD[p.t]}.</p>
+    `<div class="rng"><span><span class="big">${p.o}</span><b>Now</b></span><span><span class="big">${p.q}</span><b>Ceiling</b></span><span><span class="big ${p.m < 45 ? "bad" : ""}">${Math.round(p.m)}</span><b>Mood</b></span></div><p>${TRD[p.t]}.${p.inj ? ` <b class="bad">Hurt, out ${plural(injW(p), "week")}.</b>` : ""}</p>
  <section><h3>What he does well</h3><div class="at">${ATTR[p.p].map((n, i) => meter(n, a[i])).join("")}</div></section><section><h3>This season</h3><p>${stl(p)}</p></section>${G.rules.nil ? nilDeal(p) : ""}<div class="row"><button class="p" data-a="pin|${p.i}">${p.x ? "Unpin from the top" : depth(G.u, p.p).indexOf(p) < START[p.p] ? "Lock in as starter" : "Make him the starter"}</button><button data-a="talk|${p.i}">Office talk</button>${!isCap(p) && (G.cap || []).length < 3 && G.ph === "season" ? `<button data-a="cap|${p.i}">Name captain</button>` : ""}${p.y === 0 && !p.rs && G.ph === "season" ? `<button data-a="red|${p.i}">${p.red ? "Lift redshirt" : "Redshirt him"}</button>` : ""}<button class="q" data-a="cut|${p.i}">${U.cut === p.i ? "Tap again to cut" : "Cut"}</button></div>`,
     G.u,
     ph(p, G.u, 320),
@@ -925,14 +944,15 @@ VW.portal = () => {
 const pio = (t, a, k) =>
   `<section class="fids"><h2>${t}<span>Last window</span></h2>${a && a.length ? a.map((x) => `<div class="fr"><span class="nm">${x.n}</span><span>${POS[x.p]}</span><span>${x[k] >= 0 ? tag(x[k]) : "No home yet"}</span><b>${x.o}</b></div>`).join("") : '<p class="none0">Nobody yet.</p>'}</section>`;
 const chance = (x) =>
-  x.to == null && G.port.filter((q) => q.to === G.u).length >= DF.port
+  x.to == null && G.port.filter((q) => q.to === G.u).length >= LIM.port
     ? 0
     : cl(Math.round(100 / (1 + Math.exp(-(pScore(x) - x.riv) / 2.8))), 1, 97);
 const pval = (x) => {
   const n = WANT[x.p.p] - my().r.filter((p) => p.p === x.p.p).length,
     s = depth(G.u, x.p.p)[START[x.p.p] - 1];
   // a long shot goes below anyone you could really sign
-  return (x.to == null ? chance(x) - (chance(x) < 5 ? 45 : 0) : 50) * 0.35 + (x.p.o - (s ? s.o : 50)) * 2.2 + n * 5;
+  const c = x.to == null ? chance(x) : 50;
+  return c * 0.35 - (c < 8 ? 60 : c < 20 ? 18 : 0) + cl(x.p.o - (s ? s.o : 50), -20, 12) * 2.2 + n * 5;
 };
 function portalV() {
   let L = G.port.filter((x) => x.f !== G.u || x.to == null);
@@ -967,7 +987,7 @@ VW.staff = () => {
     .filter((x) => x[1].n > 2 && x[0].i)
     .sort((a, b) => b[1].n - a[1].n)
     .slice(0, 8);
-  return `<main class="home">${band(`<div class="room"><div class="aide me">${phc(m, G.u, lay() === "t" ? 130 : 240)}<div><p class="ps">Head coach</p><h1>${m.n}</h1><p>Career ${G.car.w}-${G.car.l}. Level ${(G.lv || 0) + 1}, ${Math.round((G.xp / xpNeed()) * 100)}% of the way to the next.</p></div></div><div class="aides">${boss(oc, "Offensive")}${boss(dc, "Defensive")}</div></div>`)}
+  return `<main class="home">${band(`<div class="room"><div class="aide me">${phc(m, G.u, lay() === "t" ? 130 : 240)}<div><p class="ps">Head coach</p><h1>${m.n}</h1><p>Career ${G.car.w}-${G.car.l}. Level ${(G.lv || 0) + 1}, ${Math.round((G.xp / xpNeed()) * 100)}% of the way to the next.</p><button data-a="mkc">Edit your coach</button></div></div><div class="aides">${boss(oc, "Offensive")}${boss(dc, "Defensive")}</div></div>`)}
  <div class="wrap stk" style="padding-top:30px">${askCard() || moodCard(oc, dc)}${benchCard(off)}${
    off
      ? card(
@@ -1159,7 +1179,10 @@ const LG = {
       `<div class="gm">${[g.h, g.a].map((i) => `<div class="${g.d && win(g) === i ? "b" : g.d ? "out" : ""}">${tag(i)}<span>${G.cfp.indexOf(i) >= 0 && g.k === "p" ? G.cfp.indexOf(i) + 1 + " " : ""}${T[i].n}</span><b>${g.d ? (i === g.h ? g.hs : g.as) : ""}</b></div>`).join("")}</div>`;
     const rd = (w, t, n) => {
       const L = G.s[w].filter((g) => g.k === "p").sort((a, b) => a.sl - b.sl);
-      return `<div><p class="b">${t}</p>${(L.length ? L.map(gm) : Array.from({ length: n }, () => '<div class="gm tbd"><div>To be decided</div></div>')).join("")}</div>`;
+      return `<div><p class="b">${t}</p>${(L.length ? L.map(gm) : Array.from({ length: n }, (_, i) =>
+        w === 16 && G.cfp
+          ? `<div class="gm tbd"><div>${tag(G.cfp[i])}<span>${i + 1} ${T[G.cfp[i]].n}</span></div><div>First-round winner</div></div>`
+          : '<div class="gm tbd"><div>To be decided</div></div>')).join("")}</div>`;
     };
     const b = G.s[15].filter((g) => g.k === "b");
     return (
@@ -1278,7 +1301,7 @@ VW.program = () => {
   const x = my(),
     L = G.cf.map((c, i) => i).filter((i) => i !== x.c && i !== INDY() && mem(i).length && cval(i) > cval(x.c));
   return `<main class="home">${band(`<div class="warh">${bigN(`${G.cash < 0 ? "-" : ""}$${Math.abs(G.cash).toFixed(1)}M`, "in the department account")}<p>Every level costs more to keep up than the last: <span class="b">${M1(upkeep())}</span> a year right now.</p></div><div class="facs">${FAC.map(facCard).join("")}</div>`)}
- <div class="wrap low" style="padding-top:32px"><div class="stk">${G.dir ? dirCard() : ""}${caseCard()}${pulse()}${card("Lobby a conference", G.rules.re ? `${L.length ? `<p>${T[G.u].n} is in the ${G.cf[x.c].n}. Lobbying makes an invitation more likely this offseason. Winning helps more.</p>` : ""}<div class="row">${L.map((i) => `<button data-a="lob|${i}" class="${G.lobby === i ? "p" : ""}" aria-pressed="${G.lobby === i}">${G.cf[i].n}</button>`).join("") || "<p>You are already in the strongest conference.</p>"}</div>${termsTx()}` : "<p>Realignment is frozen in this world.</p>")}</div><div class="stk">${bookCard()}<section class="papr"><p class="ps">Contract</p><h2>${me().n}</h2><p><span class="big">$${G.con.s}M</span> a year, ${plural(G.con.y, "year")} left.</p><p class="m">Below 18 job security at season's end, you are out. When a contract expires, the bar is 36. Each spring, 40% of anything above 62 wears off, because athletic directors have short memories.</p><p class="sig br">${me().n}</p></section>${card("House rules", `<div class="pl"><span class="b">NIL money</span>${seg("rule|nil", G.rules.nil, ["Off", "On"])}<span class="b">Portal</span>${seg("rule|portal", G.rules.portal, ["Closed", "Open"])}<span class="b">Staff help</span>${seg("gdhelp", G.gd_off ? 0 : 1, ["Off", "On"])}<p class="m">On: your staff covers whatever you skip. Off: what you skip stays undone.</p><span class="b">Realign</span>${seg("rule|re", G.rules.re, ["Frozen", "Realistic", "Chaos"])}${ARCADE.row()}${typeof showOpt === "function" ? showOpt() : ""}</div><div><button data-a="exit">Save and go to the main menu</button></div><p class="m">${!cloud ? "Saved in this browser." : U.cl === "conflict" ? 'Saved in this browser only. Your account holds a different copy, saved from another device. <button data-a="keep">Keep this copy</button> <button data-a="other">Use the other copy</button>' : U.cl === "late" ? "Saved in this browser. The account copy is behind and will retry." : "Saved to this browser and your account."}</p>`)}</div></div></main>`;
+ <div class="wrap low" style="padding-top:32px"><div class="stk">${G.dir ? dirCard() : ""}${caseCard()}${pulse()}${card("Lobby a conference", G.rules.re ? `${L.length ? `<p>${T[G.u].n} is in the ${G.cf[x.c].n}. Lobbying makes an invitation more likely this offseason. Winning helps more.</p>` : ""}<div class="row">${L.map((i) => `<button data-a="lob|${i}" class="${G.lobby === i ? "p" : ""}" aria-pressed="${G.lobby === i}">${G.cf[i].n}</button>`).join("") || "<p>You are already in the strongest conference.</p>"}</div>${termsTx()}` : "<p>Realignment is frozen in this world.</p>")}</div><div class="stk">${bookCard()}<section class="papr"><p class="ps">Contract</p><h2>${me().n}</h2><p><span class="big">$${G.con.s}M</span> a year, ${plural(G.con.y, "year")} left.</p><p class="m">Below 18 job security at season's end, you are out. When a contract expires, the bar is 36. Each spring, 40% of anything above 62 wears off, because athletic directors have short memories.</p><p class="sig br">${me().n}</p></section>${card("House rules", `<div class="pl"><span class="b">Difficulty</span>${G.ph === "off" ? seg("rule|diff", G.rules.diff ?? 1, DFN) : `<span class="big">${DFN[G.rules.diff ?? 1]}</span>`}<p class="m">${DFX[G.rules.diff ?? 1]} ${G.ph === "off" ? "It covers everything, starting now." : "You can change it after the season."}</p><span class="b">NIL money</span>${seg("rule|nil", G.rules.nil, ["Off", "On"])}<span class="b">Portal</span>${seg("rule|portal", G.rules.portal, ["Closed", "Open"])}<span class="b">Staff help</span>${seg("gdhelp", G.gd_off ? 0 : 1, ["Off", "On"])}<p class="m">On: your staff covers whatever you skip. Off: what you skip stays undone.</p><span class="b">Realign</span>${seg("rule|re", G.rules.re, ["Frozen", "Realistic", "Chaos"])}${ARCADE.row()}${typeof showOpt === "function" ? showOpt() : ""}</div><div><button data-a="exit">Save and go to the main menu</button></div><p class="m">${!cloud ? "Saved in this browser." : U.cl === "conflict" ? 'Saved in this browser only. Your account holds a different copy, saved from another device. <button data-a="keep">Keep this copy</button> <button data-a="other">Use the other copy</button>' : U.cl === "late" ? "Saved in this browser. The account copy is behind and will retry." : "Saved to this browser and your account."}</p>`)}</div></div></main>`;
 };
 
 /* ---------- offseason ---------- */
@@ -1419,7 +1442,7 @@ const o5 = () => {
   return (
     h +
     pad(
-      `${typeof confMap === "function" ? `<div class="mapslot">${confMap(lay())}</div>` : ""}${G.mv.length ? `<div><h1 class="hd1">Who moved</h1></div><div class="two mvs2">${moved(G.mv)}</div>` : `<div><h1 class="hd1">${G.rules.re ? "Quiet so far" : "Realignment is frozen"}</h1><p class="lede">${G.rules.re ? 'The commissioners say they are "happy with where they are."' : "Every conference stays as it is."}</p></div>`}`,
+      `${typeof confMap === "function" ? `<div class="mapslot">${confMap(lay())}</div>` : ""}${G.mv.length ? `<div><h1 class="hd1">Who moved</h1></div><div class="two mvs2">${moved(G.mv)}</div>` : `<div><h1 class="hd1">${G.vote ? "Nobody else has moved yet" : G.rules.re ? "Quiet so far" : "Realignment is frozen"}</h1><p class="lede">${G.rules.re ? 'The commissioners say they are "happy with where they are."' : "Every conference stays as it is."}</p></div>`}`,
     )
   );
 };
@@ -1546,7 +1569,7 @@ function askCard() {
           ['He has a binder labeled "My Program." It has tabs.', "He asks what you wore to your first head coach interview."],
         ][a],
         c.i + G.y,
-      )} ${c.pj === G.y ? '<span class="b">You promised to back him this winter.</span>' : ""}</p><div class="row"><span class="pill">Wants: ${AMB[a].toLowerCase()}</span><span class="pill">${c.role === "OC" ? c.off : c.def} rating</span><span class="pill ${P.hj > 0.3 ? "bad" : ""}">Head job odds ${Math.round(P.hj * 100)}%</span><span class="pill ${P.lat > 0.15 ? "bad" : ""}">Same job elsewhere ${Math.round(P.lat * 100)}%</span></div>${meter("Contentment", hap(c))}${o.length ? `<div class="dirs">${o.map((x) => `<button class="ch" data-a="stf|${c.i}|${x.k}" ${x.no ? "disabled" : ""}>${x.t}<small>${x.s}</small></button>`).join("")}</div>` : `<p class="b">${c.an ? c.an.t : ""}</p>`}</div>`;
+      )} ${c.pj === G.y ? '<span class="b">You promised to back him this winter.</span>' : ""}</p><div class="row"><span class="pill">Wants: ${AMB[a].toLowerCase()}</span><span class="pill">${c.role === "OC" ? c.off : c.def} rating</span><span class="pill ${P.hj > 0.3 ? "bad" : ""}">Leaves for a head job ${Math.round(P.hj * 100)}%</span><span class="pill ${P.lat > 0.15 ? "bad" : ""}">Same job elsewhere ${Math.round(P.lat * 100)}%</span></div>${meter("Contentment", hap(c))}${o.length ? `<div class="dirs">${o.map((x) => `<button class="ch" data-a="stf|${c.i}|${x.k}" ${x.no ? "disabled" : ""}>${x.t}<small>${x.s}</small></button>`).join("")}</div>` : `<p class="b">${c.an ? c.an.t : ""}</p>`}</div>`;
     }).join(""),
     { raw: 1, r: 'Optional. Skip it and your staff answers' },
   );
@@ -1662,7 +1685,7 @@ function caseCard() {
 // Each piece draws one part of the broadcast from the gd helpers at the end of game.js.
 const drvLine = (d) => `${plural(d.n, "play")}, ${plural(d.yds, "yard")}${d.sec > 0 ? ", " + clk(d.sec) : ""}`;
 const fldOf = (t) =>
-  `--field:light-dark(${T[t].c1},color-mix(in srgb,${T[t].c1} 48%,#0a0d12));--fon:light-dark(${onT(T[t].c1)},#fff);--c1:${T[t].c1}`;
+  `--field:light-dark(${T[t].c1},${muddy(T[t].c1) ? "#1b222c" : `color-mix(in srgb,${T[t].c1} 48%,#0a0d12)`});--fon:light-dark(${onT(T[t].c1)},#fff);--c1:${T[t].c1}`;
 function gameV() {
   const L = fixL(G.live),
     D = L.dec,
@@ -1712,7 +1735,7 @@ function sinceV(L) {
       .filter((d) => d[6])
       .slice(-4);
   if (L.pg && !ds.length && L.pg.w !== "x") return "";
-  return `<div class="rc"><p><span class="b">You: ${e.c}.</span> ${e.r || ""}${df != null ? ` <span class="b sw">${e.w0}% to ${e.w1}% to win</span>` : ""}</p>${ds.length ? `<p class="m">${df != null || e.r ? "Then: " : "Since: "}${ds.map((d) => `${T[L.t[d[0]]].n} ${{ TD: "touchdown", FG: "field goal", Punt: "punt", INT: "interception", "INT TD": "interception returned for a touchdown", Fumble: "lost fumble", Downs: "stopped on downs", "Missed FG": "missed field goal", Safety: "gave up a safety", Half: "ran out the half", "Return TD": "returned the kickoff for a touchdown" }[d[6]] || "drive over"}${d[4] ? ` (${plural(d[4], "play")}, ${plural(d[5], "yard")})` : ""}`).join(". ")}.</p>` : ""}</div>`;
+  return `<div class="rc"><p><span class="b">You: ${e.c}.</span> ${e.r || ""}${df != null && e.w0 !== e.w1 ? ` <span class="b sw">${e.w0}% to ${e.w1}% to win</span>` : ""}</p>${ds.length ? `<p class="m">${df != null || e.r ? "Then: " : "Since: "}${ds.map((d) => `${T[L.t[d[0]]].n} ${{ TD: "touchdown", FG: "field goal", Punt: "punt", INT: "interception", "INT TD": "interception returned for a touchdown", Fumble: "lost fumble", Downs: "stopped on downs", "Missed FG": "missed field goal", Safety: "gave up a safety", Half: "ran out the half", "Return TD": "ran the kick back for a touchdown" }[d[6]] || "drive over"}${d[4] ? ` (${plural(d[4], "play")}, ${plural(d[5], "yard")})` : ""}`).join(". ")}.</p>` : ""}</div>`;
 }
 // The call card is the star of game day: the question in headline type on the school's color, the man it concerns, and every choice with its odds.
 function callCard() {
@@ -2077,8 +2100,9 @@ const nilPick = (act, id, a, v, eff) => {
     })
     .join("")}</div></div>${nilBar()}</section>`;
 };
+const raiseBy = (p) => Math.max(5, Math.round((p.nil || 10) * 0.25));
 const nilDeal = (p) =>
-  `<section><h3>NIL deal</h3><div class="row sp"><p class="big">${money(p.nil || 0)}</p><button data-a="raise|${p.i}">Give him a raise: mood +9</button></div></section>`;
+  `<section><h3>NIL deal</h3><div class="row sp"><p class="big">${money(p.nil || 0)}</p><button data-a="raise|${p.i}" ${p.m >= 99 || raiseBy(p) > nilFree() ? "disabled" : ""}>${p.m >= 99 ? "He could not be happier" : raiseBy(p) > nilFree() ? "No budget for a raise" : `Raise him ${money(raiseBy(p))}: mood +${Math.min(9, 99 - Math.round(p.m))}`}</button></div></section>`;
 
 /* recruiting */
 const DOT = {
@@ -2140,7 +2164,7 @@ function recruitM(id) {
       r.sc && ["Makeup", TRAIT[r.t]],
       ["Our scheme", fitP(G.u, r) ? "A fit" : "Not a natural fit"],
     ])}`,
-    `<div class="sftop"><div class="rng"><span><span class="big">${est(r, "o")}</span><b>Now</b></span><span><span class="big">${est(r, "q")}</span><b>Ceiling</b></span></div><p>${mine ? '<b class="good">He is committed to you.</b>' : r.c >= 0 ? `Committed to ${T[r.c].n}. You can still work on him, at half effect.` : `${gap(r)}. He commits when one school pulls clear.`}</p></div>
+    `<div class="sftop"><div class="rng"><span><span class="big">${est(r, "o")}</span><b>Now</b></span><span><span class="big">${est(r, "q")}</span><b>Ceiling</b></span></div><p>${mine ? '<b class="good">He is committed to you.</b>' : r.c >= 0 ? `Committed to ${T[r.c].n}. You can still work on him, at half effect.` : `${gap(r)}. He commits when one school pulls clear.`}</p>${whySlip(r) ? `<p class="slip"><b>Slipping.</b> ${whySlip(r)}</p>` : ""}</div>
  <section><h3>What he wants <small>and how you grade</small></h3>${wantV([0, 1, 2].map((i) => (kn.includes(r.pr[i]) ? [r.pr[i], grade(G.u, r.pr[i], r)] : [null])))}</section>
  ${
    mine
@@ -2173,7 +2197,7 @@ function portV(L) {
       .join(", ");
   return (
     band(
-      `<div class="sfh"><p class="hrs"><b>${G.phr}</b><span>${G.phr === 1 ? "hour" : "hours"} in round ${Math.min(3, G.pround + 1)} of 3</span></p><div><p><b>${got} of ${DF.port} transfers signed.</b>${got >= DF.port ? " That is the most a school can take." : ""}</p><p>${nd ? `You need ${nd}.` : "Every position is covered. Shop for upgrades."}</p></div><div class="do"><button class="p" data-a="pauto" ${G.phr < 9 || G.pround > 2 ? "disabled" : ""}>Let the staff work it</button><button data-a="pround" ${G.pround > 2 ? "disabled" : ""}>${G.pround > 1 ? "Finish the final round" : "Finish round " + (G.pround + 1)}</button></div></div>${nilBar()}`,
+      `<div class="sfh"><p class="hrs"><b>${G.phr}</b><span>${G.phr === 1 ? "hour" : "hours"} in round ${Math.min(3, G.pround + 1)} of 3</span></p><div><p><b>${got} of ${LIM.port} transfers signed.</b>${got >= LIM.port ? " That is the most a school can take." : ""}</p><p>${nd ? `You need ${nd}.` : "Every position is covered. Shop for upgrades."}</p></div><div class="do"><button class="p" data-a="pauto" ${G.phr < 9 || G.pround > 2 ? "disabled" : ""}>Let the staff work it</button><button data-a="pround" ${G.pround > 2 ? "disabled" : ""}>${G.pround > 1 ? "Finish the final round" : "Finish round " + (G.pround + 1)}</button></div></div>${nilBar()}`,
     ) +
     `<div class="wrap" style="padding-top:22px"><div class="fids"><div class="bar2 top0"><div class="chips"><button data-a="pt|all" aria-pressed="${U.pt === "all"}">Best for us</button><button data-a="pt|mine" aria-pressed="${U.pt === "mine"}">My targets</button></div><select id="pp" data-c="pp" aria-label="Position"><option value="-1">All positions</option>${POS.map((p, i) => `<option value="${i}" ${U.pp === i ? "selected" : ""}>${POSN[i]}</option>`).join("")}</select></div><div class="fr fl fh"><span></span><span>Player</span><span>From</span><span>Now</span><span class="hw">Ceiling</span><span class="hw"></span><span>Chance</span></div>${
       L.slice(0, U.pn)
@@ -2302,7 +2326,7 @@ const A = {
     U.del = -1;
     if (cloudWait) return toast("Checking your account for saves. One moment.");
     U.slot = +i;
-    U.wz = { s: 0, c: 0, n: "Coach Taylor", b: 0, r: { nil: 1, portal: 1, re: 1, diff: 0 } };
+    U.wz = { s: 0, c: 0, n: "Coach Taylor", b: 0, r: { nil: 1, portal: 1, re: 1, diff: 1 } };
     render(1);
   },
   load(i) {
@@ -2379,6 +2403,7 @@ const A = {
   },
   wt(i) {
     U.wz.t = +i;
+    if (U.wz.cs && U.wz.cs.i !== +i) U.wz.cs = null;
     U.wz.s = 1;
     render(1);
   },
@@ -2411,6 +2436,8 @@ const A = {
       rules: w.r,
       back: BACK[w.b][2],
       mentor: ri(0, 7),
+      cs: w.cs,
+      look: w.look,
     });
     U.wz = null;
     U.v = "home";
@@ -2652,11 +2679,12 @@ const A = {
   },
   raise(i) {
     const p = P(+i),
-      d = Math.max(5, Math.round((p.nil || 10) * 0.25));
+      d = raiseBy(p);
+    if (p.m >= 99) return;
     if (d > nilFree()) return toast("There is not enough NIL budget left.");
     p.nil = (p.nil || 0) + d;
     p.m = cl(p.m + 9, 0, 99);
-    toast(`Raise signed. Mood +9.`);
+    toast("Raise signed. He is smiling.");
     re(1);
   },
   rt(k) {
@@ -2710,7 +2738,7 @@ const A = {
     const r = reR(+i),
       b = doList(r).find((x) => x.best);
     if (!b) return recruitM(+i);
-    const z = act(r, b.k, b.t);
+    const z = act(r, b.k);
     toast(z.e || `${r.n}: ${z.m}${z.g ? ` Interest +${z.g.toFixed(1)}.` : ""}`);
     re();
   },
@@ -2854,6 +2882,7 @@ const A = {
   },
   rule(k, v) {
     v = +v;
+    if (k === "diff" && G.ph !== "off") return toast("Difficulty can change after the season.");
     if (k === "portal" && G.ph === "off") return toast("The portal rule is locked until the new season starts.");
     if (k === "nil" && v && !G.rules.nil) my().r.forEach((q) => (q.nil = q.nil || Math.round(mv(q.o, q.q, q.p) * 0.8)));
     G.rules[k] = v;
@@ -3016,7 +3045,7 @@ const gdBar = () => gdAct(gdGame());
 const gdPick = () => U.gdp ?? (U.gdp = pick(T.map((t, i) => i).filter((i) => T[i].p >= 70 && T[i].p <= 84)));
 const gdSets = () => {
   const r = U.wz.r;
-  return `${["easy", "normal", "hard"][r.diff]} difficulty, NIL ${r.nil ? "on" : "off"}, transfer portal ${r.portal ? "open" : "closed"}, ${["no realignment", "some realignment", "wild realignment"][r.re]}`;
+  return `NIL ${r.nil ? "on" : "off"}, transfer portal ${r.portal ? "open" : "closed"}, ${["no realignment", "some realignment", "wild realignment"][r.re]}`;
 };
 // What the coordinator would do with the call on screen.
 const gdOwn = (D) => (D.o.find((o) => o[0] === D.b) || D.o[0])[0];
@@ -3163,7 +3192,7 @@ function autoWeek() {
     if (open() < Math.min(12, Math.max(4, spots() + 4))) f = fillBoard();
     if (G.hrs > 1 && open()) {
       // The staff left alone gets through most of the hours. Doing it yourself, or telling them to, is worth more.
-      G.hrs = Math.round(G.hrs * 0.68);
+      G.hrs = Math.round(G.hrs * dl("hrs"));
       const r = staffWork(),
         n = Array.isArray(r) ? r.length : r;
       // said once a season, and again only when new names go up
@@ -3235,7 +3264,9 @@ function gdChairs() {
 function gdBuild() {
   const n = {};
   for (let k = 0; k < 8; k++) {
-    const f = FAC.filter((x) => G.f[x[0]] < 10).sort((a, b) => facCost(a[0]) - facCost(b[0]))[0];
+    // what the three-year plan asks for comes first, then whatever is cheapest
+    const due = (x) => ((G.dir && G.dir.t) || []).some((t) => t[0] === x[0] && G.f[x[0]] < t[1]),
+      f = FAC.filter((x) => G.f[x[0]] < 10).sort((a, b) => due(b) - due(a) || facCost(a[0]) - facCost(b[0]))[0];
     if (!f || G.cash - facCost(f[0]) < saveCap() * 0.6 || upgrade(f[0])) break;
     n[f[1]] = (n[f[1]] || 0) + 1;
   }
