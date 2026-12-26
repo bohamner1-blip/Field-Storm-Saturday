@@ -1041,10 +1041,10 @@ function nextRound(w) {
   if (w === 15) {
     const r = G.s[15].filter((g) => g.k === "p");
     [
-      ["Rose Bowl", 0],
-      ["Sugar Bowl", 1],
-      ["Orange Bowl", 2],
-      ["Cotton Bowl", 3],
+      ["Arroyo Bowl", 0],
+      ["Bayou Bowl", 1],
+      ["Biscayne Bowl", 2],
+      ["Lone Star Bowl", 3],
     ].forEach(([n, k]) =>
       G.s[16].push({ h: f[k], a: win(r.find((g) => g.sl === k)), k: "p", n: 1, nm: "CFP Quarterfinal, " + n, sl: k }),
     );
@@ -1053,8 +1053,8 @@ function nextRound(w) {
     const r = G.s[16];
     const q = (k) => win(r.find((g) => g.sl === k));
     G.s[17].push(
-      { h: q(0), a: q(3), k: "p", n: 1, nm: "CFP Semifinal, Peach Bowl", sl: 0 },
-      { h: q(1), a: q(2), k: "p", n: 1, nm: "CFP Semifinal, Fiesta Bowl", sl: 1 },
+      { h: q(0), a: q(3), k: "p", n: 1, nm: "CFP Semifinal, Piedmont Bowl", sl: 0 },
+      { h: q(1), a: q(2), k: "p", n: 1, nm: "CFP Semifinal, Saguaro Bowl", sl: 1 },
     );
   }
   if (w === 17) G.s[18].push({ h: win(G.s[17][0]), a: win(G.s[17][1]), k: "p", n: 1, nm: "National Championship" });
@@ -1626,7 +1626,7 @@ function endSeason() {
     d: mini(all.filter((e) => e.p.p > 4).sort((a, b) => hs(b.p) - hs(a.p))[0]),
     f: mini(all.filter((e) => e.p.y === 0)[0]),
   };
-  news(`${G.aw.h[0].n} of ${T[G.aw.h[0].t].n} wins the Heisman.`, G.aw.h[0].t === G.u ? "you" : "");
+  news(`${G.aw.h[0].n} of ${T[G.aw.h[0].t].n} is the Player of the Year.`, G.aw.h[0].t === G.u ? "you" : "");
   if (G.aw.h[0].t === G.u) bump({ fans: 6, boost: 4 });
   G.aw.aa = PA.slice(0, 9)
     .flatMap((p) => all.filter((e) => e.p.p === p).slice(0, [1, 2, 2, 1, 5, 4, 3, 2, 2][p]))

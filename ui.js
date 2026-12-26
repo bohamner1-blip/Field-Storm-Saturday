@@ -1207,7 +1207,7 @@ const LG = {
         `<div class="li hr"><span class="rk">${k + 1}</span>${ph(p, p.t, 60)}<span><span class="nm">${p.n}</span> ${tag(p.t)}<br><span class="m">${POSN[p.p]}. ${stl(p)}</span></span></div>`,
       a = L[0];
     return a
-      ? `<div class="fld onf hero1" style="--field:light-dark(${T[a.t].c1},${fieldDk(T[a.t])});--fon:light-dark(${onT(T[a.t].c1)},#fff)"><div class="wrap">${ph(a, a.t, 300)}<div><p class="ps">${G.ph === "off" ? `${G.y} Heisman winner` : "Heisman race, first place"}</p><h1>${a.n}</h1><p class="lede">${POSN[a.p]}, ${T[a.t].n}</p><p>${stl(a)}</p></div></div></div><div class="wrap stk" style="padding-top:28px"><div class="ls two">${L.slice(
+      ? `<div class="fld onf hero1" style="--field:light-dark(${T[a.t].c1},${fieldDk(T[a.t])});--fon:light-dark(${onT(T[a.t].c1)},#fff)"><div class="wrap">${ph(a, a.t, 300)}<div><p class="ps">${G.ph === "off" ? `${G.y} Player of the Year` : "Player of the Year race, first place"}</p><h1>${a.n}</h1><p class="lede">${POSN[a.p]}, ${T[a.t].n}</p><p>${stl(a)}</p></div></div></div><div class="wrap stk" style="padding-top:28px"><div class="ls two">${L.slice(
           1,
         )
           .map((p, k) => row(p, k + 1))
