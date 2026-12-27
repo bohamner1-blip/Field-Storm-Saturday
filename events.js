@@ -14,8 +14,8 @@ const EV = [
     sf: 0,
     x: "Your {pos} was forty minutes late to walkthrough. {l} says he overslept. His roommate says he was at a photo shoot.",
     ch: [
-      ["Run him at dawn", "", { room: 3, pm: -9 }, 'He throws up twice and says "yes, sir." The seniors nod.'],
-      ["Let it go", "", { room: -4, pm: 14 }, "Word travels fast in a locker room."],
+      ["Run him at dawn", "", { room: 3, pm: -9 }, 'He throws up twice and says "yes, sir" both times. The seniors nod, and check their alarms.'],
+      ["Let it go", "", { room: -4, pm: 14 }, "By Friday three more men have photo shoots. One of them is the long snapper."],
     ],
   },
   {
@@ -25,8 +25,8 @@ const EV = [
     sf: 0,
     x: "{p} turned in an essay his tutor mostly wrote. She admits it. Nobody outside the building knows.",
     ch: [
-      ["Report it yourself", "", { integ: 8, sus: 2 }, "Compliance thanks you. {l} sits two weeks and rewrites the paper."],
-      ["Lose the file", "", { integ: -9, room: 5 }, "The file is gone. The tutor is not.", { n: [4, "leak"] }],
+      ["Report it yourself", "", { integ: 8, sus: 2 }, "{l} sits two weeks and writes it again himself. It is worse, it is his, and he gets a C he brags about."],
+      ["Lose the file", "", { integ: -9, room: 5 }, "The file is gone. The tutor is not, and she has excellent handwriting.", { n: [4, "leak"] }],
     ],
   },
   {
@@ -41,7 +41,7 @@ const EV = [
         "Blame the academic staff",
         "",
         { integ: -3, room: -5, boost: 4 },
-        "Nobody in the building believes you, and they all still work here.",
+        "Nobody in the building believes you, and they all still work here. Somebody has returned your mug.",
       ],
     ],
   },
@@ -145,7 +145,7 @@ const EV = [
     ch: [
       ["Buy the students breakfast", "", { cash: -0.6, fans: 7 }, "The line wraps around the bookstore."],
       ["Open practice to campus", "", { fans: 5, hrs: -8 }, "Two thousand come. Your punter signs a cast."],
-      ["Tell him winning fixes it", "", { fans: -3, room: 3 }, "It is accurate. It does not help."],
+      ["Tell him winning fixes it", "", { fans: -3, room: 3 }, "It is accurate. He sends you the same photo again, but closer."],
     ],
   },
   {
@@ -155,7 +155,7 @@ const EV = [
     sf: 0,
     x: 'A columnist stands up. "Coach, is this program where you said it would be by now?" Eleven cameras lean in.',
     ch: [
-      ["Praise the seniors, move on", "", { room: 3, fans: -2 }, "He writes 900 words about how you dodged it."],
+      ["Praise the seniors, move on", "", { room: 3, fans: -2 }, "He writes 900 words about how you dodged it. They are, you have to admit, 900 good ones."],
       [
         "Go after the columnist",
         "",
@@ -235,7 +235,7 @@ const EV = [
     sf: 0,
     x: "NCAA enforcement would like a word. They have the bill of sale for the truck.",
     ch: [
-      ["Cooperate fully", "", { integ: 6, ad: -5, boost: -3 }, "There is a very cold meeting upstairs. It ends."],
+      ["Cooperate fully", "", { integ: 6, ad: -5, boost: -3 }, "There is a very cold meeting upstairs. Somebody has brought a printed photo of the truck. It is a nice truck."],
       [
         "Hire the good lawyers",
         "",
@@ -275,7 +275,7 @@ const EV = [
     x: "{p}'s best friend left another school for a contender and posts about it daily. {l} has liked every one.",
     ch: [
       ["Make him a captain", "", { pm: 16, room: -4, cap: 1 }, "He stops scrolling. The seniors notice nobody asked them."],
-      ["Say nothing", "", { pm: -5, room: 1 }, "He likes another one."],
+      ["Say nothing", "", { pm: -5, room: 1 }, "He likes another one. Then, at two in the morning, he likes one from eighth grade."],
     ],
   },
   {
@@ -333,7 +333,7 @@ const EV = [
     x: '"I like you. The trustees like winning. I can buy you time if you give me something to take upstairs."',
     ch: [
       ["Offer up an assistant", "", { ad: 9, room: -7 }, "It buys you a month. The staff meeting is quiet."],
-      ["Bet on yourself", "", { ad: -3, room: 6 }, "The players hear about it. They like it."],
+      ["Bet on yourself", "", { ad: -3, room: 6 }, "The players hear about it. By dinner there is a sign in the weight room that says BET ON COACH, in tape."],
     ],
   },
   {
@@ -356,7 +356,7 @@ const EV = [
     sf: 0,
     x: "Players only, they said, then came and got you anyway. They want to know what the plan is. They mean it.",
     ch: [
-      ["Say it is on you", "", { room: 5, ad: -3 }, "Nobody argues, and nobody leaves."],
+      ["Say it is on you", "", { room: 5, ad: -3 }, "Nobody argues, and nobody leaves. Somebody passes you the good chair."],
       [
         "Ask who has quit",
         "",
@@ -374,7 +374,7 @@ const EV = [
     x: "He has a legal pad. Graduation rate, concussions, what happens to his son after an injury. Page two is worse.",
     ch: [
       ["Answer every one", "", { integ: 3, rt: 12, hrs: -9 }, 'He closes the legal pad. "Nobody else made it to page two."'],
-      ["Talk about championships", "", { integ: -5, rt: 9 }, "He writes that down too, slowly."],
+      ["Talk about championships", "", { integ: -5, rt: 9 }, "He writes that down too, slowly, and underlines it, and the line is not a kind line."],
     ],
   },
   {
@@ -396,8 +396,8 @@ const EV = [
     sf: 2,
     x: "{oc} says the defense gets all the practice time. {dc} says the offense should try converting a third down.",
     ch: [
-      ["Side with the offense", "", { oq: 4, dq: -3 }, "The defense hears about it by lunch."],
-      ["Side with the defense", "", { dq: 4, oq: -3 }, "The quarterback hears about it by lunch."],
+      ["Side with the offense", "", { oq: 4, dq: -3 }, "The defense hears by lunch. At practice your quarterback is touched very lightly on both shoulders, for an hour, by eleven men smiling."],
+      ["Side with the defense", "", { dq: 4, oq: -3 }, "The quarterback hears by lunch. {oc} files his next script under Fiction."],
       ["Let them sort it out", "", { room: -2, xp: 15 }, "It takes three hours and one broken marker."],
     ],
   },
@@ -409,7 +409,7 @@ const EV = [
     x: "He won here for twenty years, and there is a street named after him. He also has opinions about your tight ends.",
     ch: [
       ["Give him a whistle", "", { fans: 5, boost: 4, hrs: -9 }, "He stops a drill to teach a down block. He is right, which is annoying."],
-      ["Maybe in spring", "", { boost: -4, room: 3 }, "He understands. The alumni board does not."],
+      ["Maybe in spring", "", { boost: -4, room: 3 }, "He understands. The alumni board does not, and it has your home number."],
     ],
   },
   {
@@ -1259,7 +1259,7 @@ const EV = [
     x: "Now there are eleven players in it and one coach's hat. Both sides blame the other. The water bottle is fine.",
     ch: [
       ["Let it burn out", "", { dq: 3, room: -4 }, "Practice that day is the most violent thing you have ever been proud of."],
-      ["Run everybody", "", { room: 3, fans: -1, oq: -1 }, "They hate you together, which was the idea."],
+      ["Run everybody", "", { room: 3, fans: -1, oq: -1 }, "They hate you together, which was the idea. The water bottle runs, too."],
     ],
   },
   {
@@ -2582,15 +2582,24 @@ const WHO = {
       )
       .filter((q) => q.inj >= 3 && q.y < 3),
 };
-const toks = (e) => (e.c || "").split(" ").filter(Boolean),
-  evWho = (e) => toks(e).find((c) => WHO[c]);
+// stories.js adds more words for who (a position, a class, a trait) and when (a streak, the bye). All the words about the player must fit the same man.
+const xWho = (c) => !WHO[c] && !COND[c] && typeof isWho === "function" && isWho(c),
+  toks = (e) => (e.c || "").split(" ").filter(Boolean),
+  evCands = (e) => {
+    const L = toks(e).filter((c) => WHO[c] || xWho(c));
+    return L.length
+      ? L.map((c) => (WHO[c] ? WHO[c]() : my().r.filter((q) => avail(q) && whoIs(q, c)))).reduce((a, b) => a.filter((q) => b.includes(q)))
+      : null;
+  };
 function evOK(e) {
-  if (e.a && e.w && (G.arc.length > 1 || G.arcd.includes(e.a))) return false;
+  if (e.a && e.w && (G.arc.length > 2 || G.arcd.includes(e.a))) return false;
   if (evGm(e) && !myGame()) return false;
-  if (/"r[it]":\d/.test(evSrc(e)) && evBoard().length < 3) return false;
-  return toks(e).every((c) => (c[0] === "!" ? !COND[c.slice(1)]() : WHO[c] ? WHO[c]().length : COND[c]()));
+  if (/"r[it]":-?\d/.test(evSrc(e)) && evBoard().length < 3) return false;
+  const who = evCands(e);
+  if (who && !who.length) return false;
+  return toks(e).every((c) => WHO[c] || xWho(c) || (COND[c] ? COND[c]() : c[0] === "!" && COND[c.slice(1)] ? !COND[c.slice(1)]() : when_(c)));
 }
-// G.seen: when each situation was last shown, at most 140. G.arc: storylines waiting for their next scene. G.arcd: storylines already begun, never told twice.
+// G.seen: when each situation was last shown, at most 330. G.arc: storylines waiting for their next scene. G.arcd: storylines already begun, never told twice.
 function evInit() {
   G.seen = G.seen || {};
   G.arc = G.arc || [];
@@ -2601,12 +2610,13 @@ const evNow = () => G.y * 20 + G.w,
   due = (x) => x.w <= G.w + (G.y - x.y) * 20;
 function newEvent() {
   evInit();
+  if (typeof heardWeek === "function") heardWeek();
   if (G.ev && !G.ev.done && G.ev.arc) G.arc.push({ ...G.ev.arc, id: G.ev.id, w: G.w, y: G.y });
   G.ev = null;
   if (G.w > 14 && !myGame()) return;
-  // about five a season: none in the opener, never two weeks running, never more than two quiet weeks in a row
+  // about ten a season: none in the opener. A running story comes when it is due; a new situation takes a week off now and then.
   const gap = evNow() - Math.max(0, ...Object.values(G.seen));
-  if (G.w === 1 || gap < 2) return;
+  if (G.w === 1 || gap < 1) return;
   for (const q of [G.later, G.arc])
     for (let i = 0; i < q.length; i++) {
       const x = q[i];
@@ -2617,8 +2627,10 @@ function newEvent() {
         if (A.mv && x.u !== G.u) id = A.mv;
         else if (A.p && !P(x.p)) id = A.gone;
       }
-      const e = EV.find((e) => e.id === id);
-      if (!e) {
+      let e = EV.find((e) => e.id === id);
+      if (e && e.go) e = EV.find((q) => q.id === e.go(evH(x)));
+      if (!e || (A && A.here && x.u !== G.u)) {
+        if (A && x.u === G.u && x.n) tale(A.n.replace("{l}", x.n.split(" ").slice(1).join(" ") || x.n), `${x.n} left town, and took the rest of this one with him.`, 0);
         q.splice(i--, 1);
         continue;
       }
@@ -2626,19 +2638,19 @@ function newEvent() {
       q.splice(i, 1);
       return mkEv(e, x.p, A ? x : null);
     }
-  if (gap === 2 && !COND.riv() && R() < 0.5) return;
+  if (gap === 1 && !COND.riv() && R() < 0.42) return;
   const L = EV.filter((e) => e.w && evOK(e) && !(G.seen[e.id] > evNow() - 60));
   let U = L.filter((e) => !G.seen[e.id]);
   // once everything that fits has been seen, bring back the ones from longest ago
   if (!U.length) U = L.sort((a, b) => G.seen[a.id] - G.seen[b.id]).slice(0, 4);
-  if (U.length) mkEv(wpick(U, (e) => e.w * (/riv/.test(e.c) ? 6 : e.a ? 1.5 : toks(e).length ? 2 : 1)));
+  if (U.length) mkEv(wpick(U, (e) => e.w * (/riv/.test(e.c) ? 6 : e.a ? (G.arc.length < 2 ? 6 : 2) : toks(e).length ? 2 : 1)));
 }
 function mkEv(e, pid, arc) {
   let p = pid && P(pid);
   if (!p && !arc) {
-    const k = evWho(e);
+    const k = evCands(e);
     const d = k
-      ? WHO[k]()
+      ? k
       : e.id === "qbfight"
         ? depth(G.u, 0).slice(0, 2)
         : e.id === "viral"
@@ -2648,7 +2660,7 @@ function mkEv(e, pid, arc) {
   }
   G.seen[e.id] = evNow();
   const K = Object.keys(G.seen);
-  if (K.length > 140) delete G.seen[K.sort((a, b) => G.seen[a] - G.seen[b])[0]];
+  if (K.length > 330) delete G.seen[K.sort((a, b) => G.seen[a] - G.seen[b])[0]];
   const ev = (G.ev = { id: e.id, p: p ? p.i : 0, n: p ? p.n : (arc && arc.n) || "", ps: p ? p.p : arc ? arc.ps : 0 });
   if (arc) {
     ev.arc = arc;
@@ -2661,6 +2673,15 @@ function mkEv(e, pid, arc) {
     ev.arc = { a: e.a, u: G.u, k: [] };
     if (A.p) Object.assign(ev.arc, { p: p.i, n: p.n, ps: p.p });
     if (A.a) ev.arc.nm = pick(A.a) + " " + pick(LN);
+    if (A.a2) ev.arc.nm2 = pick(A.a2.filter((n) => n !== (ev.arc.nm || "").split(" ")[0])) + " " + pick(LN);
+    // two more men from the roster, picked once
+    if (A.x)
+      for (const k in A.x) {
+        const no = [p, ...Object.values(ev.arc.x || {}).map((q) => P(q[0]))],
+          L = my().r.filter((q) => !no.includes(q) && avail(q)),
+          q = L.filter((q) => A.x[k].split(" ").every((w) => whoIs(q, w))).sort((a, b) => b.o - a.o)[0] || L.sort((a, b) => b.o - a.o)[0];
+        ev.arc.x = { ...ev.arc.x, [k]: [q.i, q.n] };
+      }
   }
 }
 // who the open situation is about, even if he has left the roster since
@@ -2671,6 +2692,12 @@ function evH(a) {
     h = (i) => (f(i) ? f(i)[1] : -1);
   h.ok = (i) => !!(f(i) && f(i)[2]);
   h.mv = !!a && a.u !== G.u;
+  // games won less games lost since the last scene, this season
+  h.up = 0;
+  for (let w = G.w - 1; a && a.lw && w > 0 && G.y * 20 + w >= a.lw; w--) {
+    const g = myGame(w);
+    if (g && g.d) h.up += win(g) === G.u ? 1 : -1;
+  }
   const t = a && a.p ? G.t.findIndex((t) => t.r.some((q) => q.i === a.p)) : -1;
   h.at = t >= 0 ? T[t].n : "";
   return h;
@@ -2687,6 +2714,7 @@ function evText(s, p) {
   const M = {
     p: p ? p.n : "one of your starters",
     l: p ? p.n.split(" ").slice(1).join(" ") || p.n : "he",
+    L: p ? (p.n.split(" ").slice(1).join(" ") || p.n).toUpperCase() : "HE",
     pos: p ? EPOS[p.p] : "starter",
     o: o != null ? T[o].n : "your next opponent",
     rv: o != null && isRiv(o, G.u) ? T[o].n : rv != null ? T[rv].n : "visiting-team",
@@ -2694,13 +2722,41 @@ function evText(s, p) {
     oc: oc ? oc.n : "your offensive coordinator",
     dc: dc ? dc.n : "your defensive coordinator",
     a: (a && a.nm) || "she",
+    af: ((a && a.nm) || "she").split(" ")[0],
+    a2: (a && a.nm2) || "he",
+    a2f: ((a && a.nm2) || "he").split(" ")[0],
+    m: T[G.u].k,
   };
+  for (const [k, q] of Object.entries((a && a.x) || {})) {
+    M[k] = q[1];
+    M[k + "l"] = q[1].split(" ").slice(1).join(" ") || q[1];
+  }
+  if (/\{(qb|rb|wr|te|ol|dl|lb|cb|sf|k|lo|rec)\}/.test(s)) {
+    ["qb", "rb", "wr", "te", "ol", "dl", "lb", "cb", "sf", "k"].forEach((k, i) => (M[k] = (depth(G.u, i).find((q) => !p || q.i !== p.i) || {}).n || "somebody"));
+    const l = lastG(),
+      B = evBoard().sort((x, y) => y.s - x.s)[0];
+    M.lo = l ? T[l.h === G.u ? l.a : l.h].n : "your last opponent";
+    M.rec = B ? B.n : "your top recruit";
+  }
   // names go in as written; the stand-ins above get a capital at the start of a sentence
   s = s.replace(/\b([Aa]) \{(\w+)\}/g, (m, x, k) => (M[k] == null ? m : (x === "A" ? "A" + an(M[k]).slice(1) : an(M[k]))));
   return s.replace(/(^|[.!?]["”]? )?\{(\w+)\}/g, (m, b, k) =>
     M[k] == null ? m : b == null ? M[k] : b + M[k][0].toUpperCase() + M[k].slice(1),
   );
 }
+// Some options are only there for some people: c[4].if holds words about the player or the program ("hot !rich").
+const evShow = (e, i, p = evP()) => {
+  const f = (e.ch[i][4] || {}).if;
+  return (
+    !f ||
+    f.split(" ").every((k) => {
+      const n = k[0] === "!",
+        w = n ? k.slice(1) : k,
+        v = (typeof isWho === "function" && isWho(w)) ? !!p && !p.gone && whoIs(p, w) : when_(w);
+      return n ? !v : v;
+    })
+  );
+};
 // why an option cannot be picked right now; never locks every option
 function evCant(e, i) {
   const why = (c) =>
@@ -2709,7 +2765,7 @@ function evCant(e, i) {
       : c[2].hrs < 0 && G.hrs < -c[2].hrs
         ? "Not enough recruiting hours left this week."
         : "";
-  return e.ch.every(why) ? "" : why(e.ch[i]);
+  return e.ch.every((c, j) => why(c) || !evShow(e, j)) ? "" : why(e.ch[i]);
 }
 const MN = { room: "Locker room", ad: "Job security", fans: "Fans", boost: "Boosters", integ: "Integrity" };
 const plur = (n, w) => n + " " + w + (n === 1 ? "" : "s"),
@@ -2717,7 +2773,7 @@ const plur = (n, w) => n + " " + w + (n === 1 ? "" : "s"),
 // the option staff takes if the player never answers: the event's safe one, or the first that can be afforded
 const evSafe = () => {
   const e = EV.find((x) => x.id === G.ev.id);
-  return evCant(e, e.sf) ? e.ch.findIndex((c, i) => !evCant(e, i)) : e.sf;
+  return evCant(e, e.sf) ? e.ch.findIndex((c, i) => evShow(e, i) && !evCant(e, i)) : e.sf;
 };
 const evCost = (c) => {
   const L = [c[2].hrs < 0 ? plur(-c[2].hrs, "recruiting hour") : "", c[2].cash < 0 ? `$${-c[2].cash}M` : ""].filter(Boolean);
@@ -2731,6 +2787,7 @@ const FXN = {
   ad: "job security",
   integ: "integrity",
   pm: "{l}'s morale",
+  pm2: "{bl}'s morale",
   oq: "offense",
   dq: "defense",
   ri: "recruit interest",
@@ -2740,7 +2797,7 @@ const FXN = {
 function evFx(f) {
   const g = { "up big": [], up: [], down: [], "down big": [] };
   for (const q in FXN)
-    if (f[q]) g[(f[q] > 0 ? "up" : "down") + (Math.abs(f[q]) >= (q === "pm" || q === "rt" ? 12 : 7) ? " big" : "")].push(FXN[q]);
+    if (f[q]) g[(f[q] > 0 ? "up" : "down") + (Math.abs(f[q]) >= (q === "pm" || q === "pm2" || q === "rt" ? 12 : 7) ? " big" : "")].push(FXN[q]);
   const S = Object.keys(g)
     .filter((k) => g[k].length)
     .map((k) => `${g[k].join(", ").replace(/, ([^,]*)$/, " and $1")} ${k}`);
@@ -2748,6 +2805,7 @@ function evFx(f) {
   if (f.hrs > 0) S.push("+" + plur(f.hrs, "recruiting hour"));
   if (f.xp) S.push(`+${f.xp} coach XP`);
   if (f.ov) S.push(`{l} ${sg(f.ov)} overall`);
+  if (f.sat) S.push(`{l} ${sg(f.sat)} this Saturday only`);
   if (f.fac) S.push("training center +1 level");
   if (f.sus) S.push(`{l} sits out ${plur(f.sus, "week")}`);
   if (f.inj) S.push(`{l} is out ${plur(f.inj, "week")}`);
@@ -2768,11 +2826,18 @@ function evSmall(c) {
   const base = [c[1], evFx(f)];
   // outside a storyline, say when an answer will come back to him
   if (x.n && /leak|hazing/.test(x.n[1])) base.push("It may come out later.");
+  if (x.bk) base.push("This one may come back.");
   const join = (o) =>
     [...base, x.r ? `${Math.round(o * 100)}% chance: ${lcf(evFx(x.r[1]))} If not: ${lcf(evFx(x.r[2]))}` : ""].filter(Boolean).join(" ");
   return x.r && typeof x.r[0] === "function" ? (h) => join(x.r[0](h)) : join(x.r && x.r[0]);
 }
-for (const e of EV) for (const c of e.ch) c[1] = evSmall(c);
+const evInk = (L) => L.forEach((e) => (e.ch || []).forEach((c) => (c[1] = evSmall(c))));
+evInk(EV);
+// How a story ended is kept: in the paper, on Senior Day if the man is a senior, and in the school's history.
+function tale(n, t, pid) {
+  G.tales = [{ y: G.y, u: G.u, n, t, ...(pid ? { p: pid } : {}) }, ...(G.tales || [])].slice(0, 40);
+  news(`${n}: ${t}`, "you");
+}
 function answer(k) {
   const E = G.ev,
     e = EV.find((x) => x.id === E.id),
@@ -2793,7 +2858,10 @@ function answer(k) {
   txt = evText(txt, who);
   const a = E.arc;
   let nx = "";
-  if (a) a.k.push([E.id, e.ix ? e.ix[k] : k, ok]);
+  if (a) {
+    a.k.push([E.id, e.ix ? e.ix[k] : k, ok]);
+    a.lw = G.y * 20 + G.w;
+  }
   if (x.n) {
     const [n, to] = x.n,
       o = Array.isArray(n) ? { w: n[1], y: G.y + n[0] } : { w: G.w + n, y: G.y },
@@ -2803,6 +2871,10 @@ function answer(k) {
       nx = `This story is not over. Part ${a.k.length + 1} of ${ARC[a.a].of} comes ${o.y > G.y ? (o.y > G.y + 1 ? "in a couple of years" : "next season") : "in a few weeks"}.`;
     } else G.later.push({ ...o, id, p: E.p });
   } else if (a) nx = "That is the end of this story.";
+  if (x.end) {
+    const t = evV(x.end);
+    tale(evText(a ? ARC[a.a].n : e.t, who), evText(Array.isArray(t) ? t[ok ? 0 : 1] : t, who), E.p);
+  }
   const r = [],
     nm = who && who.n ? sn(who.n) : "",
     row = (t, v, s) => r.push([t, v > 0 ? 1 : v < 0 ? -1 : 0, s || ""]);
@@ -2889,6 +2961,10 @@ function answer(k) {
       p.m = cl(b + ef.pm, 5, 99);
       row(`${nm} morale ${sg(Math.round(p.m - b))}`, ef.pm, `${Math.round(b)} to ${Math.round(p.m)}`);
     }
+    if (ef.sat) {
+      p.hs = [G.y * 20 + G.w, ef.sat];
+      row(`${nm} ${sg(ef.sat)} on Saturday`, ef.sat, "This week only");
+    }
     if (ef.ov) {
       const b = p.o;
       p.o = Math.min(Math.max(b, p.q), b + ef.ov);
@@ -2925,8 +3001,14 @@ function answer(k) {
         row(`${nm} finishes the season, and is done here after that`, -1, `Morale ${Math.round(p.m)}`);
       }
     }
-  } else if (["pm", "ov", "sus", "inj", "start", "gone"].some((q) => ef[q]) && nm)
+  } else if (["pm", "ov", "sat", "sus", "inj", "start", "gone"].some((q) => ef[q]) && nm)
     row(`${nm} has left the roster, so nothing changes for him`, 0);
+  const p2 = ef.pm2 && a && a.x && a.x.b && P(a.x.b[0]);
+  if (p2) {
+    const b = p2.m;
+    p2.m = cl(b + calm(p2, ef.pm2), 5, 99);
+    row(`${sn(p2.n)} morale ${sg(Math.round(p2.m - b))}`, ef.pm2, `${Math.round(b)} to ${Math.round(p2.m)}`);
+  }
   const oc = G.co[my().oc];
   if (oc && ef.hold) {
     oc.hold = G.y;
@@ -2948,5 +3030,5 @@ function evTale() {
     l = n > 0 && a.k[n - 1],
     e = l && EV.find((x) => x.id === l[0]),
     c = e && (e.ch[e.ix ? e.ix.indexOf(l[1]) : l[1]] || [(e.was || {})[l[1]]])[0];
-  return `${A.n}, part ${n + 1}.${c ? ` Last time you chose: ${evText(c, evP())}.`.replace(/([?!"])\.$/, "$1") : " This one will come back."}`;
+  return `${evText(A.n, evP())}, part ${n + 1}.${c ? ` Last time you chose: ${evText(c, evP())}.`.replace(/([?!"])\.$/, "$1") : " This one will come back."}`;
 }

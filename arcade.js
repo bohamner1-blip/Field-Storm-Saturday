@@ -1,83 +1,111 @@
-// Arcade layer: playable big moments, power-ups, weekly drills and the livelier game day.
+// Arcade layer: playable snaps, power-ups, weekly drills and the livelier game day.
 // game.js and ui.js call in through a few lines marked ARC. Without this file the game plays exactly as before.
-// Saved: G.ar_on (0 off), G.ar_snd (1 on), G.ar_p power-ups held, G.ar_seen how-tos shown, G.ar_w weekly drill used,
+// Saved: G.ar_on (0 off), G.ar_m how much you play (0 big moments, 1 every offensive snap, 2 both sides, missing: not asked yet),
+// G.ar_snd (1 on), G.ar_p powers held, G.ar_seen how-tos shown, G.ar_w weekly drill used, G.ar_v snaps seen lately,
 // and in the live game L.ar (moment under way), L.ac count, L.al last play, L.ak last kind, L.ag great ones, L.aw win reward given,
-// L.ks kinds shown this game, L.ld half the crowd was used in, L.tk what the halftime talk did.
+// L.ks kinds shown this game, L.kv plays played, L.kw plays offered, L.kx sets offered, L.ars drive being simulated (-1 the rest),
+// L.hot players on fire {id: power}, L.hu when a hot power was last used, L.arp good snaps by player,
+// L.pn the punt in the air, L.ld half the crowd was used in, L.tk what the halftime talk did.
 const ARCADE = (() => {
   /* ---------- rules: no page needed, so tests can run them in node ---------- */
-  // q 0..1 is how well it was played. 0.5 changes nothing, and neither does skipping (q null).
-  const TUNE = { up: 1, dn: 0.8, fgUp: 1.05, fgDn: 0.8, max: 5, bail: 0.3 };
-  const push = (q) => (q == null ? 0 : cl((q - 0.5) * 2, -1, 1));
+  // A played snap hands game.js what happened (L.arz). A skipped one leaves the dice alone.
+  const TUNE = { lv: 0.2, lr: 0.25, ll: 0.8, gw: 0.3, gh: 0.7, gu: 0.1, lw: 0.4, rs: 0.012, pb: 0.24, ps: 0.0095, ct: 0.25, sc: 1.4, bl: -0.42, up: [1, 0.28, -0.4],
+    ud: [0.95, 0.3, -0.6], l8: 0.5, cs: 5, cc: 1.2, pt: 0.3, rc: 0.31, max: 5, bail: 0.3 };
   const PW = {
-    ice: {
-      n: "Ice in His Veins",
-      s: "Ice",
-      x: "Everything slows down to about half speed.",
-      k: ["throw", "run", "kick", "stop", "ret", "jump", "pile"],
-    },
-    wall: { n: "Iron Wall", s: "Iron Wall", x: "The line holds much longer, or opens a wider hole.", k: ["throw", "run", "ret", "pile"] },
-    trick: { n: "Trick Play", s: "Trick", x: "The defense bites hard on the fake and stands still.", k: ["throw", "run"] },
-    noise: { n: "Crowd Noise", s: "Noise", x: "They cannot hear the snap count. No fakes, a slower play.", k: ["stop"] },
-    eye: { n: "Film Room", s: "Film", x: "The answer is drawn on the field for you.", k: ["throw", "run", "kick", "stop", "ret", "jump"] },
-    wind: { n: "Second Wind", s: "2nd Wind", x: "Blow it and you get the snap again.", k: ["throw", "run", "kick", "stop", "ret", "jump", "pile"] },
+    freight: { n: "Freight Train", s: "Freight", x: "Runs through the next two men who hit him.", k: ["play", "ret", "pile"] },
+    light: { n: "Lightning Feet", s: "Lightning", x: "Everybody else slows to half speed for three seconds.", k: ["play", "ret", "stop", "jump", "kick"] },
+    hang: { n: "Hang Time", s: "Hang Time", x: "Leaves the ground and clears the next tackler.", k: ["play", "ret", "jump"] },
+    ghost: { n: "Ghost", s: "Ghost", x: "The next man to grab him gets air.", k: ["play", "ret", "stop"] },
+    laser: { n: "Laser Arm", s: "Laser", x: "The next throw is there almost as soon as it leaves.", k: ["play"] },
+    magnet: { n: "Magnet Hands", s: "Magnet", x: "Anything close to him is caught.", k: ["play", "stop", "jump"] },
+    quake: { n: "Earthquake", s: "Quake", x: "One stomp, and everybody near him goes down.", k: ["play", "ret", "stop"] },
+    boots: { n: "Gravity Boots", s: "Boots", x: "Every cut costs him nothing for four seconds.", k: ["play", "ret", "stop", "pile"] },
+    arms: { n: "Long Reach", s: "Reach", x: "A stiff arm that lands from three yards away.", k: ["play", "ret", "stop"] },
+    icev: { n: "Ice Vision", s: "Ice", x: "The two nearest men freeze where they stand. On a kick, the wind shows its hand.", k: ["play", "ret", "stop", "kick"] },
+    stop: { n: "Time Stop", s: "Time Stop", x: "Everybody else stops for a second and a half.", k: ["play", "ret", "stop"] },
+    clones: { n: "Decoys", s: "Decoys", x: "Half of them chase a man who is not there.", k: ["play", "ret"] },
+    meteor: { n: "Meteor", s: "Meteor", x: "Launches at the ball from across the field.", k: ["stop"] },
+    wall: { n: "Iron Wall", s: "Iron Wall", x: "Your line holds nearly twice as long.", k: ["play", "pile"] },
   };
-  const held = () => (G.ar_p = (G.ar_p || ["ice"]).filter((k) => PW[k]).slice(0, 3));
+  // the six power-ups of older saves, and what they turned into
+  const OLD = { ice: "light", trick: "clones", noise: "quake", eye: "icev", wind: "ghost" };
+  const pkey = (k) => (PW[k] ? k : OLD[k]);
+  const held = () => (G.ar_p = (G.ar_p || ["light"]).map(pkey).filter(Boolean).slice(0, 3));
+  // Put a power in the bag for the next game. Returns its key, or null when the bag is full.
   function give(k) {
     const h = held();
     if (h.length > 2) return null;
-    k = k || pick(Object.keys(PW).filter((x) => !h.includes(x)));
+    k = pkey(k) || pick(Object.keys(PW).filter((x) => !h.includes(x)));
     h.push(k);
     return k;
   }
+  // For other files: every power with its name, picture and one line.
+  const powers = () => Object.keys(PW).map((k) => ({ key: k, name: PW[k].n, text: PW[k].x, svg: icon(k, 48) }));
   const enabled = () => !!G && G.ar_on !== 0;
-  // How good one simulated snap is for the side with the ball.
-  const worth = (z, L) =>
-    z.t === "F" || z.t === "I"
-      ? -60 - (z.six ? 20 : 0)
-      : z.g + (z.t === "S" ? -4 : 0) + (z.g >= L.ds ? 14 : 0) + (L.y + z.g >= 100 ? 20 : 0);
-  // A snap played well (or badly) sometimes gets its dice thrown twice and keeps the better (or worse) one. a is the first throw,
-  // again throws once more, o is the side with the ball. The simulation stays in charge of what can happen.
-  function r(a, again, o, rnd = R) {
-    const L = G.live,
-      v = push(L.arq);
-    // Played perfectly it should nearly always work: up to three more throws while the snap still fails.
-    if (v >= 0.8) {
-      const mine = o === L.u,
-        bad = (z) => (mine ? z.t === "F" || z.t === "I" || z.g < (L.dn > 2 ? L.ds : 1) : z.t !== "F" && z.t !== "I" && z.g >= L.ds);
-      let z = a;
-      for (let i = 0; i < 4 && (!i || bad(z)); i++) {
-        const b = again();
-        if (worth(b, L) > worth(z, L) === mine) z = b;
-      }
-      return z;
-    }
-    if (!v || rnd() >= Math.abs(v) * (v > 0 ? TUNE.up : TUNE.dn)) return a;
-    const b = again(),
-      up = worth(b, L) > worth(a, L);
-    return v > 0 === (o === L.u) ? (up ? b : a) : up ? a : b;
+  const mode = () => (enabled() ? G.ar_m || 0 : 0);
+  const simmed = (L) => L.ars === -1 || L.ars === (L.dv || 0);
+  // One snap: what happened on the field, or the dice when nobody played it.
+  function r(a) {
+    const z = G.live.arz;
+    return z && z.t ? z : a;
   }
-  // The same for a kick or a try, which is one number.
-  function f(p, o) {
-    const L = G.live,
-      v = push(L.arq);
-    if (!v || p <= 0 || p >= 1) return p;
-    const s = v * (v > 0 ? TUNE.fgUp : TUNE.fgDn) * (o === L.u ? 1 : -1);
-    return 1 / (1 + Math.exp(-(Math.log(p / (1 - p)) + s)));
+  // The same for a kick, a try or a fake, which is one number: 2 always works, -1 never does.
+  function f(p) {
+    const z = G.live.arz;
+    return !z ? p : z.ret ? (z.td ? 2 : -1) : z.ok != null ? (z.ok ? 2 : -1) : p;
+  }
+  // The words that go with a kick you saw.
+  const kw = (v) => (G.live.arz && G.live.arz.kw) || v;
+  // Kick returns: y is where it would have come out (kickoff) or the yards brought back (punt). 100 is all the way.
+  let rv = 0;
+  function ret(y, ko) {
+    const z = G.live.arz;
+    if (z && z.ret) return (rv = z.td ? 100 : ko ? z.y : z.g);
+    return (rv = y);
   }
 
-  // Kick returns: y is where it would have come out (kickoff) or the yards brought back (punt). 100 or more is all the way.
-  let rv = 0;
-  const back_ = (y, v, rnd) => (v > 0 ? y + v * (4 + rnd() * 16) : v < 0 ? Math.max(0, y + v * (2 + rnd() * 7)) : y);
-  function ret(y, ko) {
-    const v = push(G.live.arq);
-    return (rv = v ? (!ko && v > 0 && R() < 0.03 * v ? 100 : Math.round(back_(y, v, R))) : y);
+  /* players having a day: two of them a side at most */
+  const DAY = {
+    0: (s) => (s[2] >= 200 && s[3] >= 2) || s[3] >= 3 || s[6] >= 60,
+    1: (s) => s[6] >= 85 || s[7] >= 2,
+    2: (s) => s[9] >= 85 || s[10] >= 2,
+    3: (s) => s[9] >= 60 || s[10] >= 2,
+    5: (s) => s[12] >= 2 || s[11] >= 7,
+    6: (s) => s[12] >= 2 || s[13] >= 1 || s[11] >= 9,
+    7: (s) => s[13] >= 1 || s[11] >= 8,
+    8: (s) => s[13] >= 1 || s[11] >= 8,
+  };
+  function heat() {
+    const L = G.live;
+    if (!enabled() || !L || !L.ps || L.over || L.np === L.hn) return;
+    L.hn = L.np;
+    for (const i in L.ps) {
+      const s = L.ps[i];
+      if ((L.hot || {})[i] || (!(s[2] > 150) && !(s[6] > 55) && !(s[9] > 55) && !(s[3] > 1) && !(s[7] > 1) && !(s[10] > 1) && !(s[12] > 1) && !(s[13] > 0) && !(s[11] > 6) && !((L.arp || {})[i] > 1))) continue;
+      const p = G.t[L.t[s.t]].r.find((x) => x.i === +i);
+      if (!p || !DAY[p.p] || !(DAY[p.p]({ ...[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], ...s }) || (L.arp || {})[i] > 1)) continue;
+      const h = (L.hot = L.hot || {});
+      if (Object.values(h).filter((x) => x[1] === s.t).length > 1) continue;
+      const a = p.p > 4 ? ["meteor", "light", "arms", "quake", "stop"] : p.p === 0 ? ["laser", "stop", "wall", "light"] : ["freight", "hang", "ghost", "boots", "clones", "stop"];
+      h[i] = [a[p.i % a.length], s.t];
+      say(
+        [`${sn(p.n)} is on fire.`, `Nobody can do anything about ${sn(p.n)} right now.`, `${sn(p.n)} has stopped hearing the crowd.`, `Everything ${sn(p.n)} touches is working.`][(p.i + L.np) % 4],
+        "g",
+        s.t,
+      );
+    }
   }
+  // worth about a point of rating to his side, no more
+  const hotB = (v, i) => {
+    const h = G.live.hot;
+    return h && enabled() ? v + Object.values(h).filter((x) => x[1] === i).length * 0.8 : v;
+  };
+  const his_ = (i, side) => G.t[G.live.t[side]].r.find((x) => x.i === +i);
+  const isHot = (p) => !!p && !!((G.live || {}).hot || {})[p.i];
 
   /* which snaps become moments */
   const KIND = ["throw", "run", "kick", "stop", "ret", "jump", "pile"];
-  // Variety first: of the games that fit this snap, one that has not been seen today.
-  const used = (k) => (G.live.ks || []).includes(k),
-    fresh = (a) => a.find((k) => !used(k));
+  const used = (k) => (G.live.ks || []).includes(k);
   // Whatever word a decision uses, find the mini game that fits it.
   function kindOf(k, mine = true) {
     k = String(k || "").toLowerCase();
@@ -97,16 +125,15 @@ const ARCADE = (() => {
       o = D.o.find((y) => y[0] === k);
     if (!o) return null;
     if (D.arc) return typeof D.arc === "string" ? kindOf(D.arc, L.p === L.u) : D.arc[k] ? kindOf(D.arc[k], L.p === L.u) : null;
-    const g = L.ds <= 1 || L.y >= 97 ? ["pile", "run"] : ["run"],
-      t = {
-        play: { run: g, short: ["throw"], deep: ["jump", "throw"], flea: ["throw"] },
-        rz: { run: g, short: ["throw"], deep: ["jump", "throw"] },
-        "4th": { go: L.ds <= 2 ? ["pile", "run"] : L.ds > 9 ? ["jump", "throw"] : ["throw", "jump"], fg: ["kick"], fk: ["run"], ffg: ["run"] },
-        eoh: { fg: ["kick"], near: ["throw"], go: ["jump"] },
-        two: { p: ["throw", "jump"], r: ["pile", "run"] },
-        def: { bz: ["stop"], cv: ["stop"], st: ["stop"] },
-      }[D.k];
-    if (t) return t[k] ? fresh(t[k]) || t[k][0] : null;
+    const t = {
+      play: { run: "run", short: "short", deep: "jump", flea: "flea" },
+      rz: { run: "run", short: "short", deep: "jump" },
+      "4th": { go: "snap", fg: "kick", fk: "fake", ffg: "fake" },
+      eoh: { fg: "kick", near: "short", go: "jump" },
+      two: { p: "throw", r: "run" },
+      def: { bz: "stop", cv: "stop", st: "stop" },
+    }[D.k];
+    if (t) return t[k] || null;
     if (D.w !== "p" || L.k2 || L.ko != null || /^(n|k|stand|ice|rush|y|y2)$/.test(k)) return null;
     const w = `${k} ${o[1]}`.toLowerCase();
     if (/field goal/.test(w)) return "kick";
@@ -114,91 +141,170 @@ const ARCADE = (() => {
     if (/\b(throw|pass|deep|short|shot|fade|slant|flea)\b/.test(w)) return "throw";
     return null;
   }
-  const left = () => (G.live.ac || 0) < TUNE.max + (G.live.q > 3 ? 1 : 0);
+  // The three plays on the table. want narrows them to what the coach already chose.
+  function sheet(want, two) {
+    const L = G.live,
+      Q = lineup()[L.u],
+      g = two ? 3 : 100 - L.y,
+      c = { dn: two ? 3 : L.dn, ds: two ? 3 : L.ds, g, L, qb: Q[0][0], rb: Q[1][0], wr: Q[2][0], te: Q[3][0] },
+      n = (a, k) => (a || []).filter((x) => x === k).length,
+      late_ = G.ar_v || [],
+      ok = {
+        run: (b) => b.f === "run",
+        throw: (b) => b.f === "pass",
+        short: (b, k) => b.f === "pass" && !/verts|hail|flea|dpass/.test(k),
+        jump: (b, k) => /fade|hail|verts|flea|dpass|seam|wheel/.test(k),
+        flea: (b, k) => k === "flea",
+        fake: (b, k) => k === "fake",
+        pile: (b, k) => k === "sneak",
+      }[want],
+      a = Object.keys(BOOK)
+        .filter((k) => k !== "open" && (!ok || ok(BOOK[k], k)))
+        .map((k) => {
+          const b = BOOK[k];
+          let fit = b.fit(c);
+          if (k === "fake" && want !== "fake" && c.dn !== 4) fit = 0;
+          if (want === "fake" || want === "flea" || want === "pile") fit = Math.max(fit, 1);
+          if (b.once && n(L.kv, k)) fit = 0;
+          if (fit <= 0) return null;
+          return [k, n(L.kv, k) * 1.6 + n(L.kw, k) * 0.7 + (late_.includes(k) ? 0.25 : 0) - fit * (0.55 + hsh(L.np * 31 + L.s[0], k.length * 7 + k.charCodeAt(0) + k.charCodeAt(1)) * 0.9), fit];
+        })
+        .filter(Boolean)
+        .sort((x, y) => x[1] - y[1]);
+    if (!a.length) return [want === "run" ? "zone" : "slants"];
+    const one = a[0],
+      two_ = a.find((x) => x !== one && (ok || BOOK[x[0]].f !== BOOK[one[0]].f)) || a.find((x) => x !== one),
+      rest = a.filter((x) => x !== one && x !== two_);
+    let s = [one, two_, rest[0]].filter(Boolean);
+    // never the same three twice
+    for (let i = 1; i < rest.length && (L.kx || []).includes(s.map((x) => x[0]).sort().join()); i++) s = [one, two_, rest[i]];
+    // the one that fits best goes first and wears the gold
+    s.sort((x, y) => y[2] - x[2]);
+    return s.map((x) => x[0]);
+  }
+  // Which kind of stop, given what they have called.
+  function stopFor(oc, want) {
+    const L = G.live,
+      run = oc === "run",
+      c = { g: 100 - L.y, ds: L.ds },
+      n = (k) => (L.kv || []).filter((x) => x === k || x.startsWith(k + ":")).length,
+      late_ = G.ar_v || [],
+      qb = lineup()[1 - L.u][0][0],
+      a = Object.keys(DEF)
+        .filter((k) => (run ? DEF[k].run : DEF[k].pass) && (!DEF[k].fit || DEF[k].fit(c)) && !(k === "strip" && c.g < 12) && (!want || want.includes(k)))
+        .map((k) => [k, n(k) * 3 + (late_.includes(k) ? 0.6 : 0) + hsh(L.np * 17 + L.y, k.charCodeAt(0) * 3) * 1.1 + (k === "strip" ? 1.6 : 0) - (k === "wall" ? 1.4 : 0) - (k === "spy" && qb && qb.a === 1 ? 0.6 : 0)])
+        .sort((x, y) => x[1] - y[1]);
+    if (!a.length) return want ? stopFor(oc) : ["hit", "zone"];
+    const k = a[0][0],
+      v = DEF[k].v || [""],
+      w = v.map((x) => [x, (L.kv || []).includes(k + ":" + x) ? 1 : 0, hsh(L.np, x.charCodeAt(0) || 1)]).sort((x, y) => x[1] - y[1] || x[2] - y[2])[0][0];
+    return [k, w];
+  }
+  // Side i's snaps are all yours in this mode, so the coach's questions about a single one are not needed.
+  const own = (v, i) => mode() > (i === G.live.u ? 0 : 1) && !simmed(G.live);
+  const left = () => mode() > 0 || (G.live.ac || 0) < TUNE.max + (G.live.q > 3 ? 1 : 0);
   // Asked just before a snap (c is set on fourth down: fg, go or pu). Stops the game with a small decision when this one should be played.
   function ask(v, o, c) {
     const L = G.live;
-    if (!enabled() || L.auto || L.dec || L.over || L.arn === L.np || !left()) return false;
-    // One budget with the coach's questions (game.js): a moment takes the place of a question, it is never one more.
-    const lv0 = askLv(),
-      nd = L.nd || 0;
-    if (!lv0 || (L.am || 0) >= (lv0 > 1 ? 5 : 3) || nd >= (lv0 > 1 ? 10 : 6) - (L.q < 3 ? 1 : 0)) return false;
-    if (L.np - L.lq < 8 && !(L.ot || L.q > 3)) return false;
-    // On a kick coming to you (c is ko for a kickoff, pu for a punt) the return man is yours, whoever has the ball now.
+    if (!enabled() || L.auto || L.dec || L.over || L.arn === L.np) return false;
     const mine = o === L.u,
       rt = !mine && (c === "ko" || c === "pu"),
-      ld = L.s[L.u] - L.s[1 - L.u],
-      late = L.q >= 4 && Math.abs(ld) <= 8 && (L.ot || L.c < 420),
-      red = L.y >= 80,
-      gl = L.ds >= 100 - L.y;
+      gl = L.ds >= 100 - L.y,
+      lv0 = askLv();
+    // the first snap you ever see: how much of this do you want to play?
+    if (G.ar_m == null && lv0 && typeof A !== "undefined" && !rt) {
+      L.dec = { k: "arc", m: "how", h: "How much do you want to play?", x: "You can change this any time under the game buttons.", o: [["go", "Pick", ""], ["let", "Big moments", ""]], b: "let", w: "p" };
+      return true;
+    }
+    const all = mode(),
+      every = !rt && (all > 1 || (all && mine)) && !simmed(L);
     let k = null,
       w = 0;
-    if (rt) {
-      if (used("ret") || (L.mop || [])[L.u] || (c === "pu" && L.y > 55)) return false;
-      k = "ret";
-      w = 0.5 + hsh(L.np, 12) * 0.24;
-    } else if (c === "pu") return false;
-    else if (c === "fg") {
-      if (!mine) return false;
-      const big = (L.q >= 4 && ld <= 0 && ld >= -3 && (L.ot || L.c < 180)) || (L.ot && L.q > 4);
-      if (used("kick") && !big && lv0 < 2) return false;
-      k = "kick";
-      w = big ? 1.2 : L.q === 2 && L.c < 20 ? 0.85 : L.q >= 4 && Math.abs(ld) < 8 ? 0.8 : 0.5;
-    } else if (mine) {
-      if (L.dn >= 3 || c === "go") {
-        const f = L.ds <= 1 || L.y >= 98 ? ["pile", "run"] : L.ds <= 3 ? ["run", "throw"] : L.ds > 8 ? ["jump", "throw"] : L.ds > 5 ? ["throw", "jump"] : hsh(L.np, 5) < 0.5 ? ["run", "throw"] : ["throw", "run"];
-        k = fresh(f) || (L.ot || lv0 > 1 ? f[0] : null);
-        w = (k === "pile" ? 0.86 : k === "run" ? 0.64 : k === "jump" ? 0.62 : 0.65) + (c === "go" ? 0.3 : 0);
-      } else if (L.y >= 90 && gl) {
-        k = fresh(L.y >= 97 ? ["pile", "run"] : hsh(L.np, 6) < 0.5 ? ["run", "throw", "jump"] : ["jump", "throw", "run"]);
-        w = k === "pile" ? 0.72 : 0.45;
-      } else if (L.dn === 1 && L.y < 60 && !used("run") && hsh(L.np, 8) < 0.3) {
-        k = "run";
-        w = 0.5;
-      } else return false;
+    if (every) {
+      if (!mine && (c === "pu" || c === "ko")) return false;
+      k = mine ? (c === "ko" ? null : "snap") : c === "fg" ? "block" : "stop";
+      if (!k) return false;
     } else {
-      if (L.dn !== 3 || (used("stop") && lv0 < 2)) return false;
-      k = "stop";
-      w = 0.66;
+      if (all && !rt && L.ars != null && simmed(L)) return false;
+      if (!left()) return false;
+      // One budget with the coach's questions (game.js): a moment takes the place of a question, it is never one more.
+      const nd = L.nd || 0;
+      if (!lv0 || (L.am || 0) >= (lv0 > 1 ? 5 : 3) || nd >= (lv0 > 1 ? 10 : 6) - (L.q < 3 ? 1 : 0)) return false;
+      if (L.np - L.lq < 8 && !(L.ot || L.q > 3)) return false;
+      const ld = L.s[L.u] - L.s[1 - L.u],
+        late = L.q >= 4 && Math.abs(ld) <= 8 && (L.ot || L.c < 420),
+        red = L.y >= 80,
+        stops = (L.ks || []).filter((x) => x === "stop" || x === "block").length;
+      if (rt) {
+        if (used("ret") || (L.mop || [])[L.u] || (c === "pu" && L.y > 55)) return false;
+        k = "ret";
+        w = 0.5 + hsh(L.np, 12) * 0.24;
+      } else if (c === "pu") return false;
+      else if (c === "fg") {
+        const big = (L.q >= 4 && ld <= 0 && ld >= -3 && (L.ot || L.c < 180)) || (L.ot && L.q > 4);
+        if (!mine) {
+          if (used("block") || stops > 1) return false;
+          k = "block";
+          w = L.q >= 4 && Math.abs(ld) < 8 ? 0.95 : 0.42 + hsh(L.np, 13) * 0.2;
+        } else {
+          if (used("kick") && !big && lv0 < 2) return false;
+          k = "kick";
+          w = big ? 1.2 : L.q === 2 && L.c < 20 ? 0.85 : L.q >= 4 && Math.abs(ld) < 8 ? 0.8 : 0.5;
+        }
+      } else if (mine) {
+        k = "snap";
+        if (L.dn >= 3 || c === "go") w = 0.66 + (L.ds <= 1 ? 0.14 : 0) + (c === "go" ? 0.3 : 0);
+        else if (L.y >= 90 && gl) w = 0.55;
+        else if (L.dn === 1 && L.y < 60 && !used("snap") && hsh(L.np, 8) < 0.3) w = 0.5;
+        else return false;
+      } else {
+        if (L.dn !== 3 || stops > (lv0 > 1 ? 2 : 1)) return false;
+        k = "stop";
+        w = 0.66;
+      }
+      w += (red ? 0.18 : 0) + (late ? 0.4 : 0) - (k === L.ak ? 0.12 : 0) - (L.q > 3 && Math.abs(ld) > 17 ? 0.4 : 0);
+      // Spread them over the game: easy to earn when behind the pace, hard when ahead of it.
+      const t = L.ot ? 1 : ((L.q - 1) * 900 + 900 - L.c) / 3600,
+        n = L.am || 0,
+        d = n - t * (lv0 > 1 ? 5 : 3),
+        gap = L.np - (L.al || -9),
+        lim = d < -0.6 ? 0.4 : d < 0.35 ? 0.62 : 0.92;
+      if (w < lim || (gap < 9 && w < 1)) return false;
+      L.am = (L.am || 0) + 1;
+      L.lq = L.np;
+      L.nd = nd + 1;
     }
-    if (!k) return false;
-    w += (red ? 0.18 : 0) + (late ? 0.4 : 0) - (k === L.ak ? 0.24 : 0) - (L.q > 3 && Math.abs(ld) > 17 ? 0.4 : 0);
-    // Spread them over the game: easy to earn when behind the pace, hard when ahead of it.
-    const t = L.ot ? 1 : ((L.q - 1) * 900 + 900 - L.c) / 3600,
-      n = L.am || 0,
-      d = n - t * (lv0 > 1 ? 5 : 3),
-      gap = L.np - (L.al || -9),
-      lim = d < -0.6 ? 0.4 : d < 0.35 ? 0.62 : 0.92;
-    if (w < lim || (gap < 9 && w < 1)) return false;
     // What the other side has called is settled now, with the same dice the play would have used.
-    let oc = null;
-    if (!mine && !rt) {
+    let oc = null,
+      st = null,
+      picks = null;
+    if (k === "stop") {
       const X = ctx(o),
         p = X.pr + (L.dn >= 3 && L.ds > 5 ? 0.3 : 0) - (L.ds <= 2 ? 0.22 : 0);
       oc = R() < p ? (R() < X.dp ? "deep" : R() < X.sh ? "short" : "pass") : "run";
+      st = stopFor(oc);
     }
-    L.am = (L.am || 0) + 1;
-    L.lq = L.np;
-    L.nd = nd + 1;
+    if (k === "snap") {
+      picks = sheet();
+      L.kw = [...(L.kw || []), ...picks].slice(-45);
+      L.kx = [...(L.kx || []), [...picks].sort().join()].slice(-40);
+    }
+    // the punt is already on its way down
+    if (rt && c === "pu") L.pn = cl(ri(36, 50), 20, Math.max(20, 95 - L.y));
     L.dec = {
       k: "arc",
       m: k,
       c: c || 0,
       oc,
+      ...(st ? { st } : {}),
+      ...(picks ? { picks } : {}),
+      ...(every ? { every: 1 } : {}),
       h: rt
         ? c === "ko"
           ? "Kickoff, coming to you"
           : `They punt from ${L.y < 50 ? "their own " + L.y : L.y === 50 ? "midfield" : "your " + (100 - L.y)}`
-        : `${ordn(Math.min(4, L.dn))} and ${gl ? "goal" : L.ds} at ${yl(L.y)}`,
-      x: {
-        ret: "Eleven men, one seam.",
-        jump: "Put it up and let him go get it.",
-        pile: "Everybody in the building knows what is coming.",
-        throw: "Your quarterback, your eyes.",
-        run: "One gap, then daylight.",
-        kick: `${117 - L.y} yards. The whole building is watching one foot.`,
-        stop: `${T[L.t[o]].n} has the ball and you have the call.`,
-      }[k],
+        : `${ordn(Math.min(4, L.dn))} and ${gl ? "goal" : L.ds} at ${mine ? yl(L.y) : L.y < 50 ? "their " + L.y : L.y === 50 ? "midfield" : "your " + (100 - L.y)}`,
+      x: { ret: "Eleven men, one seam.", snap: "Pick one and go play it.", kick: `${117 - L.y} yards. The whole building is watching one foot.`, stop: `${T[L.t[o]].n} has the ball.`, block: `${117 - L.y} yards. Get a hand on it.` }[k],
       o: [
         ["go", "Play it", "A few seconds, one thumb"],
         ["let", "Let them play it", rt ? "The staff handles this kick" : "The staff handles this snap"],
@@ -208,13 +314,17 @@ const ARCADE = (() => {
     };
     return true;
   }
-  function count(k) {
+  function count(k, v) {
     const L = G.live;
     L.ac = (L.ac || 0) + 1;
     L.al = L.np;
     L.ak = k;
     L.arn = L.np;
-    L.ks = [...(L.ks || []), k].slice(-9);
+    L.ks = [...(L.ks || []), k].slice(-60);
+    if (v) {
+      L.kv = [...(L.kv || []), v].slice(-90);
+      G.ar_v = [...(G.ar_v || []).filter((x) => x !== v.split(":")[0]), v.split(":")[0]].slice(-9);
+    }
   }
   // "Let them play it": the snap is simulated as if nobody had asked.
   function pass() {
@@ -222,31 +332,50 @@ const ARCADE = (() => {
       D = L.dec;
     L.dec = null;
     delete L.ar;
+    if (D.m === "how") {
+      if (G.ar_m == null) G.ar_m = 0;
+      return;
+    }
     count(D.m);
     if (D.c && D.c !== "ko") L.d4 = D.c;
   }
-  // Commit a played moment: choose, run the snap, and say what happened. ch is the option picked, call the kind of play it turned into.
-  function resolve(ch, q, call) {
+  // The page was closed in the middle of a snap: nothing good comes of it, whatever kind it was.
+  function broke(m) {
+    const L = G.live;
+    if (m === "ret") return { ret: 1, y: 18, g: 0, td: 0 };
+    if (m === "kick") return { ok: 0 };
+    if (m === "stop" || m === "block") return null;
+    if (L.dec && L.dec.k === "two") return { ok: 0 };
+    return { t: "R", g: L.y > 1 ? -1 : 0, tx: "The snap gets away from everybody and somebody falls on it." };
+  }
+  // Commit a played moment: choose, run the snap, and say what happened. ch is the option picked, call the kind of play it turned into,
+  // z what happened on the field ({t, g, ...} like roll(), {ok} for a kick or a try, {ret, y, g, td} for a return). Without z the dice decide.
+  function resolve(ch, q, call, z, v) {
     const L = G.live,
       D = L.dec,
       m = L.ar && L.ar.k,
       b = { s: [...L.s], np: L.np, ln: L.ln, o: L.p, y: L.y, ds: L.ds, st: JSON.stringify(L.st) };
     delete L.ar;
     rv = 0;
-    L.arq = q;
+    L.arz = z || null;
     if (q >= 0.85) L.ag = (L.ag || 0) + 1;
+    if (z && z.who && !z.ret && q >= 0.8) {
+      const p = b.o === L.u ? z.who : z.tk;
+      if (p) (L.arp = L.arp || {})[p.i] = (L.arp[p.i] || 0) + 1;
+    }
     if (D.k === "arc") {
       L.dec = null;
-      count(D.m);
-      if (D.c && D.c !== "ko") L.d4 = D.c;
+      count(D.m, v);
+      if (D.c && D.c !== "ko" && !(z && z.t)) L.d4 = D.c;
+      if (z && z.t && L.dn === 4) L.d4 = "go";
       if (D.c !== "fg" && D.m !== "ret") L.call = D.oc || call || null;
     } else {
-      count(m);
+      count(m, v);
       decide(ch);
     }
     let n = 0;
     while (L.np === b.np && !L.dec && !L.over && n++ < 8) stepAll();
-    delete L.arq;
+    delete L.arz;
     if (D.m === "ret") {
       // 100 by the dice, or the kickoff that the game itself takes back
       const td = L.s[L.u] - b.s[L.u] >= 6,
@@ -260,7 +389,7 @@ const ARCADE = (() => {
             ? `${w} brings it out to ${at_ > 50 ? "their " + (100 - at_) : at_ === 50 ? "midfield" : "your " + at_}.`
             : rv > 0
               ? `${w} brings the punt back ${plural(rv, "yard")}.`
-              : `${w} calls for the fair catch.`;
+              : `${w} is swallowed right where he caught it.`;
       if (!td) say(tx, "", L.u);
       return { e: td ? "td" : "", td, ret: 1, ko, y: at_, g: rv, ps: false, pts: L.s.map((v, i) => v - b.s[i]), o: L.u, mine: true, tx, good: td || (ko ? at_ >= 30 : rv >= 8) };
     }
@@ -276,61 +405,20 @@ const ARCADE = (() => {
         e: td ? "td" : e,
         td,
         g: run || ps,
-        ps: !run,
+        ps: z && z.t ? z.t === "C" : !run,
         pts,
         o: b.o,
         mine: b.o === L.u,
-        fd: !td && (run || ps) >= b.ds,
+        fd: !td && (run || ps) >= b.ds && !/fum|int|six/.test(e),
         tx,
-        two: b.y === L.y && pts[b.o] === 2,
+        two: D.k === "two" && pts[b.o] === 2,
+        sf: pts[1 - b.o] === 2,
       };
-    if (!r.e && !run && !ps && D.k !== "two" && !/run|pile/.test(D.k === "arc" ? D.m : m)) r.e = "inc";
+    if (!r.e && !run && !ps && D.k !== "two" && (z ? z.t === "N" : !/run|pile|snap/.test(D.k === "arc" ? D.m : m))) r.e = "inc";
     r.good = r.mine
-      ? td || r.fd || r.e === "fg" || pts[L.u] > 0
+      ? td || r.fd || r.e === "fg" || pts[L.u] > 0 || (!r.e && r.g >= Math.max(4, b.ds * 0.45))
       : !(td || r.fd || r.e === "fg") && (["sk", "int", "fum", "inc", "fm", "six"].includes(r.e) || r.g < b.ds);
     return r;
-  }
-  // The odds of a good result on this snap with and without the player's hands on it, from the same dice as the game.
-  function odds(k, q, call) {
-    const L = G.live,
-      o = L.p,
-      D = L.dec,
-      was = L.arq;
-    if (k === "ret") {
-      const d = lcg(L.ln * 7919 + 31),
-        ko = D.c === "ko",
-        go = (v) => {
-          let n = 0;
-          for (let i = 0; i < 1200; i++) {
-            const y = ko ? (d() < 0.7 ? 25 : 16 + d() * 27) : d() < 0.4 ? 2 + d() * 13 : 0;
-            if (back_(y, v, d) >= (ko ? 30 : 8)) n++;
-          }
-          return n / 1200;
-        };
-      return [go(0), go(push(q))];
-    }
-    if (k === "kick" || D.k === "two") {
-      const p = D.k === "two" ? p2(o) : fgP(L.y, rate(L.t[o]).k);
-      L.arq = q;
-      const z = [p, f(p, o)];
-      L.arq = was;
-      return z;
-    }
-    const X = ctx(o),
-      go = (v) => {
-        L.arq = v;
-        const d = lcg(L.ln * 7919 + 31),
-          one = () => roll(X, call, L.dn, L.ds, L.y, d);
-        let n = 0;
-        for (let i = 0; i < 1200; i++) {
-          const z = r(one(), one, o, d);
-          if (z.t !== "F" && z.t !== "I" && z.g >= L.ds) n++;
-        }
-        return n / 1200;
-      },
-      z = [go(null), go(q)];
-    L.arq = was;
-    return o === L.u ? z : z.map((v) => 1 - v);
   }
 
   /* ---------- drawing ---------- */
@@ -1137,6 +1225,7 @@ const ARCADE = (() => {
 
   /* ---------- the stadium and the camera ---------- */
   // World: x across, z upfield, y up, all in yards. The camera sits behind the play and looks upfield.
+  // On a snap the field is as wide as it is on every screen, and long kicks are filmed through a longer lens.
   function camera(S) {
     const W = S.W,
       H = S.H;
@@ -1144,7 +1233,11 @@ const ARCADE = (() => {
     S.F = Math.min(W * 1.15, H * 0.92);
     S.wx = cl(W / 2 / (S.F / 20) / 9.2, 1, 2);
     S.ch = (12 * (H * (W < H ? 0.8 : 0.9) - S.hor)) / S.F;
-    S.mh = W < H ? 3.5 : 3.5;
+    S.mh = 3.5;
+    if (!S.wk && S.g) {
+      S.wx = 1.25;
+      if (S.kind === "kick") S.F *= cl(1 + (S.g - 6) / 42, 1, 1.9);
+    }
   }
   const at = (S, x, z, y = 0) => {
     const d = Math.max(1.2, z - S.cz),
@@ -1306,7 +1399,8 @@ const ARCADE = (() => {
       hw = S.wx * 11.6,
       Yz = (z) => at(S, 0, z)[1],
       near = S.cz + (F * S.ch) / (H - S.hor + 60),
-      ez = S.goal + 10;
+      ez = S.goal + 10,
+      own = S.goal - 100;
     const cold = S.wxk === "snow",
       G1 = cold ? "#d5e3e4" : S.sky === "night" ? "#1f8a43" : "#2f9e45",
       G2 = cold ? "#c6d8da" : S.sky === "night" ? "#1a7a3a" : "#278f3d";
@@ -1331,7 +1425,7 @@ const ARCADE = (() => {
       c.closePath();
       c.fill();
     };
-    for (let z = st, i = k5; i > 0; z += 5, i--) if (i % 2) strip(z, Math.min(z + 5, S.goal), G1);
+    for (let z = Math.max(st, own), i = Math.round((S.goal - z) / 5); i > 0; z += 5, i--) if (i % 2) strip(z, Math.min(z + 5, S.goal), G1);
     // sideline apron
     strip(near, ez + 4, cold ? "#aebfc2" : "#1c6b33", hw, 99);
     strip(near, ez + 4, cold ? "#aebfc2" : "#1c6b33", -99, -hw);
@@ -1339,7 +1433,12 @@ const ARCADE = (() => {
     // end zone
     const hc = lum(T[S.home].c1) < 0.02 ? "#23262d" : T[S.home].c1;
     strip(S.goal, ez, hc, -hw, hw);
-    if (S.goal < 60) {
+    // the end zone at your back
+    if (own > near) {
+      strip(own - 10, own, hc, -hw, hw);
+      strip(own - 16, own - 10, cold ? "#aebfc2" : "#1c6b33");
+    }
+    if (S.goal - S.cz < 76) {
       const [X, , k] = at(S, 0, S.goal + 5),
         dy = Yz(S.goal + 1.4) - Yz(S.goal + 8.6);
       c.save();
@@ -1358,23 +1457,27 @@ const ARCADE = (() => {
     const line = (z, w, col, x0 = -hw, x1 = hw) => strip(z - w / 2, z + w / 2, col, x0, x1);
     const wl = "rgba(255,255,255,.86)";
     for (let z = st; z <= S.goal + 0.01; z += 5) {
-      if (z < near) continue;
+      if (z < near || z < own - 0.01) continue;
       line(z, z - S.cz > 40 ? 0.42 : 0.2, wl);
     }
-    for (let z = S.goal - Math.floor(S.goal - near); z < Math.min(S.goal, S.cz + 34); z++) {
+    for (let z = Math.max(own + 1, S.goal - Math.floor(S.goal - near)); z < Math.min(S.goal, S.cz + 34); z++) {
       [-3.1 * S.wx, 3.1 * S.wx, -hw + 0.8, hw - 0.8].forEach((v) => line(z, 0.14, wl, v - 0.35, v + 0.35));
     }
     strip(near, ez, wl, -hw - 0.35, -hw);
     strip(near, ez, wl, hw, hw + 0.35);
     line(ez, 0.4, wl);
     line(S.goal, 0.4, "#fff");
+    if (own > near) {
+      line(own, 0.4, "#fff");
+      line(own - 10, 0.4, wl);
+    }
     // yard numbers, laid flat
     c.textAlign = "center";
     c.textBaseline = "alphabetic";
     for (let z = S.goal - Math.floor((S.goal - near) / 10) * 10; z < Math.min(S.goal - 4, S.cz + 60); z += 10) {
       const yd = Math.round(S.goal - z),
         v = yd > 50 ? 100 - yd : yd;
-      if (v < 10 || S.bare) continue;
+      if (v < 10) continue;
       [-1, 1].forEach((d) => {
         const [X, , k] = at(S, d * hw * 0.68, z),
           y0 = Yz(z - 1.15),
@@ -1455,25 +1558,15 @@ const ARCADE = (() => {
       });
   }
   function drawFx(S, c, dt) {
-    if (S.hit && (S.hit.t += dt) < 0.22) {
-      const k = S.hit.t / 0.22,
-        r = 26 + k * 74;
-      c.save();
-      c.translate(S.hit.x, S.hit.y);
-      c.globalAlpha = 1 - k;
+    if (S.hit && (S.hit.t += dt) < 0.3) {
+      // dust off the grass
+      const k = S.hit.t / 0.3;
+      c.globalAlpha = 0.5 * (1 - k);
+      c.fillStyle = "#e6e0cc";
       c.beginPath();
-      for (let i = 0; i < 16; i++) {
-        const a = (i / 16) * TAU,
-          q = i % 2 ? r * 0.46 : r;
-        c.lineTo(Math.cos(a) * q, Math.sin(a) * q);
-      }
-      c.closePath();
-      c.fillStyle = "#fff";
+      c.ellipse(S.hit.x, S.hit.y + 6, 16 + k * 46, 7 + k * 15, 0, 0, TAU);
       c.fill();
-      c.lineWidth = 6;
-      c.strokeStyle = "#ffb51f";
-      c.stroke();
-      c.restore();
+      c.globalAlpha = 1;
     }
     S.fx = S.fx.filter((p) => (p.t += dt) < p.l && p.y < S.H + 30);
     S.fx.forEach((p) => {
@@ -1571,7 +1664,12 @@ const ARCADE = (() => {
   /* ---------- the moments on the field ---------- */
   // Each scene is {init, step, draw, tap, key}, and drag, up and keyup where a thumb or a key is held. step and the inputs never touch the canvas, so tests can play them blind.
   // A scene ends by setting S.q; the overlay then asks the game what happened and hands it back as S.out for the finish.
-  const lv = (S, a, b, c) => [a, b, c][S.diff];
+  // a number for this level, moved TUNE.up of the way to the next one on a field snap
+  const lv = (S, a, b, c) => {
+    const v = [a, b, c, 2 * c - b],
+      d = S.diff;
+    return S.g && !S.wk && !S.dist_ ? v[d] + TUNE[S.flip ? "ud" : "up"][d] * (v[d + 1] - v[d]) : v[d];
+  };
   // jersey numbers that suit the position
   const NUM = [
     [1, 18],
@@ -1598,302 +1696,6 @@ const ARCADE = (() => {
   };
   const SC = {};
 
-  SC.throw = {
-    how: "A ring fills under each receiver as he gets open. Tap him when it turns gold, before the rush gets home.",
-    keys: "Keys 1, 2, 3 throw left, middle, right",
-    init(S) {
-      const e = cl((S.r.qb + S.r.wr - S.r.pd * 2) / 34, -0.6, 0.7),
-        w = lv(S, 0.62, 0.48, 0.38) * (1 + e * 0.45) * (S.pw === "trick" ? 1.5 : S.pw === "wall" ? 1.3 : 1);
-      S.cz = -17.5;
-      S.T = (lv(S, 4.6, 4.1, 3.7) + cl((S.r.ol - S.r.dl) / 26, -0.5, 0.6)) * (S.pw === "wall" ? 1.42 : 1);
-      // one comes open early and short, one in the middle, one late and deep; one of them is mostly a decoy
-      const order = [0, 1, 2].sort((a, b) => hsh(S.seed, a) - hsh(S.seed, b)),
-        decoy = Math.floor(hsh(S.seed, 9) * 3);
-      const room = cl(S.goal + 7, 6, 16);
-      S.wr = [0, 1, 2].map((i) => {
-        const d = order[i],
-          depth = Math.min([4.5, 9, 14][d], room * [0.45, 0.72, 0.95][d]),
-          x0 = [-7.6, 5.2, 7.9][i] * S.wx * (i === 1 ? 0.62 : 1),
-          sd = x0 < 0 ? 1 : -1,
-          v = Math.floor(hsh(S.seed, 20 + i) * 3);
-        return {
-          x0,
-          d,
-          c: [1.15, 1.95, 2.75][d] * (S.T / 4.1) ** 0.5 + hsh(S.seed, 30 + i) * 0.3,
-          w: w * [1, 1.05, 0.95][d],
-          m: i === decoy ? 0.55 : 1,
-          pts: [
-            [x0, 0.6],
-            [x0 + sd * 0.4, depth * [0.75, 0.8, 0.7][d]],
-            [x0 + sd * S.wx * [[5, 3.4, 0.6][v], [4.4, -1.4, 2.6][v], [4.6, 0.3, 3][v]][d], depth],
-            [x0 + sd * S.wx * [[9, 6, 1.2][v], [8, -2.6, 3][v], [7.4, 0.4, 5][v]][d], depth * (d === 1 && v === 2 ? 0.86 : 1.06)],
-          ],
-          p: S.pl.wr[i],
-          cb: S.pl.cb[i],
-        };
-      });
-      S.read = [...S.wr].filter((r) => r.m === 1).sort((a, b) => a.c - b.c)[0];
-      S.hint = "Wait for gold, then tap him";
-    },
-    pos(r, t) {
-      const u = cl((t / (r.c + 0.9)) * 3, 0, 3),
-        i = Math.min(2, Math.floor(u)),
-        k = u - i,
-        a = r.pts[i],
-        b = r.pts[i + 1];
-      return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k];
-    },
-    open(r, t) {
-      const d = Math.abs(t - r.c) / r.w;
-      return r.m * (d < 0.55 ? 1 : d < 1.25 ? 1 - (d - 0.55) / 0.7 : 0) + 0;
-    },
-    step(S, dt) {
-      if (S.q != null) return;
-      if (S.t >= S.T) {
-        S.q = 0.04;
-        S.end = "sack";
-      }
-    },
-    go(S, i) {
-      const r = S.wr[i];
-      if (!r || S.q != null || S.t < 0.35) return;
-      const o = this.open(r, S.t);
-      S.to = i;
-      S.q = cl(0.1 + o * 0.8 + (o > 0.9 && S.t < S.T * 0.86 ? 0.1 : 0) + (r.d === 2 && o > 0.6 ? 0.05 : 0), 0, 1);
-      S.call = ["short", "pass", "deep"][r.d];
-      S.from = [0.6, -6.4, 3.4];
-      S.word = o > 0.9 ? "Dime" : o > 0.55 ? "On target" : o > 0.2 ? "Tight window" : "Into coverage";
-    },
-    tap(S, X, Y) {
-      let b = -1,
-        bd = 1e9;
-      S.wr.forEach((r, i) => {
-        const [x, z] = this.pos(r, S.t),
-          [a, y, k] = at(S, x, z),
-          d = Math.hypot(a - X, (y - S.mh * 0.45 * k - Y) * 0.8);
-        if (d < bd) {
-          bd = d;
-          b = i;
-        }
-      });
-      if (bd < Math.max(90, S.W * 0.16)) this.go(S, b);
-    },
-    key(S, k) {
-      if (k >= "1" && k <= "3") {
-        const o = [0, 1, 2].sort((a, b) => this.pos(S.wr[a], S.t)[0] - this.pos(S.wr[b], S.t)[0]);
-        this.go(S, o[k - 1]);
-      }
-    },
-    draw(S, c) {
-      const t = S.t,
-        K = S.kit,
-        P_ = [],
-        fin = S.q != null,
-        ft = S.ft || 0,
-        late = cl((t - S.T * 0.72) / (S.T * 0.28), 0, 1);
-      if (S.pw === "eye" && !fin)
-        S.wr.forEach((r) => {
-          c.setLineDash([10, 8]);
-          c.lineWidth = 4;
-          c.strokeStyle = r === S.read ? "#ffd21f" : "rgba(255,255,255,.55)";
-          c.beginPath();
-          r.pts.forEach((p, i) => {
-            const [X, Y] = at(S, p[0], p[1]);
-            i ? c.lineTo(X, Y) : c.moveTo(X, Y);
-          });
-          c.stroke();
-          c.setLineDash([]);
-        });
-      // receivers and the men on them
-      S.wr.forEach((r, i) => {
-        let [x, z] = this.pos(r, t);
-        const o = this.open(r, t),
-          [x2, z2] = this.pos(r, t + 0.1),
-          far = 1 + o * 3,
-          sd = i ? 1 : -1,
-          frz = S.pw === "trick" && t < 1.3 ? 0.25 : 1;
-        const tgt = fin && S.to === i,
-          got = tgt && S.out && ft > S.fly && ((S.out.ps && S.out.g > 0) || S.out.td || S.out.two);
-        let dx = x - Math.sign(x2 - x || 1) * far * 0.8 + sd * 0.3,
-          dz = z * frz + far * 0.7 + 0.5;
-        if (got) z += Math.min((ft - S.fly) * 6, S.out.td ? 9 : 2.4);
-        if (!fin) {
-          const gold = o > 0.9;
-          ring(
-            S,
-            c,
-            x,
-            z,
-            gold ? 1.7 + Math.sin(S.ct * 14) * 0.12 : 1.45,
-            Math.max(0.04, o),
-            gold ? "#ffd21f" : o > 0.45 ? "#ff9d2e" : "#ff5a4d",
-            gold ? 8 : 5,
-          );
-        }
-        P_.push([
-          z,
-          () => {
-            const [X, Y, k] = at(S, x, z);
-            man(c, X, Y, S.mh * k, {
-              k: K.off,
-              n: nums(r.p, i),
-              sk: skin(r.p, i),
-              b: !(fin && tgt) && t > 0.1 ? 1 : 0,
-              p:
-                t < 0.08 && !fin
-                  ? "set"
-                  : tgt && ft > S.fly - 0.25
-                    ? got && S.out.td && ft > S.fly + 0.6
-                      ? "cheer"
-                      : got
-                        ? "carry"
-                        : "reach"
-                    : "run",
-              a: S.ct * 13 + i,
-              up: tgt && !got && ft > S.fly - 0.2 && ft < S.fly + 0.3 ? 14 : 0,
-              ball: got,
-              lean: cl((x2 - x) * 1.2, -0.18, 0.18),
-            });
-            if (!fin && o > 0.9) arrow2(c, X, Y - S.mh * k * 1.22 - Math.abs(Math.sin(S.ct * 9)) * 6, Math.max(9, k * 0.55));
-            if (!fin && S.keys) word(c, String(this.rank(S, i)), X, Y + k * 0.55, Math.max(16, k * 0.8));
-          },
-        ]);
-        P_.push([
-          dz,
-          () => {
-            const [X, Y, k] = at(S, dx, dz);
-            man(c, X, Y, S.mh * k, {
-              k: K.def,
-              n: nums(r.cb, 30 + i),
-              sk: skin(r.cb, 30 + i),
-              p: tgt && S.out && !got && ft > S.fly - 0.2 ? "reach" : t < 0.08 ? "set" : "run",
-              a: S.ct * 12 + i * 2,
-              ball: tgt && S.out && /int|six/.test(S.out.e) && ft > S.fly,
-              look: cl((x - dx) * 0.4, -1, 1),
-            });
-          },
-        ]);
-      });
-      // the line, giving ground as the clock runs
-      const back = cl(t / S.T, 0, 1) * 2.6;
-      for (let i = 0; i < 5; i++) {
-        const x = (i - 2) * 1.75,
-          z = -0.8 - back * (i % 2 ? 0.8 : 1),
-          wob = Math.sin(S.ct * 9 + i * 2) * 0.09;
-        P_.push([
-          z,
-          () => {
-            const [X, Y, k] = at(S, x * 1.05 + wob, z);
-            man(c, X, Y, S.mh * k, {
-              k: K.off,
-              n: 50 + ((i * 7 + S.seed) % 29),
-              bd: 1,
-              sk: SK[(i * 5 + S.seed) % 6],
-              b: 1,
-              p: t < 0.05 ? "set" : "block",
-            });
-          },
-        ]);
-        if (i < 4) {
-          const free = i === S.free,
-            zz = free && late > 0 ? 0.7 - back + (-6.6 - (0.7 - back)) * late : 0.9 - back * 0.9,
-            xx =
-              free && late > 0
-                ? (i - 1.5) * 2.1 + (0.4 - (i - 1.5) * 2.1) * late + Math.sin(late * 3) * (i < 2 ? -2.2 : 2.2)
-                : (i - 1.5) * 1.9 - wob;
-          P_.push([
-            zz,
-            () => {
-              const [X, Y, k] = at(S, xx, zz);
-              man(c, X, Y, S.mh * k, {
-                k: K.def,
-                n: 90 + i,
-                sk: SK[(i * 3 + S.seed) % 6],
-                p: t < 0.05 ? "set" : free && late > 0.2 ? "run" : "block",
-                a: S.ct * 14,
-                look: 0,
-              });
-            },
-          ]);
-        }
-      }
-      // quarterback
-      const dq = -4.2 - Math.min(2.4, t * 2.6),
-        sacked = S.end === "sack" || (S.out && S.out.e === "sk" && ft > 0.2);
-      P_.push([
-        dq,
-        () => {
-          const [X, Y, k] = at(S, 0, dq);
-          const lk = S.wr.reduce((a, r) => (this.open(r, t) > this.open(a, t) ? r : a), S.wr[0]);
-          man(c, X, Y, S.mh * k * 1.06, {
-            k: K.off,
-            n: nums(S.pl.qb, 1),
-            sk: skin(S.pl.qb, 1),
-            b: 1,
-            p: sacked ? "down" : fin ? "throw" : "qb",
-            v: fin ? cl(ft * 6, 0, 1) : 0,
-            ball: !fin || ft < 0.1,
-            a: 0,
-            up: fin ? 0 : Math.abs(Math.sin(S.ct * 6)) * 2.5,
-            look: cl(this.pos(lk, t)[0] * 0.08, -0.7, 0.7),
-            d: -1,
-          });
-        },
-      ]);
-      P_.sort((a, b) => b[0] - a[0]).forEach((z) => z[1]());
-      if (fin && !sacked) {
-        // the ball in the air
-        const r = S.wr[S.to],
-          [x, z] = this.pos(r, S.t),
-          u = cl(ft / S.fly, 0, 1),
-          bad = S.out && /int|six/.test(S.out.e),
-          miss = S.out && !bad && !(S.out.td || S.out.g > 0 || S.out.two),
-          ex = x + (miss ? 1.5 * (u > 0.8 ? 1 : 0.6) : bad ? -1 : 0),
-          h = 3.2 + Math.sin(u * Math.PI) * (1.4 + r.d * 1.7) - u * 0.6 - (miss && ft > S.fly ? (ft - S.fly) * 9 : 0);
-        if (u < 1 || (miss && ft < S.fly + 0.32)) {
-          for (let i = 0; i < 7; i++) {
-            const v = u - i * 0.035;
-            if (v < 0 || S.calm) break;
-            const [X, Y, k] = at(
-              S,
-              ex * v + 0.5 * (1 - v),
-              -6.4 + (z + 6.4) * v,
-              3.2 + Math.sin(v * Math.PI) * (1.4 + r.d * 1.7) - v * 0.6,
-            );
-            c.fillStyle = `rgba(255,225,120,${0.4 - i * 0.05})`;
-            c.beginPath();
-            c.arc(X, Y, k * 0.3, 0, TAU);
-            c.fill();
-          }
-          const [X, Y, k] = at(
-            S,
-            ex * u + 0.5 * (1 - u) + (miss && ft > S.fly ? (ft - S.fly) * 3 : 0),
-            -6.4 + (z + 6.4) * u,
-            Math.max(0.2, h),
-          );
-          pig(c, X, Y, k * 0.42, -0.9 + Math.sin(S.ct * 40) * 0.1);
-        }
-      }
-      if (sacked && !S.boom) {
-        S.boom = 1;
-        const [X, Y] = at(S, 0, -6.4, 1.5);
-        burst(S, X, Y, 26, ["#fff", "#ffb51f", (T[S.dt] || T[G.u]).c1], 420);
-        S.shake = 0.35;
-      }
-    },
-    rank(S, i) {
-      return [0, 1, 2].sort((a, b) => this.pos(S.wr[a], S.t)[0] - this.pos(S.wr[b], S.t)[0]).indexOf(i) + 1;
-    },
-    bar: (S) => ["Pocket", 1 - S.t / S.T],
-    fin(S) {
-      S.fly = S.to == null ? 0 : 0.42 + S.wr[S.to].d * 0.16;
-      return S.fly + 1.1;
-    },
-    bot(S, sk) {
-      const r = S.wr.filter((r) => r.m === 1).sort((a, b) => a.c - b.c)[0];
-      if (S.t > r.c + 0.12 + (1 - sk) * (0.2 + hsh(S.seed, 77) * 1.3)) this.go(S, S.wr.indexOf(r));
-    },
-  };
   const arrow2 = (c, X, Y, s) => {
     c.beginPath();
     c.moveTo(X - s, Y - s);
@@ -1908,286 +1710,2880 @@ const ARCADE = (() => {
     c.fill();
   };
 
-  SC.run = {
-    how: "Tap left or right to change lanes. Hit the gap in the line, then cut away when a tackler lunges at you.",
-    keys: "Left and right arrows cut",
-    init(S) {
-      const e = cl((S.r.rb - S.r.rd) / 30, -0.5, 0.6);
-      S.cz = -14;
-      S.call = "run";
-      // near the goal line the lane is stretched so there is room to run, and the yard numbers are left off
-      if (S.goal < 28) {
-        S.goal = 28;
-        S.bare = 1;
+  /* ---------- the field: twenty-two men and one ball ---------- */
+  // Everything is in yards from the real line of scrimmage: x across, z upfield for the side with the ball.
+  // On defense the camera stands behind your men (S.flip). What happens here is the result (S.res): there are no dice behind it.
+  const HW = 14.5,
+    pt = (S, x, z, y = 0) => (S.flip ? at(S, -x, -z, y) : at(S, x, z, y)),
+    hy = (a, b) => Math.sqrt(a * a + b * b);
+  // top speed in yards a second for a man of rating p.o in a job whose average is b
+  const fast = (p, b) => b + ((p ? p.o : 60) - 72) * 0.03;
+  // Move m toward a spot at speed sp. Nobody turns on a dime: ac is how quickly he can change his mind.
+  function runTo(m, x, z, sp, dt, ac = 26) {
+    const dx = x - m.x,
+      dz = z - m.z,
+      D = hy(dx, dz) || 1,
+      k = (Math.min(1, D / 0.7) * sp) / D,
+      ax = dx * k - m.vx,
+      az = dz * k - m.vz,
+      A = hy(ax, az) || 1,
+      q = Math.min(1, (ac * dt) / A);
+    m.vx += ax * q;
+    m.vz += az * q;
+    m.x += m.vx * dt;
+    m.z += m.vz * dt;
+  }
+  const gapTo = (a, b) => hy(a.x - b.x, a.z - b.z);
+  // Set both teams for one snap.
+  function lineUp(S) {
+    const O = S.Q.o,
+      D = S.Q.d,
+      P = S.P,
+      n = S.dirn,
+      add = (s, ps, p, x, z, sp, o) => {
+        const i = S.men.length,
+          m = { s, ps, p, x, z, x0: x, z0: z, vx: 0, vz: 0, sp, st: "set", t: 0, i, n: nums(p, (S.seed % 97) + i), sk: skin(p, (S.seed % 89) + i), ...o };
+        S.men.push(m);
+        return m;
+      },
+      gun = P.f === "pass" || P.gun,
+      deep = Math.min(12, S.g + 7.5),
+      hard = S.flip ? 0 : lv(S, -0.45, 0, 0.4),
+      w = P.f === "pass" ? 8.3 : 8.9;
+    S.men = [];
+    S.ol = [0, 1, 2, 3, 4].map((i) => add(0, 4, O[4][i], (i - 2) * 1.8, -0.8, 4.8));
+    S.qb = add(0, 0, O[0][0], 0, gun ? -5 : -1.9, fast(O[0][0], O[0][0] && O[0][0].a === 1 ? 6.7 : 5.6));
+    S.rb = add(0, 1, O[1][0], P.rbx != null ? P.rbx * n : gun ? -1.9 * n : 0, gun ? -5.3 : -6.6, 7 + ((O[1][0] ? O[1][0].o : 60) - 72) * TUNE.rs);
+    S.te = add(0, 3, O[3][0], n * 5.4, -0.8, fast(O[3][0], 6.3));
+    S.wr = [add(0, 2, O[2][0], -w, -0.6, fast(O[2][0], 7.2)), add(0, 2, O[2][2] || O[2][1], w, -0.6, fast(O[2][2] || O[2][1], 7.2)), add(0, 2, O[2][1], -n * 5.7, -1.4, fast(O[2][1], 7.1))];
+    S.dl = [0, 1, 2, 3].map((i) => add(1, 5, D[5][i], [-4.5, -1.5, 1.5, 4.5][i], 0.8, fast(D[5][i], 5) + hard * 0.6));
+    S.lb = [0, 1, 2].map((i) => add(1, 6, D[6][i], [0, -4.9, 4.9][i], Math.min(4.7, deep - 1), fast(D[6][i], 6) + hard));
+    S.cb = [0, 1].map((i) => add(1, 7, D[7][i], i ? w - 0.5 : -w + 0.5, Math.min(5, deep), fast(D[7][i], 6.9) + hard));
+    S.sf = [0, 1].map((i) => add(1, 8, D[8][i], i ? 4.4 : -4.4, deep + i, fast(D[8][i], 6.7) + hard));
+    S.df = [...S.dl, ...S.lb, ...S.cb, ...S.sf];
+    S.of = [...S.ol, S.qb, S.rb, S.te, ...S.wr];
+    // how late each of them believes his eyes
+    S.df.forEach((d, i) => {
+      d.rx = lv(S, 0.26, 0.2, 0.15) - cl(((d.p ? d.p.o : 60) - 72) * 0.002, -0.05, 0.05) + hsh(S.seed, 140 + i) * 0.05;
+      d.pt = hsh(S.seed, 180 + i) < lv(S, 0.2, 0.42, 0.6) + (S.flip ? 0.1 : TUNE.pt) + ((d.p ? d.p.o : 60) - 72) * 0.012 ? 1 : 0;
+      d.rd = d.ps === 6 ? lv(S, 0.55, 0.42, 0.32) + hsh(S.seed, 150 + i) * 0.15 : d.ps === 5 ? 0 : 0.55 + hsh(S.seed, 150 + i) * 0.25;
+    });
+  }
+  // b takes d out of the play for hold seconds, driving him by (x, z) yards a second.
+  function lock(b, d, hold, px = 0, pz = 0) {
+    b.on = d;
+    d.by = b;
+    d.st = "blk";
+    b.st = "blk";
+    d.hold = hold;
+    d.px = px;
+    d.pz = pz;
+  }
+  function shed(d) {
+    if (d.by) {
+      d.by.st = "done";
+      d.by.on = null;
+      d.by.t = 0;
+    }
+    d.by = null;
+    if (d.st === "blk") d.st = "go";
+  }
+  const floor_ = (d, t = 1.1) => {
+    shed(d);
+    d.st = "down";
+    d.t = t;
+    d.vx *= 0.3;
+    d.vz *= 0.3;
+  };
+  // Where the man with the ball was a moment ago, which is all a tackler ever sees.
+  const HN = 48;
+  function note(S) {
+    const c = S.car,
+      h = S.hs,
+      i = (S.hi = (S.hi + 1) % HN) * 5;
+    h[i] = S.t;
+    h[i + 1] = c.x;
+    h[i + 2] = c.z;
+    h[i + 3] = c.vx;
+    h[i + 4] = c.vz;
+  }
+  // seconds until a man running at sp can meet something dx, dz away that moves at vx, vz
+  function meetT(dx, dz, vx, vz, sp) {
+    const a = vx * vx + vz * vz - sp * sp,
+      b = dx * vx + dz * vz,
+      c = dx * dx + dz * dz,
+      q = b * b - a * c;
+    if (Math.abs(a) < 0.5) return b < -0.01 ? cl(-c / (2 * b), 0, 2.6) : 2.6;
+    if (q < 0) return 2.6;
+    const r = Math.sqrt(q),
+      t = [(-b - r) / a, (-b + r) / a].filter((v) => v > 0);
+    return t.length ? Math.min(2.6, ...t) : 2.6;
+  }
+  const EYE = [0, 0, 0, 0];
+  function seen(S, lag) {
+    const h = S.hs;
+    let k = S.hi;
+    for (let n = 0; n < HN - 1 && h[k * 5] > S.t - lag; n++) {
+      const j = (k + HN - 1) % HN;
+      if (!(h[j * 5] > 0) || h[j * 5] > h[k * 5]) break;
+      k = j;
+    }
+    EYE[0] = h[k * 5 + 1];
+    EYE[1] = h[k * 5 + 2];
+    EYE[2] = h[k * 5 + 3];
+    EYE[3] = h[k * 5 + 4];
+    return EYE;
+  }
+  // One tackler after the ball: take the angle, break down in front of him, then commit.
+  function hunt(S, d, dt) {
+    const c = S.car;
+    if (d.st === "lunge") {
+      d.t -= dt;
+      d.x += d.vx * dt;
+      d.z += d.vz * dt;
+      if (d.t <= 0) {
+        d.st = "down";
+        d.t = lv(S, 1.5, 1.2, 1);
+        S.beat++;
+        if (S.me === c) S.near = S.t;
       }
-      S.lw = 1.95 * Math.min(1.35, S.wx);
-      S.l = 2;
-      S.x = 0;
-      S.z = -5;
-      S.v = 0;
-      S.hole = [0, 1, 3, 4][Math.floor(hsh(S.seed, 1) * 4)];
-      if (S.pw === "wall") S.hole = S.hole < 2 ? 1 : 3;
-      S.sp = lv(S, 6.9, 7.7, 8.5);
-      S.rx = lv(S, 6.6, 5.6, 4.9) * (1 + e * 0.35);
-      S.hp = S.r.rb >= 78 ? 1 : 0;
-      S.sc = 0;
-      const g = Math.max(12, S.goal);
-      S.rows = [0, 1, 2, 3].map((i) => {
-        const z = 9 + i * 5.6;
-        return {
-          z: Math.min(z, g + 6 + i),
-          l: Math.floor(hsh(S.seed, 40 + i) * 5),
-          m: i > 0 && hsh(S.seed, 50 + i) < lv(S, 0.15, 0.4, 0.6) ? 1 : 0,
-          p: S.pl.def[i],
-          s: 0,
-          k: i,
-        };
-      });
-      S.hint = "Find the gap";
-    },
-    step(S, dt) {
-      if (S.q != null) return;
-      if (S.slow > 0) S.slow -= dt;
-      const sp = S.t < 0.25 ? 0 : S.z < 3 ? S.sp * 0.62 : S.sp;
-      S.z += sp * (S.slow > 0 ? 0.35 : 1) * dt;
-      const tx = (S.l - 2) * S.lw;
-      S.x += cl(tx - S.x, -dt * S.lw * 7.5, dt * S.lw * 7.5);
-      S.cz = S.calm ? -14 + Math.max(0, S.z - 4) * 0.55 : S.z < -3 ? -14 : S.z - 11;
-      S.cx = S.x * (S.W < S.H ? 0.62 : 0.2);
-      if (!S.thru && S.z > 2.4) {
-        S.thru = 1;
-        const wide = S.pw === "wall" ? 1.6 : 0.62;
-        if (Math.abs(S.x - (S.hole - 2) * S.lw) < S.lw * wide) {
-          S.sc += 0.24;
-          S.pop = "Through the gap";
-        } else {
-          S.slow = 0.55;
-          S.l = S.hole;
-          S.pop = "Piled up";
-          S.bump = 1;
-          S.sc -= 0.12;
+      return;
+    }
+    const lag = d.rx;
+    const e = seen(S, lag),
+      f = d.fool != null && S.cl ? S.cl[d.fool] : null,
+      ex = f ? f.x : e[0],
+      ez = f ? f.z : e[1],
+      vx = f ? f.vx : e[2],
+      vz = f ? f.vz : e[3],
+      dx = ex - d.x,
+      dz = ez - d.z,
+      D = hy(dx, dz) || 0.01,
+      T_ = meetT(dx, dz, vx, vz, d.sp * 1.05),
+      nz_ = ez + vz * lag * 0.9,
+      front = d.z > nz_ + 0.6;
+    let sp = d.sp * (d.z < nz_ - 0.3 ? (d.ps === 5 ? 1.06 : lv(S, 1.14, 1.22, 1.28)) : 1) * (1 + 0.45 * (S.lazy || 0)),
+      // he knows his eyes are late and runs to where that speed would have taken the man by now
+      ax = ex + vx * (T_ + lag * 0.9),
+      az = ez + vz * (T_ + lag * 0.9);
+    if (front && D < 5.5) {
+      // squares up: slower, eyes on the hips, no overrunning it
+      sp *= Math.abs(ex + vx * 0.22 - d.x) > 0.9 ? 0.95 : 0.7;
+      az = ez + Math.max(1, D * 0.45);
+      ax = ex + vx * 0.22;
+    } else if (front && d.ps === 8 && D > 7.5) {
+      // the last man keeps his depth and his angle
+      sp *= 0.62;
+      ax = ex * 0.7 + vx * 0.5;
+      az = Math.min(d.z, ez + D * 0.8);
+    }
+    runTo(d, cl(ax, -HW, HW), az, sp, dt, 24);
+    if (f) return;
+    const close = Math.max(2.5, -((c.x - d.x) * (c.vx - d.vx) + (c.z - d.z) * (c.vz - d.vz)) / (gapTo(c, d) || 1)),
+      tti = (gapTo(c, d) - 0.75) / close;
+    d.tti = tti;
+    if (tti < 0.5 && gapTo(c, d) < 6) d.warn = S.t;
+    // Good ones wait for the cut and go after it. Only a late cut beats them: they see it a beat after it happens.
+    if (d.pt && S.cool <= 0 && tti > 0.1) return;
+    const old = S.jt > 0 && S.ct - S.ctm < d.rx * 0.8;
+    if (tti < (d.pt ? 0.34 : lv(S, 0.27, 0.24, 0.2)) && gapTo(c, d) < 3.6 && d.z > c.z - 0.9) {
+      // He commits to a spot. A cut he has seen twice already does not fool him.
+      const h = S.jh,
+        n = h.length,
+        g = n > 1 && h[n - 1] === h[n - 2] ? h[n - 1] : S.diff > 1 && n > 3 && h[n - 1] !== h[n - 2] && h[n - 2] !== h[n - 3] ? -h[n - 1] : 0,
+        t = Math.max(0.1, tti),
+        gx = (old ? e[0] + e[2] * (t + d.rx) : c.x + c.vx * t) + (g && S.cool <= 0 ? g * 1.5 : 0),
+        gz = c.z + c.vz * t,
+        L_ = hy(gx - d.x, gz - d.z) || 1,
+        v = cl(L_ / t, 6, 10.5);
+      d.vx = ((gx - d.x) / L_) * v;
+      d.vz = ((gz - d.z) / L_) * v;
+      d.st = "lunge";
+      d.read = g;
+      d.t = t + 0.14;
+      d.t0 = S.t;
+    }
+  }
+  // Two bodies meet. Returns true when the man with the ball is down.
+  function meet(S, d, arm) {
+    const c = S.car;
+    if (c.air > 0) return false;
+    if (S.me === c || S.flip) {
+      if (c.fr > 0) {
+        c.fr--;
+        floor_(d, 2);
+        S.beat++;
+        jolt(S, d, 1);
+        S.pop = c.fr ? "Freight Train" : "";
+        return false;
+      }
+      if (c.gh > 0) {
+        c.gh--;
+        d.st = "down";
+        d.t = 1.4;
+        c.air = 0.25;
+        S.beat++;
+        sfx("cut");
+        return false;
+      }
+      if (c.hg > 0) {
+        c.hg--;
+        c.air = c.airT = 0.62;
+        d.st = "down";
+        d.t = 1.3;
+        S.beat++;
+        sfx("cut");
+        return false;
+      }
+    }
+    const cost = arm ? 0.45 : 1;
+    // strength left against the hit: a weak back wins some of them, a strong one most, nobody all of them
+    if (c.pow >= cost * 1.3 || (c.pow > 0.04 && hsh(S.seed + d.i * 7, 230 + S.broke) < Math.pow(c.pow / (cost * 1.3), 1.4))) {
+      c.pow = Math.max(0, c.pow - cost * 0.8);
+      c.en = Math.min(c.en, arm ? 0.6 : 0.4);
+      floor_(d, 1.4);
+      S.beat++;
+      S.broke++;
+      jolt(S, d, 0.6);
+      return false;
+    }
+    jolt(S, d, 1);
+    S.by = d;
+    return true;
+  }
+  const jolt = (S, d, v) => {
+    S.bump = v;
+    S.bx = (S.car.x + d.x) / 2;
+    S.bz = (S.car.z + d.z) / 2;
+  };
+  // The snap is over. res is what roll() in game.js would have handed back, only this time it happened.
+  function whistle(S, res) {
+    if (S.q != null) return;
+    const y = 100 - S.g,
+      g = res.td ? S.g : res.t === "S" ? cl(Math.round(res.z), -Math.max(1, Math.min(18, y)), -1) : res.t === "N" || res.t === "I" ? res.g || 0 : cl(Math.floor(res.z + 0.4), -y, S.g - 1),
+      z = (S.res = { t: res.t, g, deep: !!res.deep, six: false, td: !!res.td, ob: !!res.ob, who: res.who, tk: res.tk, w: res.w, p: S.play, beat: S.beat });
+    delete z.z;
+    if (z.t === "N") z.g = 0;
+    S.spot = res.td ? null : z.t === "N" || z.t === "I" ? null : g + 0.12;
+    S.endz = res.z;
+    S.end = z.td ? "td" : z.t;
+    const o = z.td ? 1 : z.t === "I" || z.t === "F" ? 0 : z.t === "S" ? 0.05 : z.t === "N" ? 0.22 : g >= S.ds ? cl(0.8 + g * 0.006, 0, 0.97) : cl(0.3 + (g / Math.max(3, S.ds)) * 0.35, 0.1, 0.62);
+    S.q = S.flip ? cl(1 - o + (z.t === "R" && g <= 2 ? 0.1 : 0), 0, 1) : o;
+    S.call = z.t === "R" || z.t === "F" ? "run" : z.deep ? "deep" : "short";
+    S.mph = Math.round(S.top * 2.55);
+  }
+  // Give him the ball.
+  function carry(S, m) {
+    S.car = m;
+    m.has = 1;
+    m.st = "car";
+    m.pow = m.pow == null ? cl(TUNE.pb + ((m.p ? m.p.o : 60) - 60) * TUNE.ps, 0.05, 1.3) + (m.ps === 0 ? -0.3 : m.ps === 2 ? -0.2 : 0) + (S.flip ? lv(S, -0.5, -0.25, 0.1) : lv(S, 0.35, 0, -0.1)) : m.pow;
+    m.en = m.en || 0.45;
+    S.hs.fill(0);
+    S.hi = 0;
+    note(S);
+    if (!S.flip) {
+      S.me = m;
+      S.tx = m.x + (S.dir || 0) * 3;
+    }
+  }
+  function cutTo(S, d) {
+    const c = S.car;
+    if (S.q != null || !c || S.me !== c || S.ph !== "run" || c.air > 0 || S.cool > 0) return;
+    if (!d) {
+      // away from the nearest man in front
+      let b = 9,
+        s = S.x_ >= 0 ? -1 : 1;
+      for (const e of S.df)
+        if (e.st !== "blk" && e.st !== "down" && gapTo(e, c) < b && e.z > c.z - 1) {
+          b = gapTo(e, c);
+          s = e.x > c.x ? -1 : 1;
         }
-        S.hint = "Cut when he lunges";
+      d = s;
+    }
+    S.jd = d;
+    S.leg = Math.max(0, S.leg - (S.bootT > 0 ? 0 : 0.24));
+    S.jt = 0.23;
+    S.cool = S.bootT > 0 ? 0.3 : lv(S, 0.8, 0.95, 1.05) * TUNE.cc;
+    S.jh.push(d);
+    if (S.jh.length > 6) S.jh.shift();
+    S.cuts++;
+    S.ctm = S.ct;
+    if (!(S.bootT > 0)) c.en = Math.min(c.en, 0.72);
+    sfx("cut");
+  }
+  // The man with the ball for one tick: thumb or the other team's brain steers, the legs do the rest.
+  function stride(S, dt) {
+    const c = S.car,
+      me = S.me === c;
+    if (!me && c.dance > S.t) {
+      if (S.me.z < 0.4 && S.t > 0.4) {
+        // you came for him, so he goes
+        const e = c.dance - S.t;
+        c.dance = 0;
+        S.df.forEach((d) => (d.wake = Math.max(S.t, d.wake - e)));
       }
-      for (const r of S.rows) {
-        if (r.s > 1) continue;
-        const d = r.z - S.z;
-        if (r.x == null) r.x = (r.l - 2) * S.lw;
-        const bite = S.pw === "trick" && r.k < 2;
-        if (d < S.rx + 7 && r.s === 0 && !bite) {
-          // he mirrors you until he commits
-          const w = (S.l - 2) * S.lw;
-          r.x += cl(w - r.x, -dt * S.lw * 3.4, dt * S.lw * 3.4);
-          if (d < S.rx) {
-            r.s = 1;
-            r.tx = Math.abs(w - r.x) < S.lw * 1.6 ? w : r.x;
+      runTo(c, c.x0 + Math.sin(S.t * 2.3 + S.seed) * 3.2, -5.4, 5, dt);
+      return note(S);
+    }
+    if (!me) brain(S, c, dt);
+    const tx = me ? S.tx : c.tx,
+      vl = c.wide ? c.sp * 0.97 : 5.4 + (c.sp - 7) * 0.4,
+      boost = S.bootT > 0 && me ? 1.12 : 1;
+    let wx = cl((tx - c.x) * 6, -vl, vl);
+    if (me && S.dir) wx = S.dir * vl;
+    c.en = Math.min(1, c.en + dt * (S.jh.length ? 0.75 : 1.15));
+    S.run_ += dt;
+    if (S.jt <= 0) S.leg = Math.min(1, S.leg + dt * 0.14);
+    if (c.jt > 0) c.jt -= dt;
+    let vz = c.sp * boost * c.en * (1 - cl((S.run_ - 2.6) * 0.035, 0, 0.17)) * (1 - 0.34 * Math.min(1, Math.abs(wx) / vl)) * (c.wide ? 0.35 : 1);
+    if (me && S.jt > 0) {
+      S.jt -= dt;
+      // every cut takes something out of the legs
+      wx = S.jd * (TUNE.cs + 3.2 * S.leg);
+      vz *= 0.85;
+      c.vx = wx;
+    } else if (!me && c.jt > 0) {
+      wx = c.jd * 9.6;
+      c.vx = wx;
+    } else c.vx += cl(wx - c.vx, -46 * dt, 46 * dt);
+    if (c.wide && Math.abs(c.x - c.wide) < 1.6) c.wide = 0;
+    // his own linemen are in the way too
+    if (c.z < 4 && c.z > -2)
+      for (const b of S.ol)
+        if (Math.abs(b.x - c.x) < 0.75 && b.z - c.z > -0.3 && b.z - c.z < 1.1) {
+          vz *= 0.45;
+          break;
+        }
+    c.vz += cl(vz - c.vz, -30 * dt, 22 * dt);
+    c.x += c.vx * dt;
+    c.z += c.vz * dt;
+    if (c.air > 0) c.air -= dt;
+    const v = hy(c.vx * 0.6, c.vz);
+    if (v > S.top) S.top = v;
+    note(S);
+  }
+  // The other team's runner: finds the widest lane, and sometimes sees you coming.
+  function brain(S, c, dt) {
+    c.bt = (c.bt || 0) - dt;
+    if (c.bt <= 0) {
+      c.bt = 0.13;
+      let best = -99,
+        bx = c.x;
+      for (let i = -4; i <= 4; i++) {
+        const x = cl(c.x + i * 1.5, -HW + 1, HW - 1);
+        let v = -Math.abs(i) * 0.16 - Math.abs(x) * 0.03;
+        if (c.aim != null && c.z < 2) v -= Math.abs(x - c.aim) * 0.55;
+        for (const d of S.df) {
+          if (d.st === "down" || d.st === "ice") continue;
+          const dz = d.z - c.z;
+          if (dz < -0.5 || dz > 9) continue;
+          const dx = Math.abs(d.x + (d === S.me ? d.vx * 0.2 : 0) - x),
+            r = d.st === "blk" ? 1.3 : 3;
+          if (dx < r) v -= (1 - dx / r) * (9 - dz) * (d.st === "blk" ? 0.24 : 0.34);
+        }
+        if (v > best) {
+          best = v;
+          bx = x;
+        }
+      }
+      c.tx = bx;
+    }
+    // he can feel a man leave his feet
+    const u = S.me;
+    if (u && u.st === "lunge" && !u.dodge && (c.dod || 0) > 0) {
+      u.dodge = 1;
+      const d = gapTo(u, c);
+      if (d > lv(S, 2.6, 2.2, 1.9)) {
+        c.dod--;
+        c.jd = u.x > c.x ? -1 : 1;
+        c.jt = 0.24;
+      }
+    }
+  }
+  // Blockers without a man yet go and find him.
+  function lead_on(S, b, dt) {
+    if (b.late > S.t) return runTo(b, b.x, b.z, 1, dt);
+    if (b.path && b.path.length) {
+      const q = b.path[0];
+      runTo(b, q[0], q[1], b.ps === 4 ? 6.3 : b.sp, dt, 30);
+      if (hy(q[0] - b.x, q[1] - b.z) < 0.8) b.path.shift();
+      return;
+    }
+    let d = b.job;
+    if (!d || d.st === "down" || d.by) {
+      d = null;
+      let k = b.ps === 4 ? 6 : 5;
+      const c = S.car || S.rb;
+      for (const e of S.df)
+        if (!e.by && !e.open && e.st !== "down" && e !== S.free && e.z > c.z - 1 && gapTo(e, b) < k) {
+          k = gapTo(e, b);
+          d = e;
+        }
+      b.job = d;
+    }
+    const c = S.car || S.rb;
+    if (!d) return runTo(b, b.x + (c.x - b.x) * 0.2, Math.max(b.z, c.z + 4), (b.ps === 4 ? 4.9 : 5.6) * 0.8, dt);
+    // get between him and the ball
+    const x = d.x + (c.x - d.x) * 0.22 + d.vx * 0.15,
+      z = d.z + (c.z - d.z) * 0.22 + d.vz * 0.15;
+    // a good line gets to the linebackers, a bad one is late for them
+    runTo(b, x, z, (b.ps === 4 ? 5.4 : 6) * (1 + S.eo * TUNE.lv), dt, 24);
+    if (gapTo(b, d) < 1.25 + S.eo * TUNE.lr && d.st !== "lunge" && d.st !== "ice") {
+      if (d === S.me) {
+        if (d.gh > 0) {
+          d.gh--;
+          b.st = "done";
+          return;
+        }
+        S.pop = "Blocked";
+      }
+      lock(b, d, (d === S.me ? 0.75 : b.ps === 2 ? 1.5 : 1.7) + S.eo * (S.flip ? 0.5 : TUNE.ll) + hsh(S.seed, 170 + b.i) * 0.8, (d.x > c.x ? 1 : -1) * 0.7, 0.6);
+    }
+  }
+  // Everybody who does not have the ball, one tick.
+  function crowdOn(S, dt) {
+    const c = S.car,
+      ph = S.ph;
+    // a back who never steers is easy to find
+    if (ph === "run" && !S.flip && !S.P.wait) {
+      if (S.t0_ == null) S.t0_ = [S.t, S.tx];
+      S.lazy = !S.cuts && !S.dir && S.tx === S.t0_[1] ? cl((S.t - S.t0_[0] - 0.6) * 2, 0, 1) : 0;
+      if (S.tx !== S.t0_[1]) S.t0_[1] = null;
+    }
+    for (const m of S.men) {
+      if (m === c) continue;
+      if (m === S.me && S.flip && m.st !== "blk" && m.st !== "down") continue;
+      if (m.st === "down" || m.st === "ice") {
+        m.t -= dt;
+        m.vx *= 0.9;
+        m.vz *= 0.9;
+        if (m.t <= 0) m.st = !m.s ? "done" : ph !== "run" && m.rsh ? "rush" : "go";
+        continue;
+      }
+      if (m.s) {
+        if (m.st === "blk") {
+          const b = m.by;
+          // nobody blocks a man for long once the ball is past him
+          m.hold -= dt * (c && ph === "run" && c.z > m.z + 1.6 ? 4 : 1);
+          m.x += m.px * dt;
+          m.z += m.pz * dt;
+          m.px *= 1 - dt * 0.9;
+          m.pz *= 1 - dt * 0.7;
+          if (b) {
+            b.x += (m.x - b.x) * Math.min(1, dt * 9) * 0.6;
+            b.z += (m.z - 1.05 - b.z) * Math.min(1, dt * 9);
           }
+          if (m.hold <= 0) {
+            shed(m);
+            if (ph !== "run" && m.rsh) m.st = "rush";
+          }
+          // an arm out as the ball goes by
+          else if (c && ph === "run" && !m.reached && m !== S.me && gapTo(m, c) < 0.98 - S.eo * 0.35) {
+            m.reached = 1;
+            if (meet(S, m, 1)) return down_(S, m);
+          }
+          continue;
         }
-        if (r.s === 1) {
-          r.x += cl(r.tx - r.x, -dt * S.lw * 4, dt * S.lw * 4);
-          r.z -= dt * 2.2;
+        if (m.st === "key") continue;
+        if (c && ph === "run" && m.st !== "lunge") {
+          if (S.t < m.wake) {
+            m.x += (m.vx = m.fx || 0) * dt;
+            m.z += (m.vz = m.fz || 0) * dt;
+            continue;
+          }
+          m.st = "go";
         }
-        if (d < 0.7) {
-          r.s = 2;
-          const m2 = r.m ? r.x + (r.x > 0 ? -1 : 1) * S.lw * 2 : null;
-          if (Math.abs(S.x - r.x) < S.lw * 0.6) {
-            r.hit = 1;
-            S.bump = 1;
-            if (S.hp > 0) {
-              S.hp--;
-              S.sc += 0.06;
-              S.slow = 0.25;
-              S.pop = "Runs through him";
-            } else {
-              S.q = cl(0.06 + S.sc, 0, 1);
-              S.end = "tackle";
-              S.by = r;
-              return;
+        if (m.st === "go" || m.st === "lunge") {
+          if (c) hunt(S, m, dt);
+          if (c && ph === "run" && m.st !== "down" && gapTo(m, c) < (m.st === "lunge" ? 1.08 : 0.95) + (S.flip ? 0.08 : TUNE.rc)) {
+            const side = Math.abs((m.x - c.x) * c.vz - (m.z - c.z) * c.vx) / (hy(c.vx, c.vz) || 1);
+            if (meet(S, m, m.st === "lunge" ? side > 0.72 : m.z < c.z - 0.3 ? 0 : side > 0.6)) return down_(S, m);
+          }
+        } else if (S.P.cov) S.P.cov(S, m, dt);
+        else cover(S, m, dt);
+      } else if (m.st === "blk") {
+        if (!m.on) m.st = "done";
+      } else if (m.rt && ph !== "run") route(S, m, dt);
+      else if (c && ph === "run") lead_on(S, m, dt);
+      else if (m.path) lead_on(S, m, dt);
+      else if (m !== S.qb) {
+        m.vx *= 0.9;
+        m.vz *= 0.9;
+      }
+    }
+  }
+  function down_(S, d) {
+    const c = S.car,
+      pass = S.caught;
+    // a big hit in the middle of a cut can take the ball with it
+    const loose = S.me === c && S.diff > 0 && S.jt > 0.08 && d.st === "lunge" && hy(d.vx - c.vx, d.vz - c.vz) > 16 && hsh(S.seed + d.i, Math.floor(S.t * 10)) < lv(S, 0, 0.12, 0.2);
+    whistle(S, { t: c === S.qb && c.z < 0 && !S.ran ? "S" : loose && !pass ? "F" : pass ? "C" : "R", z: c.z + (c.z > 0 ? 0.6 : 0.2), who: c.p, tk: d.p, deep: S.far });
+    c.st = "down";
+    c.t = 9;
+    d.dv = 1;
+  }
+
+  /* throwing it */
+  const RT = {
+    // each route is spots from where he lines up; s points to the middle of the field
+    slant: (s) => [[0, 2.2], [s * 5, 6.2], [s * 13, 10]],
+    go: () => [[0, 60]],
+    fade: (s) => [[-s * 1.6, 8], [-s * 2, 60]],
+    post: (s) => [[0, 11], [s * 6, 26], [s * 9, 60]],
+    corner: (s) => [[0, 10], [-s * 5, 19], [-s * 5.4, 40]],
+    out: (s) => [[0, 7], [-s * 4.6, 7.6], [-s * 5, 7.8]],
+    dig: (s) => [[0, 9.5], [s * 9, 10], [s * 16, 10.5]],
+    curl: (s) => [[0, 9], [s * 1.2, 7.2]],
+    drag: (s) => [[s * 1, 1.6], [s * 12, 3.4], [s * 18, 5]],
+    seam: (s) => [[s * 0.6, 60]],
+    flat: (s) => [[-s * 5, 1.5], [-s * 9, 3]],
+    wheel: (s) => [[-s * 5, 0.8], [-s * 7.4, 4], [-s * 7.8, 60]],
+    chip: (s) => [[0, 1.4], [-s * 2, 2], [-s * 6, 8], [-s * 6.4, 60]],
+    stay: () => [],
+  };
+  function goOut(S, m, k, wait = 0) {
+    const s = m.x > 0 ? -1 : m.x < 0 ? 1 : S.dirn,
+      cap = S.g + 7.5;
+    m.rt = RT[k](s).map(([x, z]) => [cl(m.x + x, -HW + 0.8, HW - 0.8), Math.min(cap, (m.z < -3 ? -1 : m.z) + z)]);
+    m.rk = k;
+    m.wait = wait;
+    m.st = "rt";
+  }
+  function route(S, m, dt) {
+    if (m.wait > 0) return void (m.wait -= dt);
+    const q = m.rt[0];
+    if (S.ph === "air" && S.b.to === m) return runTo(m, S.b.px, S.b.pz, m.sp * 1.06, dt, 34);
+    if (!q) return runTo(m, m.x + (S.ph === "pass" && m.z > 2 ? Math.sin(S.t * 1.7 + m.i) * 0.7 : 0), m.z, 2, dt);
+    runTo(m, q[0], q[1], m.sp * (m.rt.length > 1 && hy(q[0] - m.x, q[1] - m.z) < 1.4 ? 0.8 : 1), dt, 30);
+    if (hy(q[0] - m.x, q[1] - m.z) < 0.7) {
+      m.rt.shift();
+      m.brk = S.t;
+    }
+  }
+  // how long before a defender knows where a thrown ball is going
+  const BRK = (S) => (S.flip ? lv(S, 0.1, 0.18, 0.26) : lv(S, 0.34, 0.26, 0.17));
+  // Coverage: men stay with their man a beat late, zones drift, and everybody turns when the ball is up.
+  function cover(S, d, dt) {
+    if (d.st === "rush") {
+      const q = S.P === BOOK.fake ? (S.t < 1.7 ? S.rb : S.qb) : S.pa_ || S.qb,
+        T_ = gapTo(d, q) / d.sp;
+      // nobody holds the ball forever: past four and a half seconds they get there
+      runTo(d, cl(q.x + q.vx * T_ * 0.5, -HW, HW), q.z, d.sp * (1.08 + cl(S.t - (S.pa_ ? S.can + 2.6 : 4.5), 0, 4) * 0.2), dt, 22);
+      return;
+    }
+    if (S.ph === "air") {
+      const b = S.b;
+      if (S.t - b.t0 > d.rx + BRK(S)) {
+        if (d.m === b.to || hy(b.px - d.x, b.pz - d.z) < d.sp * (b.t0 + b.T - S.t) + 3) return runTo(d, b.px, b.pz, d.sp * 1.04, dt, 28);
+      }
+    }
+    if (S.t < d.wake) {
+      d.x += (d.vx = d.fx || 0) * dt;
+      d.z += (d.vz = d.fz || 0) * dt;
+      return;
+    }
+    const m = d.fool != null && S.cl ? S.cl[d.fool] : d.m;
+    if (d.bite) {
+      // sees a run and comes up to meet it
+      const c = S.rb;
+      if (S.t > d.rd) return runTo(d, c.x + (d.x0 > 0 ? 1 : d.x0 < 0 ? -1 : 0) * 1.2, d.ps === 8 ? 8.5 : Math.max(0.6, c.z + 1), d.sp * 0.8, dt, 22);
+    }
+    if (m) {
+      const was = (d.beat_ || 0) + d.rx * 1.25;
+      if (m.brk && S.t - m.brk < was) {
+        d.x += d.vx * dt * 0.9;
+        d.z += d.vz * dt * 0.9;
+        return;
+      }
+      // on his hip, late by what his eyes and feet cost him
+      const k = 1 - Math.exp(-dt / Math.max(0.05, d.rx * 0.75));
+      d.ex = d.ex == null ? m.x : d.ex + (m.x + m.vx * 0.05 - d.ex) * k;
+      d.ez = d.ez == null ? m.z : d.ez + (m.z + m.vz * 0.05 - d.ez) * k;
+      const cush = d.ps === 7 ? lv(S, 3.4, 2.6, 2) : 2.2;
+      if (d.z > d.ez + cush * 0.6 && m.z < 9) return runTo(d, d.ex + (m.x > 0 ? -0.7 : 0.7), Math.max(d.z0, d.ez + cush), d.sp * 0.72, dt, 20);
+      return runTo(d, d.ex + (m.x > 0 ? -0.6 : 0.6), d.ez + 0.7, d.sp, dt, 24);
+    }
+    if (d.ps === 8) {
+      // the deepest threat in his half
+      let w = null;
+      for (const r of S.rc) if ((r.x > 0) === (d.x0 > 0) && r.z > (w ? w.z : 3)) w = r;
+      const z = Math.min(S.g + 8, Math.max(d.z0, w ? w.z + 3.2 : 0)),
+        x = w ? d.x0 * 0.45 + w.x * 0.55 + (d.lean || 0) : d.x0 + (d.lean || 0);
+      return runTo(d, x, z, d.sp * 0.95, dt, 20);
+    }
+    // a zone underneath: drop, then slide with whoever is near
+    let x = d.x0 * 1.1,
+      n = 5;
+    for (const r of S.rc)
+      if (Math.abs(r.x - x) < n && r.z > 1 && r.z < 12) {
+        n = Math.abs(r.x - x);
+        x = d.x0 * 1.1 * 0.5 + r.x * 0.5;
+      }
+    runTo(d, x, Math.min(S.g + 5, d.zz || 6.4), d.sp * 0.74, dt, 18);
+  }
+  // Where a throw to r would come down, and when.
+  const AIM = [0, 0, 0];
+  function aimAt(S, r) {
+    const f = S.pa_ || S.qb,
+      v = (S.las ? 60 : 18.5) + ((S.qb.p ? S.qb.p.o : 60) - 72) * 0.07;
+    let x = r.x,
+      z = r.z,
+      T_ = 0.3;
+    for (let i = 0; i < 3; i++) {
+      T_ = Math.max(0.22, hy(x - f.x, z - f.z) / v);
+      // run his route forward
+      let px = r.x,
+        pz = r.z,
+        left_ = T_ * r.sp * 0.97;
+      for (let k = 0; k < r.rt.length && left_ > 0; k++) {
+        const q = r.rt[k],
+          D = hy(q[0] - px, q[1] - pz) || 0.01,
+          u = Math.min(1, left_ / D);
+        px += (q[0] - px) * u;
+        pz += (q[1] - pz) * u;
+        left_ -= D;
+      }
+      x = px;
+      z = pz;
+    }
+    AIM[0] = x;
+    AIM[1] = z;
+    AIM[2] = T_;
+    return AIM;
+  }
+  const arcUp = (D) => 0.6 + D * 0.11,
+    high = (b, u) => 4 + (3.2 - 4) * u + 4 * b.up * u * (1 - u);
+  // How open he will be when it gets there: yards between the spot and the nearest hand. Below zero, somebody is in the way.
+  function room_(S, r) {
+    if (!r.rt || r.wait > 0 || r.st === "down") return -1;
+    const a = aimAt(S, r),
+      x = a[0],
+      z = a[1],
+      T_ = a[2],
+      f = S.pa_ || S.qb,
+      D = hy(x - f.x, z - f.z),
+      up = arcUp(D);
+    if (z > S.g + 9 || Math.abs(x) > HW) return -1;
+    let v = 9;
+    for (const d of S.df) {
+      if (d.st === "blk" || d.st === "down" || d.st === "ice" || d.st === "rush") continue;
+      const late_ = Math.min(T_, d.rx + BRK(S));
+      let qx = d.x + d.vx * late_,
+        qz = d.z + d.vz * late_;
+      if (d.m === r) {
+        // he stays with his man until he sees the ball, and a fresh break leaves him behind
+        const b = r.brk ? cl(r.brk + (d.beat_ || 0) + d.rx * 1.25 - S.t, 0, late_) : 0;
+        qx = d.x + (d.vx - r.vx) * b + (x - r.x) * (late_ / T_);
+        qz = d.z + (d.vz - r.vz) * b + (z - r.z) * (late_ / T_);
+        // still backing off: he lets him come
+        if (d.z > r.z + 0.8) qz = Math.max(d.z, r.z + (z - r.z) * (late_ / T_));
+      }
+      const k = Math.max(0, hy(qx - x, qz - z) - d.sp * (T_ - late_ * (d.m ? 1 : TUNE.l8)));
+      if (k < v) v = k;
+      // a hand in the lane
+      const u = cl(((d.x - f.x) * (x - f.x) + (d.z - f.z) * (z - f.z)) / (D * D), 0, 1);
+      if (u > 0.15 && u < 0.86 && 4 - 0.8 * u + 4 * up * u * (1 - u) < 4.5 && hy(d.x - f.x - (x - f.x) * u, d.z - f.z - (z - f.z) * u) < 0.75) v = Math.min(v, -0.5);
+    }
+    return v;
+  }
+  function throwTo(S, r) {
+    const f = S.pa_ || S.qb;
+    if (S.ph !== "pass" || S.q != null || !r || !r.rt || r.wait > 0 || S.t < (S.can || 0.35)) return;
+    const a = aimAt(S, r),
+      D = hy(a[0] - f.x, a[1] - f.z);
+    let near = 9;
+    for (const d of S.df) if (d.st === "rush" || d.st === "go") near = Math.min(near, gapTo(d, f));
+    // hurried feet and long throws sail; a good arm sails less
+    const q = (f.p ? f.p.o : 60) - 72,
+      e = S.las ? 0 : Math.max(0, hsh(S.seed + Math.floor(S.t * 20), 192) * (0.95 - q * 0.02) * (S.flip ? 1 : TUNE.sc) + (near < 2.4 ? (2.4 - near) * 0.75 : 0) + Math.max(0, D - 10) * (0.03 - q * 0.0008) + (hy(f.vx, f.vz) > 3 ? 0.35 : 0) + (f === S.qb ? 0 : lv(S, 1, 1.5, 1.8))),
+      an = hsh(S.seed + Math.floor(S.t * 20), 191) * TAU;
+    S.hur = near < 2.4;
+    S.b = { fx: f.x + 0.4, fz: f.z, px: cl(a[0] + Math.cos(an) * e, -HW - 1, HW + 1), pz: a[1] + Math.sin(an) * e, t0: S.t, T: a[2], up: arcUp(D), to: r, D };
+    S.far = S.b.pz > 15;
+    S.ph = "air";
+    S.car = null;
+    S.las_ = S.las;
+    S.las = 0;
+    f.has = 0;
+    f.st = "threw";
+    f.t0 = S.t;
+    if (!S.flip) {
+      S.me = r;
+    }
+    S.thr = f;
+    sfx("kick");
+  }
+  // The ball in the air, then in somebody's hands or on the grass.
+  function inAir(S) {
+    const b = S.b,
+      u = cl((S.t - b.t0) / b.T, 0, 1),
+      x = b.fx + (b.px - b.fx) * u,
+      z = b.fz + (b.pz - b.fz) * u;
+    if (u < 1) {
+      if (u > 0.12 && u < 0.88 && high(b, u) < 4.5 && !S.mag)
+        for (const d of S.df)
+          if (d.st !== "blk" && d.st !== "down" && d.st !== "ice" && d.st !== "rush" && !d.tip && hy(d.x - x, d.z - z) < 0.62) {
+            d.tip = 1;
+            if (b.last !== d) {
+              b.last = d;
+              const pick_ = S.t - b.t0 > 0.3 && hsh(S.seed + d.i, 212) < 0.35 + ((d.p ? d.p.o : 60) - 72) * 0.012;
+              return dead(S, pick_ ? "I" : "N", d, x, z);
             }
-          } else {
-            S.sc += 0.17;
-            S.pop = ["Made him miss", "Gone", "Ankles", "Nobody left"][r.k];
           }
-          if (r.k === 3) {
-            S.q = cl(0.06 + S.sc, 0, 1);
-            S.end = "free";
+      return;
+    }
+    const r = b.to,
+      dr = hy(r.x - b.px, r.z - b.pz),
+      reach = 1.35 + ((r.p ? r.p.o : 60) - 72) * 0.008 + (S.mag ? 1.6 : 0);
+    let k = 9,
+      n = null;
+    for (const d of S.df) {
+      if (d.st === "blk" || d.st === "down" || d.st === "ice") continue;
+      const g = hy(d.x - b.px, d.z - b.pz) - (d === S.me && S.mag ? 1.6 : 0) - (d === S.me && S.leap && S.t - S.leap < 0.42 ? 0.7 : 0);
+      if (g < k) {
+        k = g;
+        n = d;
+      }
+    }
+    const strong = ((r.p ? r.p.o : 60) - (n && n.p ? n.p.o : 60)) * 0.012;
+    if (Math.abs(b.px) > HW - 0.2) return dead(S, "N", null, b.px, b.pz, "Thrown out of bounds");
+    if (n && k < 0.95 && !S.mag && (n === S.me ? S.leap && S.t - S.leap < 0.22 && S.t - S.leap > 0.07 && k < 0.7 && k < dr - lv(S, 0.1, 0.3, 0.42) : k < dr - 0.45 && k < 0.75)) return dead(S, "I", n, b.px, b.pz);
+    if (dr > reach || b.pz > S.g + 9.6) return dead(S, "N", null, b.px, b.pz, "Out of reach");
+    if (n && !(S.mag && !S.flip) && k < 0.8 + (S.flip ? 0 : TUNE.ct) + lv(S, -0.12, 0, 0.12) * (S.flip ? -1 : 1) - strong) return dead(S, "N", n, b.px, b.pz);
+    // caught
+    S.caught = 1;
+    S.cz_ = r.z;
+    r.x += (b.px - r.x) * 0.6;
+    r.z += (b.pz - r.z) * 0.6;
+    if (b.pz >= S.g) {
+      r.z = Math.max(r.z, S.g + 0.2);
+      return score_(S, r);
+    }
+    S.ph = "run";
+    r.en = 0.72;
+    r.rt = null;
+    r.aim = null;
+    r.tx = r.x;
+    r.dod = S.flip ? lv(S, 0, 1, 1) : 0;
+    carry(S, r);
+    S.hint = S.flip ? "Bring him down" : "Go";
+    S.cool = 0.12;
+    S.df.forEach((d) => {
+      d.fool = null;
+      if (d.st !== "down" && d.st !== "blk") d.st = "go";
+      d.wake = S.t + 0.08;
+      d.fx = d.vx * 0.7;
+      d.fz = d.vz * 0.7;
+    });
+  }
+  function dead(S, t, d, x, z, w) {
+    S.bd = { x, z, t: S.ct, d };
+    whistle(S, { t, z, g: t === "I" ? Math.round(cl(z, -(100 - S.g) + 1, S.g + 9)) : 0, tk: d && d.p, who: S.b.to.p, deep: S.far, w });
+    if (t === "I" && d) {
+      d.st = "car";
+      d.has = 1;
+      d.vx = d.vz = 0;
+    }
+    if (t === "N") jolt_(S, x, z);
+  }
+  const jolt_ = (S, x, z) => {
+    S.bump = 0.4;
+    S.bx = x;
+    S.bz = z;
+  };
+  function score_(S, c) {
+    whistle(S, { t: S.caught ? "C" : "R", td: 1, z: S.g, who: c.p, deep: S.far });
+  }
+
+  /* ---------- the call sheet ---------- */
+  const edge_ = (a, b, d = 24) => cl((a - b) / d, -0.7, 0.8);
+  // Man on man up front, pushed apart around the gap at hx.
+  function upFront(S, hx, o = {}) {
+    const w = lv(S, 1.95, 1.72, 1.55) + S.eo * TUNE.gw + (S.wallT ? 0.7 : 0) + (o.w || 0),
+      hold = (i) => (lv(S, 2.4, 2, 1.7) + S.eo * TUNE.gh + hsh(S.seed, 160 + i) * 0.7) * (S.wallT ? 1.8 : 1) + (o.hold || 0) + (S.flip ? 0 : TUNE.bl),
+      up = 0.5 + S.eo * TUNE.gu;
+    [0, 1, 3, 4].forEach((b, i) => {
+      const d = S.dl[i],
+        x = d.x + (o.slide || 0),
+        q = x - hx,
+        to = hx + (q < 0 ? -1 : 1) * Math.max(w, Math.abs(q)) - d.x;
+      let m = S.ol[b];
+      if (o.pull && o.pull.includes(b)) {
+        if (o.free === i) return;
+        m = S.ol[2];
+        if (m.on) return;
+      }
+      if (o.free === i) return;
+      lock(m, d, hold(i), to / 0.62, up);
+    });
+    S.hole = hx;
+    S.cb.forEach((d, i) => (S.wr[i].job = d));
+    S.wr[2].job = S.lb[S.wr[2].x > 0 ? 2 : 1];
+    if (!S.ol[2].on) S.ol[2].job = S.lb[0];
+    S.te.job = S.lb[S.te.x > 0 ? 2 : 1];
+    // nobody can block them all: the safeties are his to beat
+    S.sf.forEach((d) => (d.open = 1));
+    S.df.forEach((d) => (d.wake = d.rd));
+  }
+  const step_ = (S, a, fx, fz, t) =>
+    a.forEach((d) => {
+      d.fx = fx;
+      d.fz = fz;
+      d.wake = t + d.rd * 0.5 + (d.ps === 6 ? S.eo * TUNE.lw : 0);
+    });
+  // Protection: everybody up front finds somebody, for as long as the ratings say.
+  function pocket(S, o = {}) {
+    const T0 = (lv(S, 2.7, 2.35, 2.05) + S.eo * 0.85) * (S.wallT ? 1.8 : 1) + (o.t || 0),
+      soft_ = Math.floor(hsh(S.seed, 201) * 4);
+    [0, 1, 3, 4].forEach((b, i) => {
+      lock(S.ol[b], S.dl[i], o.free === i ? 0.25 : T0 + (i === soft_ ? 0 : 0.5 + hsh(S.seed, 202 + i) * 1.1), (i - 1.5) * 0.35, -0.75);
+      S.dl[i].rsh = 1;
+    });
+    const bz = o.blitz != null ? o.blitz : hsh(S.seed, 206) < lv(S, 0.08, 0.2, 0.32) + S.bz * 0.2 ? 1 + Math.floor(hsh(S.seed, 207) * 2) : 0;
+    if (bz) {
+      const d = S.lb[bz];
+      d.rsh = 1;
+      d.st = "rush";
+      d.wake = 0;
+      S.blz = d;
+    }
+    S.cb[0].m = S.wr[0];
+    S.cb[1].m = S.wr[1];
+    const slot = S.wr[2].x > 0 ? 2 : 1;
+    if (S.lb[slot].st !== "rush") S.lb[slot].m = S.wr[2];
+    if (S.lb[3 - slot].st !== "rush") S.lb[3 - slot].m = o.te ? S.te : null;
+    S.rc = [...S.wr, S.te, S.rb].filter((m) => m.rt);
+    const best = Math.floor(hsh(S.seed, 211) * S.rc.length);
+    S.df.forEach((d) => {
+      if (d.m) d.beat_ = cl(((d.m.p ? d.m.p.o : 60) - (d.p ? d.p.o : 60)) * 0.006, -0.1, 0.14) + (d.m === S.rc[best] ? lv(S, 0.2, 0.14, 0.09) : 0);
+      if (d.st === "set") d.st = "cov";
+      d.wake = d.ps === 8 ? 0.2 : 0.12;
+    });
+    S.rush = T0;
+  }
+  const near2 = (S) => {
+    let k = 9;
+    const q = S.pa_ || S.qb;
+    for (const d of S.df) if (d.st === "rush") k = Math.min(k, gapTo(d, q));
+    return k;
+  };
+  const wild = (L) => L.q === 2 || L.q === 4;
+  // n name, x one line for the card, f run or pass, sc which engine, fit how well it suits the moment (0 never), a the chalk.
+  // c in fit: {dn, ds, g yards to the goal, L, qb, rb, wr, te} for the side with the ball.
+  const BOOK = {
+    zone: {
+      n: "Inside zone",
+      x: "Everybody blocks the man in front. Find the crease.",
+      f: "run",
+      fit: (c) => (c.ds < 9 ? 1.1 : 0.45),
+      a: ["M50 46 58 30 58 8"],
+      how: "Slide your thumb to steer. Snap it left or right, or tap a side, to cut when a tackler commits.",
+      set(S) {
+        upFront(S, [-3, 0, 3][Math.floor(hsh(S.seed, 1) * 3)], { w: -0.12 });
+        S.hint = "Find the crease";
+      },
+    },
+    sweep: {
+      n: "Outside sweep",
+      x: "Two guards out front. Beat them to the corner, then turn up.",
+      f: "run",
+      fit: (c) => (c.rb && c.rb.a === 1 ? 1.2 : 0.8) * (c.g < 4 ? 0.4 : 1),
+      a: ["M50 46 80 44 88 26 88 6", "M40 32 72 34 78 20"],
+      how: "Get outside first, then turn up behind the pulling guards.",
+      set(S) {
+        const n = S.dirn;
+        upFront(S, n * 9, { pull: [1, 3], slide: n * 0.6, free: n > 0 ? 0 : 3 });
+        S.ol[1].path = [[n * 5, -2.6], [n * 9.4, 0.6]];
+        S.ol[3].path = [[n * 6, -2.4], [n * 7.4, 2]];
+        S.ol[1].job = S.cb[n > 0 ? 1 : 0];
+        S.ol[3].job = S.lb[0];
+        [S.lb[n > 0 ? 2 : 1], S.sf[n > 0 ? 1 : 0]].forEach((d) => (d.wake *= 0.6));
+        S.rb.wide = n * 8.4;
+        S.tx0 = S.rb.wide;
+        S.hint = "To the corner";
+      },
+    },
+    counter: {
+      n: "Counter",
+      x: "One step the wrong way, then follow the guard back.",
+      f: "run",
+      fit: (c) => (c.dn < 3 || c.ds < 6 ? 1 : 0.3),
+      a: ["M50 46 40 42 66 28 68 6", "M34 32 60 34 66 20"],
+      how: "Your first step is a lie. Come back across and follow the pulling guard.",
+      set(S) {
+        const n = S.dirn;
+        upFront(S, n * 4.4, { pull: [n > 0 ? 1 : 3], free: n > 0 ? 0 : 3, w: 0.25 });
+        const g = S.ol[n > 0 ? 1 : 3];
+        g.path = [[n * 1.5, -2.4], [n * 4.8, 0.8]];
+        g.job = S.lb[n > 0 ? 2 : 1];
+        step_(S, S.lb, -n * 3, -0.6, 0.95);
+        step_(S, S.sf, -n * 2, -0.4, 0.6);
+        S.dl[n > 0 ? 0 : 3].wake = 0.9;
+        S.auto = { x: -n * 2.4, t: 0.42 };
+        S.tx0 = n * 4.4;
+        S.hint = "Now come back";
+      },
+      ai: (S) => S.t > 0.42,
+    },
+    draw: {
+      n: "Draw",
+      x: "Show pass. Let the rush go by, then hand it off.",
+      f: "run",
+      gun: 1,
+      fit: (c) => (c.ds > 4 && c.g > 6 ? 1.1 : 0),
+      a: ["M50 46 50 6", "M50 38 50 50"],
+      how: "Wait while the rush comes upfield. Tap to hand it off when they have gone by, then steer.",
+      wait: 1,
+      set(S) {
+        [0, 1, 3, 4].forEach((b, i) => {
+          lock(S.ol[b], S.dl[i], 0.55 + hsh(S.seed, 160 + i) * 0.5, [-2.5, -1.7, 1.7, 2.5][i] * (1 + S.eo * 0.5), -1.7 - S.eo * 0.5);
+          S.dl[i].rsh = 1;
+        });
+        S.ol[2].job = S.lb[0];
+        S.wr.forEach((m, i) => goOut(S, m, i ? "go" : "post"));
+        goOut(S, S.te, "seam");
+        S.rc = [...S.wr, S.te];
+        S.cb.forEach((d, i) => (d.m = S.wr[i]));
+        S.lb.forEach((d) => (d.zz = 5));
+        S.sf.forEach((d) => (d.open = 1));
+        S.df.forEach((d) => (d.st = d.st === "set" ? "cov" : d.st));
+        S.dep = -6.4;
+        S.hint = "Wait for it";
+      },
+      go(S) {
+        hand(S, S.rb, 0.66);
+        S.rb.en = 0.78;
+        S.lb.forEach((d) => (d.wake = S.t + d.rd * 0.7 + S.eo * TUNE.lw));
+        S.rb.x = S.qb.x - S.dirn * 1.1;
+        S.rb.z = S.qb.z + 0.3;
+        S.hint = "Straight ahead";
+      },
+      ai: (S) => near2(S) < 3.6,
+    },
+    sneak: { n: "Quarterback sneak", x: "Low man wins. Keep your feet on the beat.", f: "run", sc: "pile", fit: (c) => (c.ds <= 2 || c.g <= 2 ? 2.4 : 0), a: ["M50 40 50 22"], how: "Tap left, right, left, right, each time the ball lands on that foot." },
+    option: {
+      n: "Speed option",
+      x: "Run at the end. Pitch it if he takes you, keep it if he does not.",
+      f: "run",
+      fit: (c) => (c.qb && c.qb.a === 1 ? 1.3 : 0.45),
+      a: ["M50 38 70 36 74 8", "M50 46 86 42 90 14"],
+      how: "The unblocked end picks one of you. If he comes at you, tap to pitch. If he runs to the back, keep it and turn up.",
+      set(S) {
+        const n = S.dirn;
+        upFront(S, n * 6, { free: n > 0 ? 3 : 0, slide: -n * 0.4 });
+        const d = (S.free = S.dl[n > 0 ? 3 : 0]);
+        d.st = "key";
+        d.x = d.x0 = n * 6.4;
+        S.te.x = -n * 5.4;
+        S.te.job = S.lb[n > 0 ? 1 : 2];
+        S.wr[2].x = n * 6.6;
+        S.wr[2].job = S.lb[n > 0 ? 2 : 1];
+        S.takes = hsh(S.seed, 7) < 0.5 ? "qb" : "rb";
+        S.tk_ = lv(S, 0.4, 0.46, 0.52) + hsh(S.seed, 8) * 0.14;
+        S.rb.x = -n * 0.6;
+        S.rb.z = -5.6;
+        S.ran = 1;
+        S.qb.wide = n * 7;
+        S.tx0 = n * 7;
+        S.hint = "Read the end";
+      },
+      who: "qb",
+      tick(S, dt) {
+        const n = S.dirn,
+          d = S.free,
+          q = S.qb;
+        if (d.st === "key") {
+          if (S.t < S.tk_) runTo(d, n * 6.8 + Math.sin(S.t * 9) * 0.3, 1.5, 4, dt);
+          else if (S.takes === "qb") {
+            d.st = "go";
+            d.wake = 0;
+          } else runTo(d, S.rb.x + n * 0.4, S.rb.z + 0.9, d.sp * 0.95, dt, 34);
+          if (S.takes === "rb" && S.t > S.tk_ + 0.75 && S.pitch !== 2 && q.z > 2.2) {
+            d.st = "go";
+            d.wake = 0;
+          }
+          if (S.pitch === 2) {
+            d.st = "go";
+            d.wake = S.takes === "rb" ? 0 : S.t + 0.75;
+          }
+        }
+        if (S.pitch !== 2) {
+          S.rb.st = "tail";
+          runTo(S.rb, cl(q.x + n * 4.4, -HW + 1, HW - 1), q.z - 1.5, 7.6, dt, 34);
+        }
+      },
+      tap(S) {
+        if (S.pitch || S.t < 0.35) return false;
+        if (S.car !== S.qb || S.qb.z > 3) return false;
+        S.pitch = 2;
+        // thrown before he showed anything: he just runs to the back
+        if (S.t < S.tk_) S.takes = "rb";
+        S.toss = { a: S.qb, b: S.rb, t0: S.t, T: 0.26 };
+        S.qb.has = 0;
+        S.qb.st = "done";
+        carry(S, S.rb);
+        S.rb.en = 0.9;
+        S.rb.aim = null;
+        S.cool = 0.3;
+        S.hint = "Turn it up";
+        sfx("cut");
+        return true;
+      },
+      ai: (S) => (S.takes === "qb" ? S.t > S.tk_ + 0.22 : false),
+    },
+    scram: {
+      n: "Quarterback run",
+      x: "Empty the middle, then let him take off.",
+      f: "run",
+      gun: 1,
+      fit: (c) => (c.qb && c.qb.a === 1 ? 1.2 : 0.25) * (c.ds > 2 && c.ds < 12 ? 1 : 0.3),
+      a: ["M50 40 44 46 34 30 32 6", "M14 28 14 4", "M86 28 86 4"],
+      how: "Nobody will be open and two men are coming free. Slip the rush, find a lane and go.",
+      who: "qb",
+      set(S) {
+        const f = Math.floor(hsh(S.seed, 3) * 2) ? [0, 2] : [1, 3];
+        [0, 1, 3, 4].forEach((b, i) => lock(S.ol[b], S.dl[i], f.includes(i) ? 0.35 + S.eo * 0.2 : 2.6 + S.eo, (i - 1.5) * 1.6, -0.9));
+        S.dl.forEach((d) => (d.wake = 0));
+        S.lb.forEach((d) => {
+          d.wake = 0.75 + d.rd * 0.7;
+          d.fx = d.x0 * 0.12;
+          d.fz = 1.6;
+        });
+        [...S.cb, ...S.sf].forEach((d) => {
+          d.wake = 1 + d.rd * 0.7;
+          d.fz = 4.6;
+        });
+        S.wr.forEach((m, i) => (m.path = [[m.x, 9 + i * 2]]));
+        S.te.path = [[S.te.x * 1.3, 8]];
+        S.rb.job = S.dl[f[0]];
+        S.hint = "Get out of there";
+      },
+    },
+    statue: {
+      n: "Statue of Liberty",
+      x: "Pump it, hide it behind your back, and let the runner steal it.",
+      f: "run",
+      gun: 1,
+      wait: 1,
+      once: 1,
+      rbx: -1.6,
+      fit: (c) => (c.ds > 3 && c.g > 5 ? 0.55 : 0),
+      a: ["M38 46 50 48 74 40 82 8", "M50 40 50 47"],
+      how: "Hold the pose until the rush is on top of you, then tap to slip it to the runner. Too soon and nobody is fooled.",
+      set(S) {
+        BOOK.draw.set(S);
+        S.dl.forEach((d) => (d.hold += 0.15));
+        S.dep = -6.8;
+        S.hint = "Hold the pose";
+      },
+      tick(S, dt) {
+        if (S.ph === "wait") runTo(S.rb, S.qb.x - S.dirn * 1.2, S.qb.z - 0.9, 4, dt);
+      },
+      go(S) {
+        // the closer they were, the more they bought it
+        const k = near2(S);
+        hand(S, S.rb, k < 2.6 ? 0.7 : k < 4 ? 0.4 : 0.15);
+        S.rb.x = S.qb.x + S.dirn * 0.6;
+        S.rb.z = S.qb.z - 0.8;
+        S.rb.en = 0.85;
+        S.tx = S.dirn * 7;
+        S.lb.forEach((d) => {
+          d.fx = -S.dirn * 3;
+          d.wake = S.t + (k < 2.6 ? 0.34 : 0.15);
+        });
+        S.hint = "Around the corner";
+      },
+      ai: (S) => near2(S) < 2,
+    },
+    endar: {
+      n: "End around",
+      x: "The receiver comes across at full speed and takes it.",
+      f: "run",
+      who: "wr2",
+      fit: (c) => (c.dn < 4 && c.g > 8 ? 0.7 : 0.1),
+      a: ["M14 30 30 40 60 42 86 30 88 6", "M50 46 38 32"],
+      how: "He already has his speed. Outrun the edge, then set up your blockers.",
+      set(S) {
+        const n = S.dirn;
+        upFront(S, -n * 1.5, { free: n > 0 ? 3 : 0, w: -0.4 });
+        const m = S.wr[2];
+        // already in motion when the ball is snapped
+        m.x = -n * 4.6;
+        m.z = -3.2;
+        m.vx = n * 6.4;
+        m.wide = n * 9;
+        m.en = 0.95;
+        S.tx0 = n * 9;
+        S.auto = { x: n * 9, t: 0.4 };
+        S.ball0 = 0.62;
+        S.dl[n > 0 ? 3 : 0].fx = -n * 1.6;
+        step_(S, S.lb, -n * 2.2, -1, 1);
+        step_(S, S.sf, -n * 1.6, -0.6, 0.8);
+        S.dl[n > 0 ? 3 : 0].wake = 1.55;
+        S.dl[n > 0 ? 3 : 0].fz = -2;
+        S.rb.path = [[-n * 1.4, -0.5]];
+        S.te.job = S.cb[n > 0 ? 1 : 0];
+        S.wr[n > 0 ? 1 : 0].job = S.sf[n > 0 ? 1 : 0];
+        S.hint = "Outrun the edge";
+      },
+    },
+    fake: {
+      n: "Fake kick",
+      x: "Line up to kick it. Do not kick it.",
+      f: "run",
+      gun: 1,
+      wait: 1,
+      once: 1,
+      who: "qb",
+      fit: (c) => (c.dn === 4 && c.ds < 9 && c.g > 6 ? 1.6 : 0),
+      a: ["M44 40 34 26 32 6", "M50 48 50 56"],
+      how: "Let them rush the kicker. Tap to take off when the lane opens, then steer.",
+      set(S) {
+        const n = S.dirn;
+        S.qb.x = n * 1.6;
+        S.qb.z = -4;
+        S.rb.x = -n * 1.4;
+        S.rb.z = -8.4;
+        S.dep = -4;
+        S.pa_ = S.rb;
+        S.ran = 1;
+        [0, 1, 3, 4].forEach((b, i) => {
+          lock(S.ol[b], S.dl[i], 0.4 + hsh(S.seed, 160 + i) * 0.3, [-1.5, -0.9, 0.9, 1.5][i], -1);
+          S.dl[i].rsh = 1;
+        });
+        S.lb.forEach((d, i) => {
+          d.z = 1.2;
+          d.x = [0.6 * -n, -6.4, 6.4][i];
+          d.st = "rush";
+        });
+        S.lb[0].st = "cov";
+        S.lb[0].zz = 3;
+        S.sf[0].z = S.sf[0].z0 = Math.min(S.g + 6, 21);
+        S.sf[1].z = S.sf[1].z0 = Math.min(S.g + 7, 33);
+        S.sf.forEach((d) => (d.x = d.x0 = d.x0 * 0.4));
+        S.wr.forEach((m, i) => goOut(S, m, "go", i * 0.1));
+        S.cb.forEach((d, i) => {
+          d.m = S.wr[i];
+          d.st = "cov";
+          d.z = 1.6;
+        });
+        S.rc = S.wr;
+        S.hint = "Wait for the lane";
+      },
+      go(S) {
+        hand(S, S.qb, 0.5);
+        S.tx = S.qb.x;
+        S.hint = "Go";
+      },
+      ai: (S) => S.t > 1.1,
+    },
+    screen: {
+      n: "Screen",
+      x: "Let them all in, then dump it over their heads.",
+      f: "pass",
+      one: 1,
+      fit: (c) => (c.ds > 5 && c.g > 9 ? 1.1 : 0.15),
+      a: ["M50 46 78 42 82 10", "M42 32 70 26"],
+      how: "Let the rush come right up to you. Tap to dump it to the back, then follow your linemen.",
+      set(S) {
+        const n = S.dirn;
+        [0, 1, 3, 4].forEach((b, i) => {
+          lock(S.ol[b], S.dl[i], 0.55 + hsh(S.seed, 160 + i) * 0.3, 0, -1.4);
+          S.dl[i].rsh = 1;
+        });
+        S.wr.forEach((m, i) => goOut(S, m, i ? "go" : "post"));
+        goOut(S, S.te, "seam");
+        S.rb.x = n * 1.9;
+        S.rb.rt = [[n * 2.2, -5.6], [n * 6.4, -3.6], [n * 7.4, -3]];
+        S.rb.wait = 0.45;
+        S.rb.st = "rt";
+        S.rc = [...S.wr, S.te];
+        S.cb.forEach((d, i) => (d.m = S.wr[i]));
+        S.lb.forEach((d) => (d.zz = 6.5));
+        const L_ = S.lb[n > 0 ? 2 : 1];
+        L_.zz = 4;
+        // two men downfield nobody can get to, and a linebacker who has seen this before
+        [S.lb[0], ...S.sf].forEach((d) => (d.open = 1));
+        S.lb[0].zz = 4;
+        if (hsh(S.seed, 213) < lv(S, 0.1, 0.2, 0.32)) {
+          // the end smells it and stays home
+          const e = S.dl[n > 0 ? 3 : 0];
+          shed(e);
+          e.rsh = 0;
+          e.st = "cov";
+          e.m = S.rb;
+          e.rx += 0.15;
+        }
+        S.sf[n > 0 ? 1 : 0].lean = n * 2;
+        S.df.forEach((d) => (d.st = d.st === "set" ? "cov" : d.st));
+        S.dep = -7.6;
+        S.conv = (n > 0 ? [2, 3] : [2, 1]).map((i) => S.ol[i]);
+        S.hint = "Let them come";
+      },
+      tick(S) {
+        const n = S.dirn;
+        if (S.t > 0.75 && !S.cvd) {
+          S.cvd = 1;
+          S.conv.forEach((b, i) => {
+            if (b.on) shed(b.on);
+            b.st = "done";
+            b.path = [[n * (4.4 + i * 2), 0.6 + (i === 1 ? 1.4 : 0)]];
+            b.job = [S.dl[n > 0 ? 3 : 0], S.lb[n > 0 ? 2 : 1]][i];
+          });
+        }
+      },
+      ai: (S) => near2(S) < 2.4,
+    },
+    pa: {
+      n: "Play action",
+      x: "Fake the run, freeze the linebackers, throw behind them.",
+      f: "pass",
+      fit: (c) => (c.ds < 9 || c.dn < 3 ? 1.1 : 0.5) * (c.g > 9 ? 1 : 0.3),
+      a: ["M14 30 14 14 60 10", "M86 30 86 16 66 4", "M50 46 56 32"],
+      how: "He turns his back to sell the run. When he comes around, tap the man who is open.",
+      set(S) {
+        const n = S.dirn;
+        goOut(S, S.wr[0], "dig");
+        goOut(S, S.wr[1], "post");
+        goOut(S, S.wr[2], "corner");
+        goOut(S, S.te, "drag", 0.3);
+        S.te.x = n * 5.4;
+        pocket(S, { t: 0.75, blitz: 0 });
+        S.lb.forEach((d) => {
+          d.fz = -2.6;
+          d.wake = 0.85 + d.rd * 0.5;
+        });
+        S.rb.path = [[-n * 0.4, -3.4], [n * 2.5, -0.6]];
+        S.can = 0.9;
+        S.turned = 0.8;
+        S.dep = -6.8;
+        S.hint = "Sell it";
+      },
+    },
+    slants: {
+      n: "Slants",
+      x: "Three steps and out. Quick eyes, tight windows.",
+      f: "pass",
+      quick: 1,
+      fit: (c) => (c.ds < 8 ? 1.25 : 0.6),
+      a: ["M14 30 14 24 46 10", "M86 30 86 24 54 10", "M30 32 30 26 10 22"],
+      how: "The ball has to come out early. Tap a receiver as he crosses in front of his man, and watch for a linebacker in the lane.",
+      set(S) {
+        goOut(S, S.wr[0], "slant");
+        goOut(S, S.wr[1], "slant");
+        goOut(S, S.wr[2], "flat");
+        goOut(S, S.te, "curl");
+        pocket(S, { t: -0.35 });
+        S.dep = -4.6;
+        S.hint = "Quick";
+      },
+    },
+    verts: {
+      n: "Four verticals",
+      x: "Everybody deep. The safeties cannot take all of them.",
+      f: "pass",
+      fit: (c) => (c.g > 22 ? (c.ds > 7 ? 1.3 : 0.5) : 0),
+      a: ["M14 30 14 4", "M34 32 38 4", "M66 32 62 4", "M86 30 86 4"],
+      how: "Watch the safeties. Tap the man they leave, before the pocket goes.",
+      set(S) {
+        goOut(S, S.wr[0], "fade");
+        goOut(S, S.wr[1], "fade");
+        goOut(S, S.wr[2], "seam");
+        goOut(S, S.te, "seam");
+        pocket(S, { t: 0.55, te: 1 });
+        // one of them cheats, and it is not always the same one
+        const k = hsh(S.seed, 11) < 0.5 ? 0 : 1;
+        S.sf[k].lean = (k ? 1 : -1) * 2.7;
+        S.sf[1 - k].lean = (k ? 1 : -1) * 0.8;
+        S.dep = -7.6;
+        S.hint = "Read the safeties";
+      },
+    },
+    fade: { n: "Back-shoulder fade", x: "One on one, up top. Put it where only he can get it.", f: "pass", sc: "jump", fit: (c) => (c.g <= 24 ? 1.4 : 0.45), a: ["M86 30 86 12", "M50 40 84 14"], how: "Slide to stay under the ball. Let go to jump when the ring turns gold." },
+    seam: {
+      n: "Tight end seam",
+      x: "Up the hash, behind the linebackers, in front of the safeties.",
+      f: "pass",
+      fit: (c) => (c.te && c.te.o > 70 ? 1.2 : 0.7) * (c.g > 12 ? 1 : 0),
+      a: ["M66 32 64 6", "M14 30 14 20 30 20", "M86 30 86 8"],
+      how: "The window is behind the linebacker and in front of the safety. It does not stay open long.",
+      set(S) {
+        goOut(S, S.te, "seam");
+        S.te.sp += 0.35;
+        goOut(S, S.wr[0], "curl");
+        goOut(S, S.wr[1], "go");
+        goOut(S, S.wr[2], "out");
+        pocket(S, { te: 1 });
+        S.dep = -6.4;
+        S.hint = "Over the linebacker";
+      },
+    },
+    flea: {
+      n: "Flea flicker",
+      x: "Hand it off, flip it back, throw it a long way.",
+      f: "pass",
+      once: 1,
+      fit: (c) => (c.g > 28 && c.dn < 4 ? 0.6 : 0),
+      a: ["M50 46 54 34 50 42", "M14 30 14 4", "M86 30 80 4"],
+      how: "The longer the back runs at them, the harder they bite. Tap to flip it back before he is hit, then throw deep.",
+      set(S) {
+        const n = S.dirn;
+        goOut(S, S.wr[0], "go", 0.35);
+        goOut(S, S.wr[1], "post", 0.35);
+        goOut(S, S.wr[2], "dig", 0.5);
+        S.te.path = null;
+        pocket(S, { t: 1.7, blitz: 0 });
+        S.rc = S.wr;
+        S.ph = "mesh";
+        // one safety buys it, the other one has seen a movie
+        [...S.lb, S.sf[hsh(S.seed, 214) < 0.5 ? 0 : 1]].forEach((d) => (d.bite = 1));
+        S.rb.x = 0;
+        S.rb.z = -6.6;
+        S.rb.has = 1;
+        S.dep = -6.2;
+        S.hint = "Draw them in";
+      },
+      tick(S, dt) {
+        if (S.ph !== "mesh") return;
+        const r = S.rb;
+        r.st = "tail";
+        runTo(r, S.dirn * 1.6, 2, S.t < 0.35 ? 3.4 : 4.6, dt);
+        for (const d of S.df)
+          if ((d.ps === 6 || d.ps === 5) && d.st !== "blk" && gapTo(d, r) < 0.95) {
+            S.car = r;
+            S.by = d;
+            jolt(S, d, 1);
+            whistle(S, { t: "R", z: r.z, who: r.p, tk: d.p });
+            r.st = "down";
             return;
           }
-          void m2;
-        }
+      },
+      tap(S) {
+        if (S.ph !== "mesh" || S.t < 0.5) return S.ph === "mesh";
+        S.ph = "pass";
+        S.rb.has = 0;
+        S.rb.st = "done";
+        S.toss = { a: S.rb, b: S.qb, t0: S.t, T: 0.32 };
+        S.can = S.t + 0.35;
+        const k = cl((S.rb.z + 5) / 5, 0.1, 1);
+        S.bit = k;
+        S.df.forEach((d) => {
+          if (!d.bite) return;
+          d.bite = 0;
+          d.fz = d.vz;
+          d.fx = d.vx;
+          d.wake = S.t + 0.15 + k * lv(S, 0.5, 0.36, 0.28);
+        });
+        S.hint = "Now throw it";
+        S.pop = "Flea flicker";
+        sfx("cut");
+        return true;
+      },
+    },
+    dpass: {
+      n: "Double pass",
+      x: "Sideways first. Then the receiver throws it.",
+      f: "pass",
+      once: 1,
+      fit: (c) => (c.g > 24 && c.dn < 4 ? 0.55 : 0),
+      a: ["M50 40 82 40", "M82 40 24 6", "M14 30 20 4"],
+      how: "Tap to throw it back to the wideout. He catches it, everybody runs at him, and you tap the man they left.",
+      one: 1,
+      set(S) {
+        const n = S.dirn,
+          t = S.wr[n > 0 ? 1 : 0],
+          o = S.wr[n > 0 ? 0 : 1];
+        S.pas2 = t;
+        goOut(S, o, "post", 0.55);
+        goOut(S, S.te, "chip", 0.5);
+        goOut(S, S.wr[2], "dig", 0.4);
+        t.rt = [[t.x, -3.4]];
+        t.st = "rt";
+        pocket(S, { t: 1.6, blitz: 0 });
+        S.rc = [o, S.te, S.wr[2]];
+        S.dep = -3.8;
+        S.hint = "Get it to him first";
+      },
+      to: (S) => S.pas2,
+    },
+    wheel: {
+      n: "Wheel route",
+      x: "The back slips out and turns it up the sideline.",
+      f: "pass",
+      fit: (c) => (c.g > 13 ? 0.95 : 0.2) * (c.rb && c.rb.a === 2 ? 1.4 : 1),
+      a: ["M50 46 78 38 88 26 88 4", "M86 30 86 24 50 12", "M14 30 14 18 34 18"],
+      how: "It takes a moment. Your receiver drags the corner inside, and the back runs up the space behind him.",
+      set(S) {
+        const n = S.dirn;
+        S.rb.x = n * 1.9;
+        goOut(S, S.rb, "wheel", 0.1);
+        goOut(S, S.wr[n > 0 ? 1 : 0], "slant");
+        goOut(S, S.wr[n > 0 ? 0 : 1], "dig");
+        goOut(S, S.wr[2], "curl");
+        pocket(S, { t: 0.45 });
+        const b = S.lb[n > 0 ? 2 : 1];
+        if (b.st !== "rush") b.m = S.rb;
+        S.dep = -6;
+        S.hint = "Let it develop";
+      },
+    },
+    hail: { n: "Hail Mary", x: "Everybody to the end zone. Throw it up and pray.", f: "pass", sc: "jump", once: 1, fit: (c) => (c.g > 32 && c.g < 68 && wild(c.L) && c.L.c < 14 ? 6 : 0), a: ["M14 30 40 4", "M34 32 46 4", "M66 32 54 4", "M86 30 60 4"], how: "Slide to stay under the ball. Let go to jump when the ring turns gold." },
+  };
+  // Snaps you play on defense. run and pass say which of their calls it can answer.
+  const DEF = {
+    hit: { n: "Read and hit", x: "You are the middle linebacker. Get to the ball and put a shoulder in it.", run: 1, how: "Your linebacker follows your thumb. Beat the blocks, get in front of the runner and tap to hit him.", v: ["zone", "sweep", "counter", "draw"] },
+    blitz: { n: "Off the edge", x: "You are coming around the corner. The tackle knows it.", pass: 1, how: "Tap when the ball moves. Then step the way the tackle is not leaning, and run down the quarterback.", v: ["pa", "seam", "verts", "wheel"] },
+    cover: { n: "On an island", x: "You and their best receiver. Nobody is coming to help.", pass: 1, how: "Stay on his hip. When the ball is up, get to the gold ring and tap to go up for it.", v: ["seam", "wheel", "verts", "slants"] },
+    spy: { n: "Spy the quarterback", x: "He can run. Do not let him see green grass.", run: 1, pass: 1, how: "Mirror him while he dances. When he takes off, cut off the lane and tap to hit him.", v: ["scram"] },
+    strip: { n: "Get the ball out", x: "He is loose, and he is carrying it like a loaf of bread.", run: 1, pass: 1, how: "Run him down. The ball is in the marked arm: come from that side and tap when you reach him to punch it out.", v: ["open"] },
+    wall: { n: "Goal-line stand", x: "Nobody moves. Nobody.", run: 1, sc: "pile", how: "Tap left, right, left, right on the beat to push them back.", fit: (c) => c.g <= 2 || c.ds <= 1 },
+  };
+  // the ball changes hands and part of the defense is a step late
+  function hand(S, m, late_) {
+    S.ph = "run";
+    S.pa_ = null;
+    S.qb.has = 0;
+    if (m !== S.qb) S.qb.st = "done";
+    S.df.forEach((d) => {
+      d.bite = 0;
+      if (d.ps === 5 || d.st === "rush") {
+        // the rush is already past him, still running the wrong way
+        d.fx = d.vx * 0.7;
+        d.fz = d.vz * 0.8;
+        d.wake = S.t + late_ + d.rd;
+        if (d.st === "blk") d.hold += late_;
+      } else {
+        d.fx = d.vx * 0.5;
+        d.fz = d.vz * 0.5;
+        d.wake = S.t + late_ * 0.45 + d.rd * (d.ps === 8 ? 0.4 : 0.7);
       }
-    },
-    go(S, d) {
-      if (S.q != null || S.slow > 0.3) return;
-      S.l = cl(S.l + d, 0, 4);
-      S.cut = d;
-      S.ctm = S.ct;
-      sfx("cut");
-    },
-    tap(S, X) {
-      this.go(S, X < S.W / 2 ? -1 : 1);
-    },
-    key(S, k) {
-      if (k === "ArrowLeft" || k === "a" || k === "1") this.go(S, -1);
-      if (k === "ArrowRight" || k === "d" || k === "3") this.go(S, 1);
-    },
-    draw(S, c) {
-      const K = S.kit,
-        P_ = [],
-        t = S.t,
-        fin = S.q != null,
-        ft = S.ft || 0,
-        op = ease((t - 0.15) / 0.6);
-      // the gap, and a lane marker under the runner
-      const lane = (l, col) => {
-        const x = (l - 2) * S.lw,
-          a = at(S, x - S.lw * 0.42, 0.2),
-          b = at(S, x + S.lw * 0.42, 0.2),
-          e = at(S, x + S.lw * 0.42, 5),
-          f0 = at(S, x - S.lw * 0.42, 5);
-        c.fillStyle = col;
-        c.beginPath();
-        c.moveTo(a[0], a[1]);
-        c.lineTo(b[0], b[1]);
-        c.lineTo(e[0], e[1]);
-        c.lineTo(f0[0], f0[1]);
-        c.fill();
-      };
-      if (S.z < 4 && (op > 0.35 || S.pw === "eye")) lane(S.hole, `rgba(255,210,31,${0.35 + Math.sin(S.ct * 12) * 0.16})`);
-      // blockers and the front, pushed apart where the gap is
-      for (let l = 0; l < 5; l++)
-        for (const [z, d] of [
-          [1.2, 0],
-          [2.6, 1],
-        ]) {
-          const dir = l === S.hole ? (l < 2 ? -1 : 1) : 0,
-            sh = l === S.hole ? op * S.lw * 0.95 * dir : l === S.hole + dir ? 0 : 0,
-            x = (l - 2) * S.lw + sh + Math.sin(S.ct * 8 + l) * 0.07,
-            zz = z + (l === S.hole ? op * 1.1 : 0) + (d ? 0 : 0);
-          P_.push([
-            zz,
-            () => {
-              const [X, Y, k] = at(S, x, zz);
-              if (Y < S.H + 160)
-                man(c, X, Y, S.mh * k, {
-                  k: d ? K.def : K.off,
-                  n: d ? 90 + l : 60 + l * 3,
-                  sk: SK[(l * 5 + d + S.seed) % 6],
-                  b: d ? 0 : 1,
-                  p: t < 0.2 ? "set" : l === S.hole && op > 0.8 && d ? "down" : "block",
-                  d: l < 2 ? -1 : 1,
-                });
-            },
-          ]);
-        }
-      S.rows.forEach((r) => {
-        const x = r.x == null ? (r.l - 2) * S.lw : r.x,
-          past = r.s > 1 && !r.hit;
-        P_.push([
-          r.z,
-          () => {
-            const [X, Y, k] = at(S, x, r.z);
-            if (r.z < S.cz + 2) return;
-            if (r.s === 1) ring(S, c, x, r.z, 1.35, 1, "#ff3b30", 6);
-            man(c, X, Y, S.mh * k, {
-              k: K.def,
-              n: nums(r.p, 50 + r.k),
-              sk: skin(r.p, 50 + r.k),
-              p:
-                r.hit && S.by === r
-                  ? "dive"
-                  : r.hit || past
-                    ? "down"
-                    : r.s === 1 && r.z - S.z < 2.6
-                      ? "dive"
-                      : t < 0.2
-                        ? "set"
-                        : S.pw === "trick" && r.k < 2
-                          ? "set"
-                          : "run",
-              d: (r.x || 0) > S.x ? -1 : 1,
-              a: S.ct * 13 + r.k,
-              look: cl((S.x - x) * 0.4, -1, 1),
-            });
-            if (r.s === 1) word(c, "!", X, Y - S.mh * k * 1.2, Math.max(22, k * 1.1), "#ff3b30", "#fff");
-            if (S.pw === "trick" && r.k < 2 && r.s < 2) word(c, "?", X, Y - S.mh * k * 1.2, Math.max(20, k), "#ffd21f");
-          },
-        ]);
+    });
+    S.ol.forEach((b) => !b.on && (b.st = "done"));
+    [...S.wr, S.te].forEach((r) => {
+      r.rt = null;
+      r.st = "done";
+    });
+    m.rt = m.path = null;
+    m.en = 0.6;
+    carry(S, m);
+    S.tx = m.x;
+    m.aim = S.dirn * 1.5;
+    S.cool = 0.15;
+    sfx("tick");
+  }
+
+  /* ---------- superpowers on the field ---------- */
+  const POOL = {
+    run: ["freight", "light", "hang", "ghost", "quake", "boots", "arms", "icev", "stop", "clones"],
+    pass: ["laser", "magnet", "wall", "light", "icev", "stop", "clones", "quake"],
+    def: ["light", "stop", "arms", "magnet", "quake", "meteor", "icev", "ghost", "boots"],
+  };
+  // m has it now. Everything here is light, weight and time: the men stay men.
+  function fire(S, k, m) {
+    m = m || S.me;
+    if (!m || S.q != null) return;
+    S.fxk = k;
+    S.fxt = S.ct;
+    S.pows = (S.pows || 0) + 1;
+    S.pop = PW[k].n;
+    S.popk = "pw";
+    sfx("power");
+    const foe = S.flip ? S.of : S.df,
+      near = (r) => foe.filter((d) => d.st !== "down" && gapTo(d, m) < r).sort((a, b) => gapTo(a, m) - gapTo(b, m));
+    if (k === "freight") m.fr = 2;
+    if (k === "hang") m.hg = 1;
+    if (k === "ghost") m.gh = 1;
+    if (k === "laser") S.las = 1;
+    if (k === "magnet") S.mag = 1;
+    if (k === "light") S.slowT = 3;
+    if (k === "stop") S.stopT = 1.5;
+    if (k === "boots") S.bootT = 4;
+    if (k === "arms") {
+      S.armT = 5;
+      m.arm = S.flip ? 1 : 3;
+    }
+    if (k === "wall") {
+      S.wallT = 1;
+      S.dl.forEach((d) => {
+        if (d.st === "blk") {
+          d.hold += 1.7;
+          d.pz = 1;
+        } else if (d.st === "rush") floor_(d, 1.6);
       });
-      const down = fin && S.end === "tackle" && !(S.out && S.out.td) && ft > 0.15,
-        td = S.out && S.out.td;
-      const z = S.z + (fin && !down ? Math.min(ft, 0.9) * S.sp : 0);
-      P_.push([
-        z,
-        () => {
-          const [X, Y, k] = at(S, S.x, z),
-            cut = S.ctm != null ? cl(1 - (S.ct - S.ctm) / 0.28, 0, 1) * S.cut : 0;
-          if (!S.calm && S.z > 3 && !fin)
-            for (let i = 1; i < 4; i++) {
-              c.globalAlpha = 0.16 - i * 0.04;
-              man(c, X - cut * i * k * 0.5, Y + i * 5, S.mh * k, { k: K.off, b: 1, p: "carry", a: S.ct * 15 - i * 0.4, ns: 1 });
-            }
-          c.globalAlpha = 1;
-          man(c, X, Y, S.mh * k * 1.05, {
-            k: K.off,
-            n: nums(S.pl.rb, 2),
-            sk: skin(S.pl.rb, 2),
-            b: 1,
-            p: down ? "down" : td && ft > 0.7 ? "cheer" : "carry",
-            a: t < 0.25 ? 0 : S.ct * 15,
-            ball: !down || S.out.e !== "fum",
-            lean: cut * 0.42,
-            up: Math.abs(cut) * 9,
-            d: 1,
-          });
-          if (down && S.out && S.out.e === "fum")
-            pig(c, X + 40 + ft * 60, Y - 20 - Math.abs(Math.sin(ft * 6)) * 30, k * 0.42, ft * 9);
-        },
-      ]);
-      P_.sort((a, b) => b[0] - a[0]).forEach((q) => q[1]());
-      if (S.bump) {
-        S.bump = 0;
-        const [X, Y] = at(S, S.x, S.z + 0.6, 1.8);
-        burst(S, X, Y, 20, ["#fff", "#ffb51f", K.off.trim], 360);
-        S.shake = 0.25;
-        sfx("hit");
-      }
-      if (!S.calm && S.z > 3 && !fin && !(S.slow > 0)) {
-        c.strokeStyle = "rgba(255,255,255,.35)";
-        c.lineWidth = 3;
-        c.beginPath();
-        for (let i = 0; i < 10; i++) {
-          const a = hsh(i, Math.floor(S.ct * 14)),
-            x = i % 2 ? S.W * (0.86 + a * 0.14) : S.W * a * 0.14,
-            y = S.H * (0.35 + hsh(i, 5) * 0.6);
-          c.moveTo(x, y);
-          c.lineTo(x + (i % 2 ? 1 : -1) * 16, y + 46);
+    }
+    if (k === "quake") {
+      S.qk = { x: m.x, z: m.z, t: S.ct };
+      S.shake = 0.5;
+      near(7.5).forEach((d) => (d === S.car ? ((d.en = 0.12), (d.quake = S.t + 0.6)) : d.s === m.s ? 0 : floor_(d, 1.5)));
+    }
+    if (k === "icev") {
+      const a = near(12).filter((d) => S.flip || d.z > m.z - 1 || S.ph === "pass").sort((a, b) => (b.st === "rush") - (a.st === "rush") || gapTo(a, m) - gapTo(b, m));
+      if (S.flip && S.car) a.unshift(S.car);
+      a.slice(0, S.flip ? 1 : 2).forEach((d) => {
+        if (d === S.car) d.quake = S.t + 1;
+        else {
+          shed(d);
+          d.st = "ice";
+          d.t = 2.4;
         }
-        c.stroke();
+        d.cold = S.ct;
+      });
+    }
+    if (k === "clones") {
+      S.cl = [-1, 1].map((s) => ({ x: m.x, z: m.z, vx: s * 3.4, vz: 5.6, s, ps: m.ps, p: m.p, n: m.n, sk: m.sk, t0: S.ct }));
+      let i = 0;
+      near(30).forEach((d, j) => {
+        if (j % 2 === 0) d.fool = i++ % 2;
+      });
+      S.clT = 3.2;
+    }
+    if (k === "meteor") {
+      const c = S.car || S.qb,
+        t = 0.36;
+      m.st = "lunge";
+      m.t = t + 0.08;
+      m.met = 1;
+      m.vx = (c.x + c.vx * t - m.x) / t;
+      m.vz = (c.z + c.vz * t - m.z) / t;
+      const v = hy(m.vx, m.vz);
+      if (v > 34) {
+        m.vx *= 34 / v;
+        m.vz *= 34 / v;
       }
-      if (!fin && S.t < 1.6) {
-        const y = S.H * 0.72,
-          p = 1 + Math.sin(S.ct * 8) * 0.12;
-        arrow(c, S.W * 0.09, y, 24 * p, -1, "#fff");
-        arrow(c, S.W * 0.91, y, 24 * p, 1, "#fff");
+    }
+    if (S.flip && m.st === "blk" && /ghost|freight|quake/.test(k)) {
+      shed(m);
+      m.st = "me";
+    }
+  }
+  // Lay them out where picking one up costs you something.
+  function scatter(S) {
+    S.pk = [];
+    if (S.nopk) return;
+    const pass = S.P && S.P.f === "pass" && !S.P.one,
+      a = POOL[S.flip ? "def" : pass ? "pass" : "run"].filter((k) => !(S.nov || []).includes(k)),
+      k = (i) => a[Math.floor(hsh(S.seed, 220 + i) * a.length)],
+      h = S.hole || 0,
+      // never where he runs by himself: on a counter that is the side away from the hole
+      s = S.auto && h ? Math.sign(h) : h > 0.5 ? -1 : h < -0.5 ? 1 : hsh(S.seed, 224) < 0.5 ? -1 : 1,
+      far = (i, z0, z1) => z0 + hsh(S.seed, 226 + i) * (z1 - z0),
+      put = (x, z, kk) => z < S.g + 1 && z > -(100 - S.g) + 1 && S.pk.push({ x: cl(x, -HW + 1.4, HW - 1.4), z, k: kk });
+    if (S.flip) {
+      put(S.me.x + s * (3.4 + hsh(S.seed, 227) * 2), S.me.z + far(0, -1.6, 1), k(0));
+      return;
+    }
+    if (S.ret) {
+      put(s * (4 + hsh(S.seed, 227) * 5), far(0, 9, 16), k(0));
+      put(-s * (3 + hsh(S.seed, 228) * 7), far(1, 26, 44), POOL.run[Math.floor(hsh(S.seed, 229) * 10)]);
+      return;
+    }
+    if (pass) {
+      put((hsh(S.seed, 225) < 0.5 ? -1 : 1) * (4.4 + hsh(S.seed, 227) * 1.4), -8 + hsh(S.seed, 228) * 2.5, k(0));
+      return;
+    }
+    put(h + s * (4.6 + hsh(S.seed, 227) * 2.6), far(0, 3.4, 7), k(0));
+    if (S.g > 24) put((S.auto ? s : -s) * (3 + hsh(S.seed, 228) * 7), far(1, 14, 24), POOL.run[Math.floor(hsh(S.seed, 229) * 10)]);
+  }
+
+  /* ---------- the engine behind every running, throwing and tackling snap ---------- */
+  const sideX = (S, m) => pt(S, m.x, m.z)[0];
+  const FIELD = {
+    fld: 1,
+    how: "Slide your thumb to steer. Snap it to one side, or tap, to cut.",
+    keys: "Arrows steer, Space acts, F uses a charged power",
+    init(S) {
+      S.wx = 1.25;
+      Object.assign(S, { x_: 0, leg: 1, run_: 0, tx: 0, tx0: null, tz: 0, jt: 0, jd: 0, jh: [], cool: 0, cuts: 0, beat: 0, broke: 0, top: 0, hs: S.hs || new Float32Array(HN * 5), hi: 0, t0_: null, lazy: 0, car: null, me: null, b: null, bd: null, by: null, ph: null, auto: null, pitch: 0, toss: null, res: null, spot: null, caught: 0, ran: 0, far: 0, las: 0, mag: 0, slowT: 0, stopT: 0, bootT: 0, armT: 0, wallT: S.wallT || 0, cl: null, clT: 0, qk: null, fxk: null, fired: 0, free: null, pa_: null, thr: null, can: 0.35, turned: 0, ball0: 0.38, leap: null, cvd: 0, hole: 0, takes: null, dirn: hsh(S.seed, 5) < 0.5 ? -1 : 1, dep: -6.4, slip: 0, near: 0, mv: [0, 0], cad: 0, chance: 0, gold: null, bq: null });
+      S.eo = edge_(S.r.ol, S.r.dl) + (S.flip ? lv(S, -0.2, 0, 0.2) : 0);
+      S.bz = 0;
+      S.hs.fill(0);
+      if (S.ret) RET.set(S);
+      else if (S.flip) DSET[S.def](S);
+      else {
+        S.P = BOOK[S.play];
+        S.goal = S.g;
+        S.los = 0;
+        S.fd = S.ds < S.g ? S.ds : null;
+        lineUp(S);
+        this.kick(S);
+      }
+      scatter(S);
+      S.czt = null;
+      this.look(S, 1);
+    },
+    // hand the ball to whoever starts with it and set the first phase
+    kick(S) {
+      const P = S.P;
+      P.set(S);
+      S.qb.has = 1;
+      S.me = S.flip ? S.me : S.qb;
+      if (S.ph) return;
+      if (P.wait) S.ph = "wait";
+      else if (P.f === "pass") S.ph = "pass";
+      else {
+        S.ph = "run";
+        const m = P.who === "qb" ? S.qb : P.who === "wr2" ? S.wr[2] : S.rb;
+        carry(S, m);
+        if (m !== S.qb) m.has = 0;
+        if (S.tx0 != null) {
+          if (S.flip) m.aim = S.tx0;
+          else S.tx = S.tx0;
+        }
+        if (S.flip) {
+          m.aim = S.tx0 != null ? S.tx0 : S.hole;
+          m.tx = m.x;
+          m.dod = lv(S, 0, hsh(S.seed, 45) < 0.6 ? 1 : 0, 1);
+        }
       }
     },
-    fin: (S) => (S.end === "free" ? 1.3 : 1.1),
-    bot(S, sk) {
-      if (!S.thru) {
-        if (S.t > 0.5 && S.l !== S.hole && !(S.bt > S.t)) {
-          S.bt = S.t + 0.16;
-          if (R() < 0.3 + sk * 0.7) this.go(S, S.hole > S.l ? 1 : -1);
+    step(S, dt) {
+      if (S.q != null) return this.after(S, dt);
+      if (S.cad > 0) {
+        // waiting on the snap count
+        S.cad -= dt;
+        S.hold0 = 1;
+        if (S.cad <= 0) {
+          S.t = 0;
+          S.hold0 = 0;
+          sfx("tick");
+          S.hint = S.hint2 || S.hint;
+        } else {
+          S.t = 0;
+          return this.look(S);
+        }
+      }
+      const P = S.P;
+      if (S.bl && S.bl.nx < S.t) {
+        S.bl.nx = S.t + lv(S, 0.95, 0.75, 0.6);
+        S.bl.lean = -S.bl.lean;
+      }
+      for (const k of ["cool", "slowT", "stopT", "bootT", "armT", "clT"]) if (S[k] > 0) S[k] -= dt;
+      if (S.clT <= 0 && S.cl) {
+        S.cl = null;
+        S.df.forEach((d) => (d.fool = null));
+      }
+      const f = (S.stopT > 0 ? 0 : 1) * (S.slowT > 0 ? 0.45 : 1),
+        ph = S.ph;
+      if (S.auto && !S.flip && S.t < S.auto.t) S.tx = S.auto.x;
+      if (P.tick) P.tick(S, dt);
+      if (S.q != null) return;
+      if (S.flip && ph === "wait" && P.ai(S)) P.go(S);
+      if (S.flip && P === BOOK.option && !S.pitch && P.ai(S)) P.tap(S);
+      if (ph === "wait" || ph === "pass" || ph === "mesh") {
+        const q = S.qb,
+          h = S.pa_ && S.P !== BOOK.fake ? S.pa_ : null;
+        if (!S.flip && ph === "pass" && !h && (S.slide || S.dir)) runTo(q, S.dir ? q.x + S.dir * 3 : S.slide[0], S.dir ? q.z : cl(S.slide[1], -11, -1.4), q.sp * 0.86, dt, 24);
+        else runTo(q, q.x0 + (S.slip || 0), S.dep, 6.2, dt, 26);
+        if (h) runTo(h, h.x, -3.2, 2, dt);
+        const v = h || q;
+        if (ph === "pass" && (Math.abs(v.x) > HW - 0.25 || S.t > 12)) {
+          const d = S.df.reduce((a, b) => (gapTo(a, v) < gapTo(b, v) ? a : b));
+          S.car = v;
+          v.ob = 1;
+          return whistle(S, { t: h ? "R" : "S", z: Math.min(v.z, -0.6), ob: 1, who: v.p, tk: d.p }), this.look(S);
+        }
+        for (const d of S.df)
+          if ((d.st === "rush" || (d === S.me && S.flip && d.st !== "blk" && d.st !== "down")) && gapTo(d, v) < (d === S.me ? 1.15 : 0.88) && !(P === BOOK.fake && d.st === "rush" && S.t < 1.9)) {
+            if (d.gh > 0 || (v.gh > 0 && !S.flip)) {
+              v.gh = 0;
+              floor_(d, 1.6);
+              continue;
+            }
+            if (v.fr > 0) {
+              v.fr--;
+              floor_(d, 1.8);
+              continue;
+            }
+            S.car = v;
+            jolt(S, d, 1);
+            S.by = d;
+            v.st = "down";
+            return whistle(S, { t: h || P === BOOK.fake ? "R" : "S", z: v.z, who: v.p, tk: d.p });
+          }
+        // you can always pull it down and go
+        if (ph === "pass" && !S.flip && !h && q.z > -0.6 && S.t > 0.6) this.tuck(S);
+        if (S.flip && ph === "pass") this.think(S);
+      }
+      if (ph === "air") {
+        if (f < 1) S.b.t0 += dt * (1 - f);
+        inAir(S);
+        if (S.q != null) return this.look(S);
+        if (P.one === 1 && P === BOOK.dpass && S.caught && !S.pa_) {
+          // now he is the passer
+          const m = S.pas2;
+          S.caught = 0;
+          S.pa_ = m;
+          S.car = null;
+          S.ph = "pass";
+          m.st = "qb";
+          m.pow = null;
+          m.has = 1;
+          S.can = S.t + 0.5;
+          S.me = m;
+          S.hint = "Everybody bit. Throw it";
+          const n = S.dirn;
+          S.df.forEach((d) => {
+            d.wake = 0;
+            if (d.m === m || d === S.lb[n > 0 ? 2 : 1]) {
+              d.st = "rush";
+              d.m = null;
+            } else if (d.st === "go") d.st = d.rsh ? "rush" : "cov";
+          });
+          S.sf[n > 0 ? 1 : 0].lean = -n * 1;
+          S.rc.forEach((r) => r.st !== "blk" && (r.st = "rt"));
+        }
+      }
+      crowdOn(S, dt * f, S.flip ? dt * f : dt * (S.stopT > 0 ? 1 : f));
+      if (S.q != null) return this.look(S);
+      if (S.flip) this.mine(S, dt);
+      if (S.q != null) return this.look(S);
+      if (S.ph === "run") {
+        stride(S, S.flip ? dt * f : dt);
+        const c = S.car;
+        if (S.armT > 0 && c.arm > 0 && !S.flip)
+          for (const d of S.df)
+            if (c.arm > 0 && d.st !== "down" && d.st !== "blk" && gapTo(d, c) < 2.9 && d.z > c.z - 1) {
+              c.arm--;
+              S.armd = [d, S.ct];
+              floor_(d, 1.7);
+              d.vx = (d.x > c.x ? 1 : -1) * 5;
+              S.beat++;
+              sfx("hit");
+            }
+        if (Math.abs(c.x) > HW - 0.25) return whistle(S, { t: S.caught ? "C" : c === S.qb && c.z < 0 && !S.ran ? "S" : "R", z: c.z - 0.3, ob: 1, who: c.p, deep: S.far }), (c.ob = 1), this.look(S);
+        if (c.z >= S.g) return score_(S, c), this.look(S);
+        if (S.t > 16) return down_(S, S.df[4]), this.look(S);
+        if (S.t > S.ball0 && !c.has) {
+          c.has = 1;
+          S.qb.has = 0;
+          if (c !== S.qb && S.qb.st === "set") S.qb.st = "done";
+        }
+      }
+      // pickups
+      const u = S.flip ? S.me : S.ph === "run" ? S.car : S.ph === "pass" || S.ph === "wait" ? S.pa_ || S.qb : null;
+      if (u)
+        for (const p of S.pk)
+          if (!p.got && hy(p.x - u.x, p.z - u.z) < 1.2) {
+            p.got = S.ct;
+            S.grab = (S.grab || 0) + 1;
+            fire(S, p.k, u);
+          }
+      if (S.cl)
+        for (const c of S.cl) {
+          c.x = cl(c.x + c.vx * dt, -HW + 1, HW - 1);
+          c.z += c.vz * dt;
+        }
+      this.look(S);
+    },
+    tuck(S) {
+      if (S.ph !== "pass" || S.pa_) return;
+      const v = S.qb.vz;
+      hand(S, S.qb, 0.12);
+      S.qb.vz = v;
+      S.qb.has = 1;
+      S.tx = S.slide ? S.slide[0] : S.qb.x;
+      S.df.forEach((d) => d.st !== "blk" && d.st !== "down" && (d.wake = S.t + d.rd * 0.6));
+      S.hint = "Take off";
+    },
+    // the man you play on defense
+    mine(S, dt) {
+      const m = S.me;
+      if (m.st === "blk" || m.st === "down") return;
+      if (m.st === "lunge") {
+        m.t -= dt;
+        m.x += m.vx * dt;
+        m.z += m.vz * dt;
+        if (m.t <= 0) {
+          m.st = "down";
+          m.t = m.met ? 0.5 : lv(S, 0.7, 0.9, 1.1);
+          m.met = 0;
+        }
+      } else {
+        const sp = m.sp * lv(S, 1.12, 1.05, 1.01) * (S.bootT > 0 ? 1.18 : 1) * (S.gas && S.t < S.gas ? 1.1 : 1) * (S.slow > S.t ? 0.45 : 1);
+        if (S.key2) runTo(m, m.x + S.mv[0] * 4, m.z + S.mv[1] * 4, sp, dt, 34);
+        else if (S.hold != null || S.aimd) runTo(m, S.tx, S.tz, sp, dt, 34);
+        else runTo(m, m.x, m.z, 1, dt);
+        m.x = cl(m.x, -HW, HW);
+      }
+      const c = S.car;
+      if (S.ph !== "run" || !c) return;
+      const far = S.armT > 0 && m.arm > 0 ? 2.8 : 0;
+      if (far && gapTo(m, c) < far) {
+        m.arm = 0;
+        S.armd = [c, S.ct];
+        c.pow = 0;
+        if (meet(S, m, 0)) return down_(S, m);
+      }
+      const g = gapTo(m, c);
+      if (m.st === "lunge" ? g < (m.met ? 1.5 : 1.05) : g < 0.8) {
+        if (m.met) c.pow = Math.min(c.pow, 0.9);
+        if (S.def === "strip" && m.st === "lunge" && (m.x - c.x) * S.arm > 0.3) {
+          jolt(S, m, 1);
+          S.by = m;
+          whistle(S, { t: "F", z: c.z, who: c.p, tk: m.p });
+          c.st = "down";
+          c.has = 0;
+          m.dv = 1;
+          return;
+        }
+        if (meet(S, m, m.st === "lunge" ? 0 : 1)) down_(S, m);
+      }
+    },
+    // their quarterback: looks, waits, throws it to the best thing he has, or eats it
+    think(S) {
+      if (S.t < S.can + 0.5 || S.t < (S.thk || 0)) return;
+      S.thk = S.t + 0.1;
+      const hot_ = near2(S) < 2.3 || gapTo(S.me, S.qb) < 2.6;
+      let best = null,
+        v = -9;
+      for (const r of S.rc) {
+        let k = room_(S, r) + r.z * 0.03;
+        if (S.def === "cover") k = r === S.tgt ? k + (S.t > S.tt ? 9 : 0.5) : S.t > S.tt ? -9 : k - 1.4;
+        if (k > v) {
+          v = k;
+          best = r;
+        }
+      }
+      if (best && S.feel && hot_ && v > 0.1 && best.z > -1 && S.t > S.can) return throwTo(S, best);
+      const want = lv(S, 2, 1.6, 1.35) - S.t * 0.12;
+      if (best && best.z > 0.5 && (v > want || (S.t > (S.tt || 3.3) && v > 0.2) || (hot_ && v > 0.8))) return throwTo(S, best);
+      if ((hot_ && S.t > 1.6) || S.t > (S.tt || 3.3) + 0.8) {
+        if (gapTo(S.me, S.qb) < 1.7 || near2(S) < 1.2 || S.feel === 0) return;
+        S.b = { fx: S.qb.x, fz: S.qb.z, px: HW + 2, pz: 4, t0: S.t, T: 0.6, up: 2, to: best || S.rc[0], D: 16 };
+        S.ph = "air";
+        S.qb.has = 0;
+        S.qb.st = "threw";
+        S.qb.t0 = S.t;
+        S.thr = S.qb;
+        S.dump = 1;
+      }
+    },
+    after(S, dt) {
+      const c = S.car,
+        r = S.res;
+      for (const m of S.men) {
+        if (m === c) continue;
+        m.vx *= 1 - dt * 3;
+        m.vz *= 1 - dt * 3;
+        if (m.st !== "down" && m.st !== "blk") {
+          m.x += m.vx * dt;
+          m.z += m.vz * dt;
+        }
+      }
+      if (c && r) {
+        if (r.td) {
+          const u = Math.max(0, 1 - (S.ft || 0) * 0.75);
+          c.x += c.vx * u * dt * 0.6;
+          c.z = Math.min(S.g + 7, c.z + Math.max(3, c.vz) * u * dt);
+        } else if (S.spot != null && r.t !== "S") {
+          c.z += (S.spot - c.z) * Math.min(1, dt * 7);
+          c.x += c.vx * dt * Math.max(0, 0.4 - (S.ft || 0));
+        }
+      }
+      if (S.toss && S.ct - S.toss.t0 > 2) S.toss = null;
+      this.look(S);
+    },
+    // behind the ball, and never in a hurry to leave it
+    look(S, now) {
+      const tall = S.W < S.H,
+        c = S.ph === "run" || S.q != null ? S.car : null,
+        b = S.b;
+      let x, z;
+      if (S.flip) {
+        const e = c || (S.ph === "air" ? { x: b.px, z: b.pz } : S.tgt) || S.me;
+        z = -Math.max(S.me.z, Math.min(e.z, S.me.z + 14)) - (S.def === "blitz" ? 9.4 : tall ? 11.4 : 10.8);
+        x = -(S.me.x * 0.75 + e.x * 0.15);
+      } else if (S.ph === "air" || (S.q != null && !c && b)) {
+        const u = cl((S.t - b.t0) / b.T, 0, 1);
+        z = Math.max(S.cz, b.fz + (b.pz - b.fz) * u - 13);
+        x = (b.fx + (b.px - b.fx) * u) * 0.6;
+      } else if (c) {
+        z = Math.max(-17.5, c.z - (tall ? 13.5 : 11.5));
+        x = c.x * (tall ? 0.8 : 0.45);
+      } else {
+        const q = S.pa_ || S.qb;
+        z = tall ? -21.5 : -18;
+        x = q ? q.x * 0.35 : 0;
+      }
+      if (now) {
+        S.cz = z;
+        S.cx = x;
+        return;
+      }
+      const k = 1 - Math.exp(-(S.dt || 0.016) * (S.calm ? 9 : S.ph === "air" ? 5 : 4.2));
+      S.cz += (z - S.cz) * k;
+      S.cx += (x - S.cx) * k;
+    },
+    /* hands */
+    spot(S, X, Y) {
+      const d = (S.F * S.ch) / Math.max(24, Y - S.hor),
+        x = ((X - S.W / 2) * d) / S.F + S.cx,
+        z = S.cz + d;
+      return S.flip ? [-x, -z] : [x, z];
+    },
+    tap(S, X, Y) {
+      S.td = [X, Y, S.ct];
+      S.fl = [X, Y, S.ct];
+      const P = S.P;
+      if (S.flip) {
+        this.act(S, X, Y);
+        return this.drag(S, X, Y);
+      }
+      if (S.ph === "wait") return S.t > 0.35 && P.go(S);
+      if (P.tap && P.tap(S)) return;
+      if (S.ph === "pass") {
+        if (P.one && !S.pa_) return throwTo(S, P === BOOK.screen ? S.rb : P.to(S));
+        const i = this.who(S, X, Y);
+        if (i) throwTo(S, i);
+        else this.drag(S, X, Y);
+        return;
+      }
+      this.drag(S, X, Y);
+    },
+    who(S, X, Y) {
+      let b = null,
+        bd = Math.max(58, S.W * 0.1);
+      for (const r of S.rc || []) {
+        if (r.wait > 0) continue;
+        const [x, y, k] = pt(S, r.x, r.z),
+          d = hy(x - X, (y - S.mh * 0.45 * k - Y) * 0.75);
+        if (d < bd) {
+          bd = d;
+          b = r;
+        }
+      }
+      return b;
+    },
+    drag(S, X, Y) {
+      if (S.flip) {
+        const p = this.spot(S, X, Y - (S.keys ? 0 : S.H * 0.07));
+        S.tx = cl(p[0], -HW, HW);
+        S.tz = p[1];
+        S.key2 = 0;
+        return;
+      }
+      if (S.ph === "pass") {
+        if (S.fl && S.ct - S.fl[2] < 0.16 && S.fl[1] - Y > 70) return this.tuck(S);
+        const p = this.spot(S, X, Y);
+        S.slide = [cl(p[0], -HW + 1, HW - 1), p[1]];
+        return;
+      }
+      const c = S.car;
+      if (!c || S.ph !== "run") return;
+      const k = pt(S, c.x, c.z)[2];
+      if (S.auto && S.t < S.auto.t) return;
+      const x = S.cx + ((X - S.W / 2) / k) * 1.35;
+      if (c.wide && Math.abs(x - c.wide) > 4 && S.t > 0.5) c.wide = 0;
+      S.tx = cl(x, -HW - 1, HW + 1);
+      const f = S.fl;
+      if (!f || S.ct - f[2] > 0.13) S.fl = [X, Y, S.ct];
+      else if (Math.abs(X - f[0]) > Math.max(46, S.W * 0.1)) {
+        cutTo(S, X > f[0] ? 1 : -1);
+        S.fl = [X, Y, S.ct + 0.25];
+        S.td = null;
+      }
+    },
+    up(S) {
+      const t = S.td;
+      if (t && S.ph === "run" && !S.flip && S.ct - t[2] < 0.22 && S.fl && Math.abs(S.fl[0] - t[0]) < 16) cutTo(S, t[0] > sideX(S, S.car) ? 1 : -1);
+      S.slide = null;
+      S.td = null;
+    },
+    // Space, or a tap, on defense
+    act(S, X) {
+      const m = S.me;
+      if (S.def === "blitz" && S.bl) return BLITZ(S, X == null ? S.mv[0] || 0 : X < S.W / 2 ? 1 : -1);
+      if (S.t < 0.25 || S.cad > 0 || m.st === "blk" || m.st === "down" || m.st === "lunge") return;
+      if (S.ph === "air") {
+        if (S.leap == null) {
+          S.leap = S.t;
+          m.air = m.airT = 0.45;
+          sfx("cut");
         }
         return;
       }
-      const r = S.rows.find((r) => r.s === 1 && Math.abs(r.tx - (S.l - 2) * S.lw) < 0.3);
-      if (r && !r.bt) {
-        r.bt = 1;
-        if (R() < 0.25 + sk * 0.75) this.go(S, S.l > 2 ? -1 : S.l < 2 ? 1 : R() < 0.5 ? 1 : -1);
+      const c = S.car;
+      if (S.ph !== "run" || !c || S.ct - (S.hitc || -9) < 0.25) return;
+      const g = gapTo(m, c);
+      if (g > 4.6) return; // still running there
+      S.hitc = S.ct;
+      const t = 0.17,
+        x = c.x + c.vx * t - m.x,
+        z = c.z + c.vz * t - m.z,
+        L_ = hy(x, z) || 1,
+        v = cl(L_ / t, 6, 11);
+      m.vx = (x / L_) * v;
+      m.vz = (z / L_) * v;
+      m.st = "lunge";
+      m.t = 0.27;
+      m.dodge = 0;
+      sfx("cut");
+    },
+    key(S, k) {
+      const l = k === "ArrowLeft" || k === "a",
+        r = k === "ArrowRight" || k === "d",
+        u = k === "ArrowUp" || k === "w",
+        n = k === "ArrowDown" || k === "s";
+      if (k === "f" || k === "e") return power(S);
+      if (S.flip) {
+        // the screen is turned around, so left is right
+        if (l) S.mv[0] = 1;
+        if (r) S.mv[0] = -1;
+        if (u) S.mv[1] = -1;
+        if (n) S.mv[1] = 1;
+        if (l || r || u || n) S.key2 = 1;
+        if (S.bl && (l || r)) return BLITZ(S, S.mv[0]);
+        if (k === " " || k === "Enter") this.act(S);
+        return;
+      }
+      const P = S.P;
+      if (k === " " || k === "Enter") {
+        if (S.ph === "wait") return S.t > 0.35 && P.go(S);
+        if (P.tap && P.tap(S)) return;
+        if (S.ph === "pass" && P.one && !S.pa_) return throwTo(S, P === BOOK.screen ? S.rb : P.to(S));
+        if (S.ph === "run") return cutTo(S, S.dir);
+      }
+      if (S.ph === "pass" && k >= "1" && k <= "5") {
+        const a = this.order(S);
+        if (a[k - 1]) throwTo(S, a[k - 1]);
+        return;
+      }
+      if (u && S.ph === "pass") return this.tuck(S);
+      if (l || r) {
+        S.dir = l ? -1 : 1;
+        if (S.car && S.car.wide && Math.sign(S.car.wide) !== S.dir) S.car.wide = 0;
       }
     },
+    keyup(S, k) {
+      if (S.flip) {
+        if (/^(ArrowLeft|a|ArrowRight|d)$/.test(k)) S.mv[0] = 0;
+        if (/^(ArrowUp|w|ArrowDown|s)$/.test(k)) S.mv[1] = 0;
+        return;
+      }
+      if (S.dir === { ArrowLeft: -1, a: -1, ArrowRight: 1, d: 1 }[k]) {
+        S.dir = 0;
+        if (S.car) S.tx = S.car.x;
+      }
+    },
+    order: (S) => [...S.rc].filter((r) => !(r.wait > 0)).sort((a, b) => a.x - b.x),
+    bar: (S) => null,
+    fin: (S) => (S.end === "td" ? 1.7 : S.end === "N" ? 0.75 : 0.95),
+    bot: (S, sk) => BOT(S, sk),
   };
+
+  /* the edge rusher's fight with the tackle */
+  function BLITZ(S, s) {
+    if (S.cad > 0) {
+      // jumped before the ball moved: he has to stop and start again
+      if (!S.early) {
+        S.early = 1;
+        S.pop = "Too soon";
+      }
+      return;
+    }
+    const b = S.bl;
+    if (!b.off) {
+      b.off = S.t;
+      S.pop = S.early ? "" : S.t < 0.34 ? "Great jump" : S.t < 0.55 ? "Off the ball" : "Late";
+      b.need = (S.early || S.t > 0.55 ? 3 : S.t > 0.34 ? 2 : 1) + lv(S, 0, 1, 1);
+      if (!S.early && S.t < 0.34) S.gas = 99;
+      return;
+    }
+    if (S.t < b.stop || !s) return;
+    if (s === -b.lean) {
+      b.need--;
+      b.lean = -b.lean;
+      b.nx = S.t + 0.45;
+      if (b.need <= 0) {
+        const m = S.me;
+        shed(m);
+        m.st = "me";
+        m.x += s * 0.9;
+        S.bl = null;
+        S.aimd = 1;
+        S.tx = S.qb.x;
+        S.tz = S.qb.z;
+        S.pop = "By him";
+        S.beat++;
+        S.hint = "Get the quarterback";
+        sfx("cut");
+      } else S.pop = "Again";
+    } else {
+      b.stop = S.t + lv(S, 0.45, 0.6, 0.7);
+      S.pop = "He read it";
+      sfx("hit");
+    }
+  }
+  const DSET = {
+    base(S, play) {
+      S.play = play;
+      S.P = BOOK[play];
+      S.goal = 100 - S.g;
+      S.los = 0;
+      S.fd = S.ds < S.g ? -S.ds : null;
+      lineUp(S);
+    },
+    ready(S, m) {
+      S.me = m;
+      m.st = "me";
+      m.m = null;
+      S.tx = m.x;
+      S.tz = m.z;
+    },
+    hit(S) {
+      this.base(S, S.vr || "zone");
+      S.me = S.lb[0];
+      FIELD.kick(S);
+      this.ready(S, S.lb[0]);
+      S.lb[0].sp += 0.5;
+      // the other two linebackers are somebody else's problem
+      S.te.job = S.lb[S.te.x > 0 ? 2 : 1];
+      S.wr[2].job = S.lb[S.wr[2].x > 0 ? 2 : 1];
+      S.dl.forEach((d) => (d.hold += 0.5));
+      S.sf.forEach((d) => (d.open = 1));
+      S.df.forEach((d) => (d.wake = Math.min(d.wake, 0.62)));
+      if (S.vr === "sweep") {
+        S.lb[0].sp -= 0.5;
+        S.te.job = S.lb[0];
+      }
+      S.hint = "Find the ball";
+    },
+    blitz(S) {
+      this.base(S, S.vr || "pa");
+      const i = S.dirn > 0 ? 3 : 0,
+        m = S.dl[i];
+      S.me = m;
+      FIELD.kick(S);
+      S.me = m;
+      m.sp = Math.max(6.1, m.sp + 0.8);
+      m.hold = 99;
+      m.px = m.pz = 0;
+      S.tt = lv(S, 3.1, 2.7, 2.4);
+      // some of them see you coming, some of them never do
+      S.feel = hsh(S.seed, 37) < lv(S, 0.3, 0.45, 0.65) ? 1 : 0;
+      S.can = 0.95;
+      S.cad = 0.6 + hsh(S.seed, 31) * 1.3;
+      S.early = 0;
+      S.bl = { lean: hsh(S.seed, 32) < 0.5 ? -1 : 1, nx: 0.75, off: 0, need: 1, stop: 0 };
+      S.dl.forEach((d) => d !== m && (d.hold += 1.6));
+      S.hint = "Go when the ball moves";
+      S.hint2 = "Now";
+    },
+    cover(S) {
+      this.base(S, S.vr || "seam");
+      const i = hsh(S.seed, 33) < 0.5 ? 0 : 1,
+        m = S.cb[i],
+        r = S.wr[i];
+      S.me = m;
+      S.P.set(S);
+      S.qb.has = 1;
+      S.ph = "pass";
+      const a = ["post", "corner", "out", "dig", "curl", "slant", "fade"].filter((k) => S.g > 14 || !/post|corner/.test(k)),
+        k = a[Math.floor(hsh(S.seed, 34) * a.length)];
+      goOut(S, r, k);
+      S.rk = k;
+      S.tgt = r;
+      this.ready(S, m);
+      m.x = r.x * 0.94;
+      m.z = Math.min(4.2, S.g + 4);
+      S.tz = m.z;
+      m.sp += 0.35;
+      S.dl.forEach((d) => (d.hold += 1.2));
+      S.tt = { slant: 1.25, curl: 1.75, out: 1.7, dig: 2, post: 2.5, corner: 2.5, fade: 2.4 }[k] + hsh(S.seed, 35) * 0.3;
+      S.can = 0.6;
+      S.hint = "Stay on his hip";
+    },
+    spy(S) {
+      this.base(S, "scram");
+      S.me = S.lb[0];
+      FIELD.kick(S);
+      this.ready(S, S.lb[0]);
+      S.lb[0].sp += 0.55;
+      const q = S.qb;
+      q.dance = 1.1 + hsh(S.seed, 36) * 1.4;
+      q.pow = (q.pow || 0) + lv(S, 0, 0.2, 0.4);
+      q.sp = Math.max(q.sp, 6.7);
+      S.dl.forEach((d, i) => {
+        d.hold = 3.4;
+        d.px = [-1, -0.4, 0.4, 1][i];
+        d.pz = -0.5;
+      });
+      S.lb.slice(1).forEach((d) => (d.wake = q.dance + 0.25));
+      [...S.cb, ...S.sf].forEach((d) => (d.wake = q.dance + 0.2));
+      S.sf.forEach((d) => (d.open = 1));
+      S.ol[2].job = S.lb[0];
+      S.ol[2].late = q.dance + 0.6;
+      S.hint = "Mirror him";
+    },
+    strip(S) {
+      this.base(S, "zone");
+      S.P = BOOK.open;
+      const n = S.dirn,
+        rec = S.call !== "run",
+        c = rec ? S.wr[n > 0 ? 1 : 0] : S.rb,
+        m = S.sf[n > 0 ? 1 : 0];
+      const z = Math.min(rec ? 5 : 3.4, S.g * 0.35);
+      S.ph = "run";
+      S.ran = 1;
+      S.caught = rec ? 1 : 0;
+      c.x = n * 3.2;
+      c.z = z;
+      c.en = 0.86;
+      c.tx = c.x;
+      S.qb.st = "done";
+      carry(S, c);
+      c.pow = lv(S, 0.2, 0.4, 0.42);
+      c.sp += lv(S, -0.4, -0.15, 0.05);
+      c.dod = lv(S, 0, 0, 1);
+      S.arm = hsh(S.seed, 38) < 0.5 ? -1 : 1;
+      this.ready(S, m);
+      m.x = -n * (3.4 + hsh(S.seed, 39) * 2.4);
+      m.z = z + 1.2 + hsh(S.seed, 40) * 2.4;
+      m.sp += 0.75;
+      S.dl.forEach((d, i) => lock(S.ol[i > 1 ? i + 1 : i], d, 4, (i - 1.5) * 0.4, 0.2));
+      S.lb.forEach((d, i) => {
+        d.x = [n * -1, -6, 7][i];
+        d.z = z - 2.4 - i;
+        d.wake = 0.2;
+        d.sp -= 0.5;
+      });
+      S.cb.forEach((d, i) => {
+        d.wake = 1.4;
+        S.wr[i].job = d;
+        d.z = z + 5;
+        S.wr[i].z = z + 3.6;
+      });
+      const o = S.sf[n > 0 ? 0 : 1];
+      o.x = 0;
+      o.z = Math.min(S.g + 4, z + 24);
+      o.wake = 1.6;
+      S.te.z = z + 2.5;
+      S.te.x = c.x - n * 1;
+      S.te.st = "done";
+      S.te.job = o;
+      S.df.forEach((d) => d.st === "set" && (d.st = "go"));
+      S.hint = "Run him down";
+    },
+  };
+  BOOK.open = { n: "Open field", f: "run", set() {} };
+
+  /* bringing a kick back */
+  const RET = {
+    set(S) {
+      S.P = BOOK.open;
+      S.goal = S.g;
+      S.los = null;
+      S.fd = null;
+      lineUp(S);
+      const r = S.rb,
+        ko = S.ko;
+      r.x = (hsh(S.seed, 41) - 0.5) * 8;
+      r.z = 0;
+      S.ph = "run";
+      S.ran = 1;
+      carry(S, r);
+      r.en = 0.25;
+      r.has = 1;
+      S.air0 = 0.5;
+      S.ball0 = 0;
+      S.qb.has = 0;
+      S.tx = r.x;
+      // coverage: two waves and a safety, faster the harder the game
+      const z1 = ko ? 14 : 7.5,
+        W1 = [-10.5, -6.4, -2.2, 2.2, 6.4, 10.5];
+      S.df.forEach((d, i) => {
+        d.st = "go";
+        d.rd = d.wake = 0;
+        d.sp = Math.max(d.sp, 6) + (i < 4 ? 0.6 : 0);
+        if (i < 6) {
+          d.x = W1[i] + (hsh(S.seed, 50 + i) - 0.5) * 2;
+          d.z = z1 + (hsh(S.seed, 60 + i) - 0.5) * 4;
+        } else if (i < 9) {
+          d.x = [-7, 0.5, 7][i - 6] + (hsh(S.seed, 50 + i) - 0.5) * 3;
+          d.z = z1 + (ko ? 13 : 10) + hsh(S.seed, 60 + i) * 4;
+        } else {
+          d.x = (i - 9.5) * 7;
+          d.z = z1 + 26 + (i - 9) * 7;
+        }
+      });
+      const f = lv(S, 0, 1, 2);
+      // eight blockers, not enough for everybody
+      const bl = [...S.ol, S.qb, S.te, ...S.wr];
+      bl.forEach((b, i) => {
+        b.st = "done";
+        b.sp = Math.max(b.sp, 5.6);
+        const j = i < 6 ? i : i;
+        const d = S.df[j];
+        b.job = i < 6 && i === Math.floor(hsh(S.seed, 44) * 6) ? null : i < 9 - f ? d : null;
+        b.x = d ? d.x * 0.8 : 0;
+        b.z = Math.max(4, (d ? d.z : 10) - (i < 6 ? 6 : 8));
+        b.n = nums(null, i + 20);
+      });
+      S.hint = "Follow your blocks";
+    },
+  };
+
+  /* A stand-in player for tests. sk 0 to 1: how late he sees things and how often he gets one wrong. He knows only what is on the screen. */
+  function BOT(S, sk) {
+    if (S.q != null) return;
+    const B = S.bq || (S.bq = { q: [], lane: 0, late: 0.04 + (1 - sk) * 0.44, bad: (1 - sk) * 0.34 }),
+      then = (f, k = 1) => B.q.push([S.t + B.late * k * (0.85 + R() * 0.3), f]);
+    for (let i = 0; i < B.q.length; i++)
+      if (S.t >= B.q[i][0]) {
+        const f = B.q.splice(i--, 1)[0][1];
+        f();
+        if (S.q != null) return;
+      }
+    if (S.cad > 0) return;
+    if (S.chg && !S.fired && (S.car === S.me || S.flip) && S.ph === "run" && S.t > 0.9 && R() < 0.02) power(S);
+    if (S.flip) return BOTD(S, sk, B, then);
+    if (S.ph === "wait" && !B.w && (S.P === BOOK.fake ? S.t > 0.9 : near2(S) < 3.4)) {
+      B.w = 1;
+      then(() => S.ph === "wait" && S.P.go(S));
+    }
+    if (S.ph === "mesh" && !B.w && (S.lb.some((d) => gapTo(d, S.rb) < 4) || S.rb.z > -2)) {
+      B.w = 1;
+      then(() => S.P.tap(S));
+    }
+    if (S.P === BOOK.option && !S.pitch && !B.w && S.t > S.tk_ + 0.1) {
+      B.w = 1;
+      if ((S.takes === "qb") !== R() < B.bad * 0.6) then(() => S.ph === "run" && S.P.tap(S));
+    }
+    if (S.ph === "pass") {
+      if (S.P.one && !S.pa_) {
+        if (!B.w && (S.P === BOOK.dpass ? S.t > 0.4 : near2(S) < 3.4)) {
+          B.w = 1;
+          then(() => throwTo(S, S.P === BOOK.screen ? S.rb : S.pas2));
+        }
+        return;
+      }
+      if (S.t < S.can || S.t < (B.pt || 0)) return;
+      B.pt = S.t + 0.07;
+      let b = null,
+        v = near2(S) < 2.4 ? 0.7 : 1.15;
+      for (const r of S.rc) {
+        const k = room_(S, r);
+        if (k > 1.1) r.gs = r.gs || S.t;
+        else r.gs = 0;
+        const w = k + Math.min(0.6, r.z * 0.025);
+        if (k > (near2(S) < 2.4 ? 0.7 : 1.1) && r.z > 0 && w > v && (r.gs || near2(S) < 2.4)) {
+          v = w;
+          b = r;
+        }
+      }
+      if (b && !B.th) {
+        B.th = 1;
+        if (R() < B.bad * 0.7) b = S.rc[Math.floor(R() * S.rc.length)];
+        then(() => {
+          B.th = 0;
+          throwTo(S, b);
+        });
+      } else if (!b && near2(S) < 2.2 && !B.tk) {
+        B.tk = 1;
+        const go = R() < 0.5;
+        then(() => S.ph === "pass" && (go ? FIELD.tuck(S) : ditch(S)), 0.6);
+      }
+      return;
+    }
+    if (S.ph !== "run" || S.car !== S.me) return;
+    if (S.t > B.lane) {
+      B.lane = S.t + 0.12;
+      const c = S.car,
+        me = { x: c.x, z: c.z, aim: S.t < 1.1 && S.hole && !c.wide ? S.hole : null, bt: 0, dod: 0, vx: c.vx },
+        w = c.wide;
+      brain({ ...S, me: null }, me, 0.01);
+      if (!w) then(() => S.ph === "run" && !(S.auto && S.t < S.auto.t) && (S.tx = me.tx), 0.8);
+    }
+    for (const d of S.df)
+      if (d.warn && S.t - d.warn < 0.05 && !(d.bs > S.t - 0.8) && d.st !== "blk" && d.st !== "down") {
+        d.bs = S.t;
+        if (R() < B.bad) continue;
+        const c = S.car;
+        let s = d.x > c.x ? -1 : 1;
+        // not into the next man, not into the bench
+        const at_ = (q) => S.df.reduce((a, e) => a + (e !== d && e.st !== "down" && Math.abs(e.x - (c.x + q * 2.6)) < 1.6 && e.z - c.z > -0.5 && e.z - c.z < 4.5 ? 1 : 0), 0) + (Math.abs(c.x + q * 2.6) > HW - 1 ? 3 : 0) + (S.jh.length > 1 && S.jh[S.jh.length - 1] === q && S.jh[S.jh.length - 2] === q ? 0.8 * sk : 0);
+        if (at_(s) > at_(-s)) s = -s;
+        if (R() < B.bad * 0.5) s = -s;
+        then(() => S.ph === "run" && cutTo(S, s), 0.9);
+      }
+  }
+  function BOTD(S, sk, B, then) {
+    const m = S.me;
+    S.aimd = 1;
+    S.key2 = 0;
+    if (S.bl) {
+      if (!S.bl.off && !B.g) {
+        B.g = 1;
+        then(() => S.bl && BLITZ(S, 1));
+      } else if (S.bl && S.bl.off && !(B.n > S.t)) {
+        B.n = S.t + 0.3 + (1 - sk) * 0.3;
+        const l = S.bl.lean;
+        then(() => S.bl && BLITZ(S, R() < B.bad ? l : -l));
+      }
+      return;
+    }
+    if (S.t < B.lane) return;
+    B.lane = S.t + 0.06;
+    let x, z;
+    const c = S.car;
+    if (S.ph === "air") {
+      x = S.b.px;
+      z = S.b.pz;
+      if (S.leap == null && !B.lp && S.b.t0 + S.b.T - S.t < 0.3 + B.late) {
+        B.lp = 1;
+        const w = Math.max(0, S.b.t0 + S.b.T - S.t - 0.2) / Math.max(0.05, B.late);
+        then(() => S.ph === "air" && FIELD.act(S), Math.min(1.2, w) + (R() - 0.5) * (1 - sk));
+      }
+    } else if (c && S.ph === "run") {
+      const D = gapTo(m, c),
+        T_ = Math.min(1, D / 13);
+      x = c.x + c.vx * T_ * (0.6 + sk * 0.4);
+      z = c.z + c.vz * T_ * 1.1 + (S.def === "strip" ? 0 : 0.5);
+      if (S.def === "strip" && m.z < c.z + 2.5) x += S.arm * 0.9;
+      if (S.qb === c && c.dance > S.t) {
+        x = c.x + c.vx * 0.2;
+        z = 2.6;
+      }
+      if (D < 1.9 + (1 - sk) * 0.9 && !B.h && m.st === "me") {
+        B.h = 1;
+        then(() => {
+          B.h = 0;
+          if (S.ph === "run") FIELD.act(S);
+        }, 0.55);
+      }
+    } else if (S.def === "cover") {
+      x = S.tgt.x * 0.97;
+      z = Math.max(S.tgt.z + (S.tgt.z < 6 ? 1.6 : 0.6), 3.8);
+    } else if (S.def === "blitz") {
+      x = S.qb.x;
+      z = S.qb.z;
+    } else {
+      x = m.x;
+      z = m.z;
+    }
+    then(() => {
+      S.tx = x;
+      S.tz = z;
+    }, 0.9);
+  }
+
+  /* ---------- drawing a snap ---------- */
+  const glows = new Map();
+  // a soft round light, painted once per color
+  function glow(c, X, Y, r, col, a = 1, flat = 1) {
+    let g = glows.get(col);
+    if (!g) {
+      g = document.createElement("canvas");
+      g.width = g.height = 64;
+      const x = g.getContext("2d"),
+        q = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+      q.addColorStop(0, col);
+      q.addColorStop(0.45, col + "66");
+      q.addColorStop(1, col + "00");
+      x.fillStyle = q;
+      x.fillRect(0, 0, 64, 64);
+      glows.set(col, g);
+    }
+    c.globalAlpha = a;
+    c.drawImage(g, X - r, Y - r * flat, r * 2, r * 2 * flat);
+    c.globalAlpha = 1;
+  }
+  const decals = new Map();
+  // the mark of a power, painted from its svg once
+  function decal(k) {
+    let d = decals.get(k);
+    if (d) return d;
+    d = document.createElement("canvas");
+    d.width = d.height = 96;
+    const c = d.getContext("2d"),
+      i = ICON[k];
+    c.scale(2, 2);
+    c.fillStyle = "rgba(16,22,30,.82)";
+    c.beginPath();
+    c.arc(24, 24, 23, 0, TAU);
+    c.fill();
+    c.lineWidth = 2;
+    c.strokeStyle = i[0];
+    c.stroke();
+    c.lineCap = c.lineJoin = "round";
+    c.translate(5, 5);
+    c.scale(0.79, 0.79);
+    if (i[1]) {
+      c.fillStyle = "#f3efe4";
+      c.fill(new Path2D(i[1]));
+    }
+    if (i[2]) {
+      c.lineWidth = 3;
+      c.strokeStyle = i[0];
+      c.stroke(new Path2D(i[2]));
+    }
+    decals.set(k, d);
+    return d;
+  }
+  // grass and chalk thrown up by a hit
+  function turfUp(S, x, z, n, v = 220) {
+    const [X, Y] = pt(S, x, z, 0.4);
+    if (Y > S.H + 60 || Y < 0) return;
+    burst(S, X, Y, n, ["#d9dfcb", "#7f9464", "#f4f4ee", "#4d6a3a"], v);
+  }
+  function mark(S, c, x, z, r, col, lw, v = 1) {
+    const [X, Y, k] = pt(S, x, z);
+    if (Y > S.H + 40) return;
+    c.save();
+    c.translate(X, Y);
+    c.scale(1, 0.42);
+    c.lineWidth = lw + 3;
+    c.strokeStyle = "rgba(8,14,10,.4)";
+    c.beginPath();
+    c.arc(0, 0, r * k, 0, TAU);
+    c.stroke();
+    c.lineWidth = lw;
+    c.strokeStyle = col;
+    c.beginPath();
+    c.arc(0, 0, r * k, -Math.PI / 2, -Math.PI / 2 + TAU * v);
+    c.stroke();
+    c.restore();
+  }
+  // How each man looks right now.
+  function body(S, c, m) {
+    const [X, Y, k] = pt(S, m.x, m.z);
+    if (k <= 0 || k > 90 || Y > S.H + 260 || Y < S.hor) return;
+    const h = S.mh * k * (m.ps === 4 || m.ps === 5 ? 1.03 : m.ps === 1 || m.ps === 2 ? 0.98 : 1),
+      K = m.s ? S.kit.def : S.kit.off,
+      fin = S.q != null,
+      ft = S.ft || 0,
+      vz = S.flip ? -m.vz : m.vz,
+      vx = S.flip ? -m.vx : m.vx,
+      v = hy(vx, vz),
+      home = (m.s === 0) !== !!S.flip,
+      me = m === S.me && !fin;
+    if (v > 1.6 && Math.abs(vz) > 0.8) m.bk = vz > 0 ? 1 : 0;
+    const b = m.st === "blk" || m.bk == null || v < 0.7 ? (home ? 1 : 0) : m.bk;
+    m.ph = (m.ph || m.i) + v * (S.dt || 0) * 2.1;
+    let p = "run",
+      o = { k: K, n: m.n, sk: m.sk, b, a: m.ph, look: 0 };
+    const still = S.t < 0.04 || S.cad > 0 || S.phase === "ready" || S.phase === "set";
+    if (still && !S.ret) p = m === S.qb && !S.pa_ ? "qb" : m.ps === 1 ? "set" : "set";
+    else if (m.st === "down") p = m.dv && ft < 0.3 ? "dive" : "down";
+    else if (m.st === "blk") p = "block";
+    else if (m.st === "lunge") p = "dive";
+    else if (m.st === "ice") p = "set";
+    else if (S.res && S.res.td && m === S.car && ft > 0.75) p = "cheer";
+    else if (S.ph === "air" && S.b.to === m && S.b.t0 + S.b.T - S.t < 0.24) p = "reach";
+    else if (m.st === "threw" && S.t - m.t0 < 0.45) {
+      p = "throw";
+      o.v = cl((S.t - m.t0) * 7, 0.2, 1);
+    } else if (m.has && m.st !== "car" && (S.ph === "pass" || S.ph === "wait")) {
+      p = S.t < S.turned ? "carry" : S.P === BOOK.statue ? "throw" : "qb";
+      if (S.t < S.turned) o.b = 0;
+      if (p === "throw") o.v = 0.2;
+    } else if (S.ret && m === S.car && S.t < S.air0) p = "reach";
+    else if (m.has) p = "carry";
+    else if (v < 0.7) p = "stand";
+    if (p === "dive" || p === "down") o.d = m.dd || (m.dd = vx < 0 ? -1 : 1);
+    else m.dd = 0;
+    o.p = p;
+    o.ball = m.has && !S.toss && p !== "down" && !(S.ret && S.t < S.air0 * 0.8) && !(m === S.car && S.res && /N|F/.test(S.res.t));
+    if (p === "run" || p === "carry") o.lean = cl(vx * 0.03, -0.26, 0.26);
+    if (m === S.car && S.jt > 0) o.lean = (S.flip ? -1 : 1) * S.jd * 0.38;
+    if (S.bl && m === S.ol[S.me.i === S.dl[3].i ? 4 : 0]) o.lean = -S.bl.lean * 0.2;
+    let up = 0;
+    if (m.air > 0 && m.airT) up = Math.sin((1 - m.air / m.airT) * Math.PI) * (m === S.me && S.flip ? 34 : 62);
+    if (up) o.up = up;
+    // powers: light on the ground, speed behind him, never a costume
+    const lit = m === S.fxm && S.ct - S.fxt < 4 ? cl(1 - (S.ct - S.fxt - 2.6) / 1.4, 0, 1) : 0,
+      col = S.fxk && ICON[S.fxk] ? ICON[S.fxk][0] : "#ffffff";
+    if (lit > 0) glow(c, X, Y - h * 0.08, h * 0.95, col, 0.6 * lit, 0.42);
+    if (me) {
+      c.save();
+      c.translate(X, Y);
+      c.scale(1, 0.36);
+      c.lineWidth = Math.max(2.5, k * 0.13);
+      c.strokeStyle = "rgba(255,255,255,.92)";
+      c.beginPath();
+      c.arc(0, 0, k * 0.95, 0, TAU);
+      c.stroke();
+      c.restore();
+    }
+    if (m === S.car && !S.calm && v > 5.4 && (lit > 0 || (m === S.me && v > 7.4)) && p === "carry") {
+      // where he just was
+      const n = lit > 0 ? 4 : 2;
+      for (let i = n; i > 0; i--) {
+        c.globalAlpha = (lit > 0 ? 0.24 : 0.12) * (1 - i / (n + 1));
+        man(c, X - vx * i * 0.03 * k, Y + vz * i * 0.03 * k * 0.5, h, { k: K, b, p, a: m.ph - i * 0.35, ns: 1, n: m.n });
+      }
+      c.globalAlpha = 1;
+    }
+    if (m.gh > 0) c.globalAlpha = 0.55;
+    if (m.st === "lunge" && m.met && !S.calm) {
+      c.globalAlpha = 0.5;
+      c.strokeStyle = ICON.meteor[0];
+      c.lineCap = "round";
+      for (let i = -1; i < 2; i++) {
+        c.lineWidth = k * (0.24 - Math.abs(i) * 0.08);
+        c.beginPath();
+        c.moveTo(X + i * k * 0.4, Y - h * 0.4);
+        c.lineTo(X + i * k * 0.4 - vx * k * 0.09, Y - h * 0.4 + vz * k * 0.05);
+        c.stroke();
+      }
+      c.globalAlpha = 1;
+    }
+    man(c, X, Y, h, o);
+    c.globalAlpha = 1;
+    if (m.st === "ice" || (m.quake > S.t && m.cold)) {
+      glow(c, X, Y - h * 0.45, h * 0.62, "#bfe6ff", 0.55, 1.1);
+      glow(c, X, Y, h * 0.6, "#e8f7ff", 0.8, 0.36);
+    }
+    return [X, Y, k, h];
+  }
+  const depthOf = (S, m) => (S.flip ? -m.z : m.z);
+  FIELD.draw = function (S, c) {
+    const t = S.t,
+      fin = S.q != null,
+      ft = S.ft || 0,
+      go = S.phase === "live" || fin;
+    if (S.fxk && S.fxd !== S.fxt) {
+      S.fxd = S.fxt;
+      S.fxm = S.ph === "run" && !S.flip ? S.car : S.me;
+      turfUp(S, S.fxm.x, S.fxm.z, 12, 190);
+    }
+    if (S.ph === "air" && S.fxm === S.qb && S.b) S.fxm = S.b.to;
+    // the ground first: cracks, pickups, rings
+    if (S.qk) {
+      const u = S.ct - S.qk.t,
+        [X, Y, k] = pt(S, S.qk.x, S.qk.z),
+        r = Math.min(1, u * 3.4) * 7.5 * k;
+      c.save();
+      c.translate(X, Y);
+      c.scale(1, 0.42);
+      c.globalAlpha = cl(2.2 - u, 0, 1);
+      c.strokeStyle = "rgba(58,44,26,.6)";
+      c.lineCap = "round";
+      for (let i = 0; i < 9; i++) {
+        const a = (i / 9) * TAU + hsh(i, S.seed) * 0.5;
+        c.lineWidth = k * 0.09;
+        c.beginPath();
+        c.moveTo(0, 0);
+        for (let j = 1; j < 5; j++) c.lineTo(Math.cos(a + (hsh(i, j) - 0.5) * 0.4) * r * (j / 4), Math.sin(a + (hsh(i, j) - 0.5) * 0.4) * r * (j / 4));
+        c.stroke();
+      }
+      if (u < 0.6) {
+        c.lineWidth = k * 0.5 * (1 - u / 0.6);
+        c.strokeStyle = "rgba(222,214,190,.8)";
+        c.beginPath();
+        c.arc(0, 0, r, 0, TAU);
+        c.stroke();
+      }
+      c.restore();
+      c.globalAlpha = 1;
+    }
+    if (S.wallT && S.fxk === "wall" && !fin) {
+      const a = pt(S, -4.6, 1.5),
+        b = pt(S, 4.6, 1.5);
+      c.globalAlpha = 0.55;
+      c.strokeStyle = ICON.wall[0];
+      c.lineWidth = 7;
+      c.beginPath();
+      c.moveTo(a[0], a[1]);
+      c.lineTo(b[0], b[1]);
+      c.stroke();
+      c.globalAlpha = 1;
+    }
+    for (const p of S.pk) {
+      const [X, Y, k] = pt(S, p.x, p.z);
+      if (Y > S.H + 20 || Y < S.wy || k < 6) continue;
+      const g = p.got ? S.ct - p.got : 0;
+      if (g > 0.35) continue;
+      const r = k * 1.05 * (1 + g * 3),
+        col = ICON[p.k][0];
+      glow(c, X, Y, r * (2 + Math.sin(S.ct * 5) * 0.15), col, (1 - g / 0.35) * 0.75, 0.45);
+      c.globalAlpha = 1 - g / 0.35;
+      c.drawImage(decal(p.k), X - r, Y - r * 0.46, r * 2, r * 0.92);
+      if (k > 12 && !p.got) {
+        c.font = font(cl(k * 0.72, 13, 22), 800);
+        c.textAlign = "center";
+        c.textBaseline = "top";
+        c.lineWidth = 3;
+        c.strokeStyle = "rgba(8,14,10,.7)";
+        c.strokeText(PW[p.k].s, X, Y + r * 0.5);
+        c.fillStyle = "#fff";
+        c.fillText(PW[p.k].s, X, Y + r * 0.5);
+      }
+      c.globalAlpha = 1;
+    }
+    if (go && !fin && S.ph === "run" && !S.flip && t < 1 && S.hole && S.diff < 2) {
+      // Easy and Medium show where the line is winning
+      const [X, Y, k] = pt(S, S.hole, 0.9);
+      glow(c, X, Y, k * 2.1, "#ffe9a3", 0.55 * (1 - t), 0.4);
+    }
+    if (go && !fin && S.rc && !S.flip && S.ph === "pass" && !(S.P.one && !S.pa_) && t > (S.turned || 0)) {
+      if (!(S.rt_ > t - 0.05 && S.rt_ <= t)) {
+        S.rt_ = t;
+        for (const r of S.rc) r.op = t < S.can - 0.1 ? 0 : cl((room_(S, r) - 0.2) / 0.95, 0, 1);
+      }
+      for (const r of S.rc) {
+        if (r.wait > 0) continue;
+        r.ow = (r.ow || 0) + ((r.op || 0) - (r.ow || 0)) * 0.3;
+        const o = r.ow;
+        mark(S, c, r.x, r.z, o > 0.92 ? 1.6 : 1.35, o > 0.92 ? "#ffd21f" : o > 0.45 ? "#f4f4ee" : "rgba(244,244,238,.55)", o > 0.92 ? 6 : 3.5, Math.max(0.06, o));
+      }
+    }
+    if (S.ph === "air" && !fin) {
+      const u = cl((t - S.b.t0) / S.b.T, 0, 1);
+      mark(S, c, S.b.px, S.b.pz, 1.9 - u * 0.8, "#ffd21f", 5);
+    }
+    if (go && !fin && S.ph === "run")
+      for (const d of S.df)
+        if (!S.flip && d.st !== "down" && d.st !== "blk" && (d.st === "lunge" || (d.warn && t - d.warn < 0.1))) mark(S, c, d.x, d.z, 1.15, d.st === "lunge" ? "#ff4b3a" : "#ffb39f", d.st === "lunge" ? 6 : 4);
+    if (S.flip && !fin && S.ph === "run" && S.car && gapTo(S.me, S.car) < 5) {
+      const g = gapTo(S.me, S.car);
+      mark(S, c, S.car.x, S.car.z, 1 + Math.max(0, g - 1.4) * 0.55, g < 1.9 ? "#ffd21f" : "#f4f4ee", g < 1.9 ? 6 : 4);
+    }
+    if (S.flip && S.ph !== "run" && !S.bl && S.def === "blitz" && !fin) mark(S, c, S.qb.x, S.qb.z, 1.5, "#ffd21f", 5);
+    if (S.flip && S.def === "cover" && S.ph === "pass" && !fin) mark(S, c, S.tgt.x, S.tgt.z, 1.4, "#f4f4ee", 4);
+    // decoys
+    if (S.cl)
+      for (const q of S.cl) {
+        const [X, Y, k] = pt(S, q.x, q.z);
+        c.globalAlpha = 0.5 * cl(S.clT, 0, 1);
+        if (Y > S.hor) man(c, X, Y, S.mh * k, { k: S.flip ? S.kit.def : S.kit.off, n: q.n, sk: q.sk, b: 1, p: "carry", a: S.ct * 14, lean: q.vx * 0.03 });
+        c.globalAlpha = 1;
+      }
+    // the men, far to near
+    const L_ = S.ord && S.ord.length === S.men.length && S.ord[0].i0 === S.men[0] ? S.ord : (S.ord = S.men.slice());
+    L_.sort((a, b) => depthOf(S, b) - depthOf(S, a));
+    for (const m of L_) body(S, c, m);
+    // numbers for a keyboard
+    if (S.keys && go && !fin && S.ph === "pass" && !S.flip && !(S.P.one && !S.pa_)) {
+      const a = this.order(S);
+      a.forEach((r, i) => {
+        const [X, Y, k] = pt(S, r.x, r.z);
+        word(c, String(i + 1), X, Y + k * 0.7, Math.max(15, k * 0.8));
+      });
+    }
+    if (S.def === "strip" && S.car && !fin) {
+      const [X, Y, k] = pt(S, S.car.x + S.arm * 0.85, S.car.z, 2);
+      glow(c, X, Y, k * 1.5, "#ffd21f", 0.7 + Math.sin(S.ct * 8) * 0.2);
+      pig(c, X, Y, k * 0.42, 0.3);
+    }
+    this.ball(S, c, fin, ft);
+    if (S.armd && S.ct - S.armd[1] < 0.26) {
+      const u = 1 - (S.ct - S.armd[1]) / 0.26,
+        m = S.flip ? S.me : S.car || S.me,
+        a = pt(S, m.x, m.z, 2.3),
+        b = pt(S, S.armd[0].x, S.armd[0].z, 2.2);
+      c.globalAlpha = u * 0.8;
+      c.strokeStyle = "#fff3cf";
+      c.lineCap = "round";
+      c.lineWidth = a[2] * 0.34 * u;
+      c.beginPath();
+      c.moveTo(a[0], a[1]);
+      c.lineTo(b[0], b[1]);
+      c.stroke();
+      c.globalAlpha = 1;
+    }
+    if (S.bump) {
+      turfUp(S, S.bx, S.bz, Math.round(6 + 14 * S.bump));
+      S.shake = Math.max(S.shake || 0, 0.12 + 0.16 * S.bump);
+      S.bump = 0;
+      sfx("hit");
+    }
+    if (S.jt > 0 && S.jt > 0.16 && S.car) turfUp(S, S.car.x, S.car.z, 2, 120);
+    // time running differently for everybody else: cooler light, dark edges
+    if ((S.stopT > 0 || S.slowT > 0) && !fin) {
+      const a = S.stopT > 0 ? 0.34 : 0.2;
+      c.fillStyle = `rgba(196,214,232,${a * 0.5})`;
+      c.fillRect(-20, -20, S.W + 40, S.H + 40);
+      const g = c.createRadialGradient(S.W / 2, S.H * 0.6, Math.min(S.W, S.H) * 0.3, S.W / 2, S.H * 0.6, Math.max(S.W, S.H) * 0.7);
+      g.addColorStop(0, "rgba(10,18,34,0)");
+      g.addColorStop(1, `rgba(10,18,34,${a * 1.6})`);
+      c.fillStyle = g;
+      c.fillRect(-20, -20, S.W + 40, S.H + 40);
+    }
+    // the fight with the tackle: which way he is leaning
+    if (S.bl && S.bl.off && !fin && go) {
+      const w = -S.bl.lean, // world side that is open
+        d = S.flip ? -w : w,
+        [X, Y, k] = pt(S, S.me.x, S.me.z);
+      arrow(c, X + d * k * 1.9, Y - k * 1.4, k * 0.8, d, "#ffd21f");
+    }
+  };
+  // The ball when nobody is holding it.
+  FIELD.ball = function (S, c, fin, ft) {
+    const b = S.b;
+    if (S.toss) {
+      const o = S.toss,
+        u = (S.t - o.t0) / o.T;
+      if (u >= 1 || fin) S.toss = null;
+      else {
+        const [X, Y, k] = pt(S, o.a.x + (o.b.x - o.a.x) * u, o.a.z + (o.b.z - o.a.z) * u, 2.4 + Math.sin(u * Math.PI) * 1.2);
+        pig(c, X, Y, k * 0.42, S.ct * 12);
+      }
+    }
+    if (S.ret && S.t < S.air0 * 0.8 && S.phase === "live") {
+      const [X, Y, k] = pt(S, S.car.x, S.car.z, 4 + (S.air0 * 0.8 - S.t) * 26);
+      pig(c, X, Y, k * 0.42, S.ct * 9);
+    }
+    if (b && S.ph === "air") {
+      const u = cl((S.t - b.t0) / b.T, 0, 1),
+        at_ = (v) => pt(S, b.fx + (b.px - b.fx) * v, b.fz + (b.pz - b.fz) * v, high(b, v));
+      if (!fin || (S.res && S.res.t !== "I" && ft < 0.45)) {
+        if (!fin) {
+          if (S.las_) {
+            const p = at_(0),
+              q = at_(u);
+            c.strokeStyle = "rgba(255,226,170,.85)";
+            c.lineWidth = Math.max(3, q[2] * 0.22);
+            c.lineCap = "round";
+            c.beginPath();
+            c.moveTo(p[0], p[1]);
+            c.lineTo(q[0], q[1]);
+            c.stroke();
+          } else if (!S.calm)
+            for (let i = 6; i > 0; i--) {
+              const v = u - i * 0.04;
+              if (v < 0) continue;
+              const [X, Y, k] = at_(v);
+              c.fillStyle = `rgba(255,244,214,${0.34 - i * 0.045})`;
+              c.beginPath();
+              c.arc(X, Y, k * 0.22, 0, TAU);
+              c.fill();
+            }
+          if (S.mag && u > 0.6) {
+            const r = b.to,
+              q = pt(S, r.x, r.z, 3);
+            for (let i = 0; i < 3; i++) {
+              c.globalAlpha = 0.5 - i * 0.14;
+              c.strokeStyle = ICON.magnet[0];
+              c.lineWidth = 3;
+              c.beginPath();
+              c.arc(q[0], q[1], q[2] * (0.8 + i * 0.7 - (S.ct * 3) % 0.7), 0, TAU);
+              c.stroke();
+            }
+            c.globalAlpha = 1;
+          }
+          const [X, Y, k] = at_(u),
+            g = pt(S, b.fx + (b.px - b.fx) * u, b.fz + (b.pz - b.fz) * u);
+          c.fillStyle = "rgba(6,14,8,.35)";
+          c.beginPath();
+          c.ellipse(g[0], g[1], g[2] * 0.4, g[2] * 0.15, 0, 0, TAU);
+          c.fill();
+          pig(c, X, Y, Math.max(5, k * 0.42), -0.8 + Math.sin(S.ct * 38) * 0.1);
+        } else {
+          const q = S.bd || { x: b.px, z: b.pz },
+            [X, Y, k] = pt(S, q.x + ft * 2.4, q.z - ft * 1.5, Math.max(0.2, 3.4 + ft * 3 - ft * ft * 26));
+          pig(c, X, Y, k * 0.42, ft * 14);
+        }
+      }
+    }
+    if (fin && S.res && S.res.t === "F") {
+      const m = S.car,
+        [X, Y, k] = pt(S, m.x + 0.8 + ft * 2.6, m.z + ft, 0.3 + Math.abs(Math.sin(ft * 6)) * 1.6 * Math.max(0, 1 - ft * 0.6));
+      pig(c, X, Y, k * 0.42, ft * 9);
+    }
+  };
+  SC.play = SC.stop = SC.ret = SC.how = FIELD;
 
   SC.kick = {
     how: "Tap once to set your aim, leaning into the wind. Tap again when the power bar is in the gold.",
@@ -2195,12 +4591,15 @@ const ARCADE = (() => {
     init(S) {
       const k = cl((S.r.k - 70) / 25, -0.8, 0.9),
         w = { wind: 1, rain: 0.55, snow: 0.7, cold: 0.45 }[S.wxk] || 0.38;
-      S.cz = -14.5;
-      S.pz = 15 + cl(S.dist - 20, 0, 45) * 0.34;
+      S.cz = -14.5 * cl(1 + (S.g - 6) / 42, 1, 1.9) ** 0.9;
+      S.pz = S.g + 10; // the posts are where the posts are
       S.wind = (hsh(S.seed, 3) * 1.4 + 0.5) * w * (hsh(S.seed, 4) < 0.5 ? -1 : 1);
       S.mph = Math.max(1, Math.round(Math.abs(S.wind) * 15));
       S.drift = S.wind * (0.7 + S.dist / 55) * 1.9;
       S.om = lv(S, 1.75, 2.2, 2.7) * (1 - k * 0.14);
+      // farther out the same small mistake is a bigger miss
+      S.amp = 3.6 + S.dist * 0.06;
+      S.om *= 0.8 + S.dist * 0.006;
       S.gz = cl(0.42 + S.dist * 0.0085, 0.55, 0.93);
       S.gw = lv(S, 0.1, 0.078, 0.06) * (1 + k * 0.3) * (1.25 - S.dist / 160);
       S.pv = lv(S, 0.95, 1.2, 1.45);
@@ -2212,7 +4611,7 @@ const ARCADE = (() => {
     step(S, dt) {
       if (S.q != null) return;
       if (S.ph === "aim") {
-        S.aim = Math.sin(S.t * S.om - 1.2) * 5.4;
+        S.aim = Math.sin(S.t * S.om - 1.2) * S.amp;
         if (S.t > 6) this.go(S);
       } else {
         const u = (S.t - S.pt) * S.pv;
@@ -2235,7 +4634,12 @@ const ARCADE = (() => {
       const a = e < 0.28 ? 1 : cl(1 - (e - 0.28) / 0.75, 0, 1),
         b = p < 1 ? 1 : cl(1 - (p - 1) / 2.2, 0, 1);
       S.q = cl(a * 0.55 + b * 0.45 - (a < 0.25 || b < 0.15 ? 0.2 : 0), 0, 1);
-      S.x1 = S.aim + S.drift;
+      // too much leg pulls it wide, too little never gets there
+      const off = S.pow - S.gz;
+      S.x1 = (S.aim + S.drift) * (1 + Math.max(0, off - S.gw) * 4);
+      S.short = off < -S.gw * (S.dist > 45 ? 1.1 : S.dist > 32 ? 1.5 : 2.4);
+      S.made = Math.abs(S.x1) < 3.2 && !S.short;
+      S.q = S.made ? Math.max(0.72, S.q) : Math.min(0.5, S.q);
       S.word = S.q > 0.9 ? "Pure" : S.q > 0.6 ? "Solid" : S.q > 0.35 ? "Off the side" : "Shanked";
       sfx("kick");
     },
@@ -2251,7 +4655,7 @@ const ARCADE = (() => {
         ft = S.ft || 0,
         [PX, PY, pk, phw] = posts(S, c, S.pz),
         P_ = [];
-      const good = S.out && S.out.pts[S.out.o] === 3;
+      const good = S.made;
       if (!fin) {
         // where the aim points on the posts
         const X = PX + S.aim * pk,
@@ -2280,7 +4684,7 @@ const ARCADE = (() => {
         c.lineWidth = 4;
         c.strokeStyle = S.ph === "aim" ? "#fff" : "#ffd21f";
         T_();
-        if (S.pw === "eye") ringUp(c, PX - S.drift * pk, y, 21);
+        if (S.eye) ringUp(c, PX - S.drift * pk, y, 21);
       }
       // the front line, theirs and ours, small and low so the posts stay clear
       const cl_ = ease((S.kt || 0) * 3);
@@ -2338,23 +4742,17 @@ const ARCADE = (() => {
       else {
         const u = ft / 1.05,
           block = S.out && !good && /block/i.test(S.out.tx);
-        const xT = good
-            ? cl(S.x1, -2.2, 2.2)
-            : S.q > 0.62
-              ? Math.sign(S.x1 || S.wind) * 3.3
-              : Math.abs(S.x1) > 3.6
-                ? S.x1
-                : Math.sign(S.x1 || S.wind) * 4.8,
-          doink = !good && S.q > 0.62;
+        const xT = good || S.short ? S.x1 : Math.abs(S.x1) < 3.75 ? Math.sign(S.x1) * 3.3 : S.x1,
+          doink = !good && !S.short && Math.abs(S.x1) < 3.75;
         if (u < 1.35 && !(doink && u > 1.32)) {
           const v = Math.min(u, doink ? 1 : 1.3),
             back = doink && u > 1 ? (u - 1) * 2 : 0,
-            z = S.pz * v - back * 9,
+            z = S.pz * v * (S.short ? 0.82 : 1) - back * 9,
             x = xT * v * (0.55 + 0.45 * v) + back * Math.sign(xT) * 4,
-            y = Math.max(0.3, 0.5 + 13 * v - (doink ? 6.4 : 7) * v * v - back * back * 24);
+            y = Math.max(0.3, 0.5 + 15 * v - (S.short ? 14 : doink ? 8 : 7.5) * v * v - back * back * 24);
           for (let i = 6; i > 0 && !S.calm; i--) {
             const w = Math.max(0, v - i * 0.03),
-              [X, Y, k] = at(S, xT * w * (0.55 + 0.45 * w), S.pz * w, 0.5 + 13 * w - 7 * w * w);
+              [X, Y, k] = at(S, xT * w * (0.55 + 0.45 * w), S.pz * w * (S.short ? 0.82 : 1), 0.5 + 15 * w - (S.short ? 14 : 7.5) * w * w);
             c.fillStyle = `rgba(255,225,120,${0.42 - i * 0.055})`;
             c.beginPath();
             c.arc(X, Y, Math.max(3, k * 0.3), 0, TAU);
@@ -2374,7 +4772,7 @@ const ARCADE = (() => {
       }
       // wind sock and the power bar
       const wx = S.W / 2,
-        wy = S.H * 0.045 + 18,
+        wy = 76, // right under the line that says what to do
         wd = S.wind > 0 ? 1 : -1;
       c.fillStyle = "rgba(8,12,18,.82)";
       c.beginPath();
@@ -2404,6 +4802,10 @@ const ARCADE = (() => {
         c.fillRect(x - 9, y + bh * (1 - S.pow) - 3, bw + 18, 6);
       }
     },
+    pow(S, k) {
+      if (k === "light") S.slowT = 6;
+      if (k === "icev") S.eye = 1;
+    },
     fin: () => 1.75,
     bot(S, sk) {
       const j = (S.jit = S.jit == null ? (R() - 0.5) * 2 * (1 - sk) : S.jit);
@@ -2420,517 +4822,166 @@ const ARCADE = (() => {
     c.stroke();
   };
 
-  SC.stop = {
-    how: "Watch where the ball goes and tap that side: left, middle or right. Then tap again when the ring closes on him.",
-    keys: "Left, down and right arrows pick a side. Space makes the hit",
+  /* ---------- three more for the field, each with its own thumb ---------- */
+  // Return: hold and steer. Five walls of blockers, one way through each.
+  // Their kick: beat the count, pick the soft side of the guard, and go up with it.
+  SC.block = {
+    how: "Tap the moment the ball is snapped. Tap the side the guard leaves open. Tap once more when the ring closes to get a hand up.",
+    keys: "Space for the snap and the jump, arrows pick a side",
     init(S) {
-      const e = cl((S.r.d - S.r.o) / 30, -0.5, 0.6);
-      S.cz = -17;
-      S.run = S.call === "run";
-      S.side = Math.floor(hsh(S.seed, 2) * 3) - 1;
-      S.fake = S.pw !== "noise" && hsh(S.seed, 6) < lv(S, 0, 0.35, 0.6);
-      S.rt = lv(S, 2.5, 2.05, 1.75) * (S.pw === "noise" ? 1.3 : 1);
-      S.ts = lv(S, 1.25, 1.05, 0.88) * (S.pw === "noise" ? 1.25 : 1);
-      S.tw = lv(S, 0.17, 0.13, 0.1) * (1 + e * 0.4);
-      S.sx = 4.9 * S.wx;
-      S.me = 0;
-      S.ph = "read";
-      S.hint = "Which way is it going?";
-    },
-    // where the runner or the ball is headed, with a false step first when they fake
-    lean(S) {
-      const f0 = S.fake ? 0.42 : 0;
-      return S.t < f0
-        ? -(S.side || 1) * ease(S.t / 0.3) * 0.5
-        : S.side * ease((S.t - f0 - 0.1) / 0.9) - (S.fake ? (S.side || 1) * 0.5 * (1 - ease((S.t - f0) / 0.3)) : 0);
+      S.cz = S.W < S.H ? -10.5 : -15;
+      S.cx = 0;
+      S.goal = 100 - S.g;
+      S.fd = null;
+      S.los = 0;
+      S.sn = 0.9 + hsh(S.seed, 1) * 1.7;
+      S.bob = S.diff && hsh(S.seed, 2) < lv(S, 0, 0.5, 0.8) ? S.sn - 0.45 - hsh(S.seed, 3) * 0.2 : 0;
+      S.side = hsh(S.seed, 4) < 0.5 ? -1 : 1;
+      S.kt = 1.45;
+      S.tw = lv(S, 0.12, 0.08, 0.06) * (1 + cl((S.r.dl - S.r.ol) / 60, -0.3, 0.3));
+      S.g2 = R() < fgP(100 - S.g, S.r.k) ? 1 : 0;
+      S.x = 0;
+      S.zz = -0.9;
+      S.a = [null, null, null];
+      S.got = null;
+      S.hint = "Wait for the snap";
     },
     step(S, dt) {
       if (S.q != null) return;
-      if (S.ph === "read" && S.t > S.rt) this.pickS(S, null);
-      if (S.ph === "hit") {
-        const u = (S.t - S.pt) / S.ts;
-        S.u = u;
-        if (u > 1.3) this.end(S, 0);
+      const u = S.t - S.sn;
+      if (S.a[1] != null) {
+        const ok = S.a[1] === S.side;
+        S.x += ((ok ? S.side * 1.3 : S.a[1] * 0.4) - S.x) * Math.min(1, dt * 6);
+        S.zz += ((ok ? 2.3 : 0.1) - S.zz) * Math.min(1, dt * 5);
       }
-      const x = (S.pk || 0) * S.sx;
-      S.me += cl(x - S.me, -dt * 15 * S.wx, dt * 15 * S.wx);
+      if (S.a[0] == null && u > 0.6) S.a[0] = 0;
+      if (u > 0 && S.a[1] == null) S.hint = "Which side is soft?";
+      if (S.a[1] != null) S.hint = "Get a hand up";
+      if (S.a[1] == null && u > 1.05) S.a[1] = 0;
+      if (u > S.kt + 0.12) {
+        const p = S.a[2] == null ? 0 : cl(1 - (Math.abs(S.a[2] - S.kt + 0.06) - S.tw) / (S.tw * 1.5), 0, 1),
+          v = S.a[0] * 0.3 + (S.a[1] === S.side ? 0.32 : 0) + p * 0.38;
+        S.got = v > lv(S, 0.86, 0.9, 0.95) ? 1 : 0;
+        S.q = S.got ? 1 : cl(v * 0.6, 0, 0.58);
+        S.word = S.got ? "Got a hand on it" : p < 0.3 ? "Mistimed the jump" : S.a[1] !== S.side ? "Wrong shoulder" : "Just over him";
+        sfx(S.got ? "hit" : "kick");
+      }
     },
-    pickS(S, s) {
-      if (S.ph !== "read" || S.t < 0.25) return;
-      S.pk = s == null ? 0 : s;
-      S.ok = s === S.side;
-      S.quick = S.ok ? cl(1.25 - (S.t / S.rt) * 0.6, 0.6, 1) : 0;
-      S.ph = "hit";
-      S.pt = Math.max(S.t, 0);
-      S.hint = "Now. Time the hit";
-      S.pop = s == null ? "Froze" : S.ok ? "Good read" : "Wrong way";
-      sfx("cut");
-    },
-    end(S, v) {
-      S.hitv = v;
-      S.q = cl((S.ok ? 0.45 * S.quick : 0) + v * (S.ok ? 0.55 : 0.36) + 0.02, 0, 1);
-      S.word = v > 0.9 ? "Perfect timing" : v > 0.45 ? "Right there" : v > 0 ? "A half step late" : "Whiffed";
-    },
-    go(S) {
-      if (S.ph !== "hit" || S.q != null || S.t - S.pt < 0.18) return;
-      const d = Math.abs(S.u - 1) * S.ts;
-      this.end(S, d < S.tw ? 1 : cl(1 - (d - S.tw) / (S.tw * 3), 0, 1));
-      S.boom = 0;
+    go(S, d) {
+      const u = S.t - S.sn;
+      if (S.q != null) return;
+      if (S.a[0] == null) {
+        if (u < 0) {
+          S.a[0] = 0;
+          S.pop = "Leaned too soon";
+        } else {
+          S.a[0] = cl(1.25 - u * 2.1, 0, 1);
+          S.pop = u < 0.32 ? "Great jump" : "Off the ball";
+          sfx("cut");
+        }
+        return;
+      }
+      if (u < 0.12) return;
+      if (S.a[1] == null) {
+        if (!d) return;
+        S.a[1] = d;
+        S.pop = d === S.side ? "Through" : "Stonewalled";
+        sfx(d === S.side ? "cut" : "hit");
+      } else if (S.a[2] == null && u > 0.7) {
+        S.a[2] = u;
+        S.jt = S.ct;
+        sfx("cut");
+      }
     },
     tap(S, X) {
-      if (S.ph === "read") this.pickS(S, X < S.W * 0.36 ? -1 : X > S.W * 0.64 ? 1 : 0);
-      else this.go(S);
+      this.go(S, X < S.W / 2 ? -1 : 1);
     },
     key(S, k) {
-      const s = { ArrowLeft: -1, a: -1, 1: -1, ArrowDown: 0, ArrowUp: 0, s: 0, 2: 0, ArrowRight: 1, d: 1, 3: 1 }[k];
-      if (S.ph === "read" && s != null) this.pickS(S, s);
-      else if (S.ph === "hit" && (k === " " || k === "Enter")) this.go(S);
+      this.go(S, k === "ArrowLeft" || k === "a" ? -1 : k === "ArrowRight" || k === "d" ? 1 : 0);
     },
     draw(S, c) {
       const K = S.kit,
-        t = S.t,
+        u = S.t - S.sn,
         fin = S.q != null,
         ft = S.ft || 0,
         P_ = [],
-        ln = this.lean(S),
-        u = S.ph === "hit" ? cl(S.u || 0, 0, 1.15) : 0;
-      // the three zones to choose from
-      if (S.ph === "read" && !fin)
-        [-1, 0, 1].forEach((s) => {
-          const x = s * S.sx,
-            w = S.sx * 0.42,
-            a = at(S, x - w, -3.2),
-            b = at(S, x + w, -3.2),
-            e = at(S, x + w, 0.4),
-            f0 = at(S, x - w, 0.4);
-          c.beginPath();
-          c.moveTo(a[0], a[1]);
-          c.lineTo(b[0], b[1]);
-          c.lineTo(e[0], e[1]);
-          c.lineTo(f0[0], f0[1]);
-          c.closePath();
-          c.fillStyle = S.pw === "eye" && s === S.side ? "rgba(255,210,31,.55)" : "rgba(255,255,255,.16)";
-          c.fill();
-          c.lineWidth = 3;
-          c.strokeStyle = S.pw === "eye" && s === S.side ? "#ffd21f" : "rgba(255,255,255,.75)";
-          c.stroke();
-        });
-      // their offense, facing you
-      const tgtX = S.side * S.sx;
-      let cx,
-        cz = 10.5;
-      if (S.run) {
-        cx = ln * S.sx * 0.72;
-        cz = 10.5 - ease(t / S.rt) * 4.2;
-        if (S.ph === "hit") {
-          cx = tgtX * (0.72 + 0.28 * Math.min(1, u));
-          cz = 6.3 - Math.min(1, u) * 7.6;
-        }
-      }
-      for (let i = 0; i < 5; i++) {
-        const pull = S.run && i === (S.side > 0 ? 1 : 3) && S.side ? ease((t - 0.3) / 0.9) : 0,
-          x = (i - 2) * 1.75 + pull * S.side * 4.5 + (S.run ? ln * 0.7 : 0),
-          z = 4.6 + pull * 0.9 - (S.run ? 0.8 : -0.5) * ease(t / 1.2);
-        P_.push([
-          z,
-          () => {
-            const [X, Y, k] = at(S, x, z);
-            man(c, X, Y, S.mh * k, {
-              k: K.off,
-              n: 58 + i * 4,
-              bd: 1,
-              sk: SK[(i * 5 + S.seed) % 6],
-              p: t < 0.05 ? "set" : pull > 0.1 ? "run" : "block",
-              a: S.ct * 12,
-            });
-          },
-        ]);
-        if (i < 4)
-          P_.push([
-            z - 1.5,
-            () => {
-              const [X, Y, k] = at(
-                S,
-                (i - 1.5) * 1.9 + (S.run ? ln * 0.4 : 0),
-                3 + Math.sin(S.ct * 7 + i) * 0.07 + (S.run ? -0.5 : 0.9) * ease(t / 1.2),
-              );
-              man(c, X, Y, S.mh * k, { k: K.def, n: 91 + i, sk: SK[(i * 3 + S.seed) % 6], b: 1, p: t < 0.05 ? "set" : "block" });
-            },
-          ]);
-      }
-      const qz = S.run ? 8.6 : 8.4 + ease(t / 1) * 2.4,
-        thr = !S.run && S.ph === "hit";
-      P_.push([
-        qz,
-        () => {
-          const [X, Y, k] = at(S, S.run ? -ln * 0.8 : 0, qz);
-          man(c, X, Y, S.mh * k, {
-            k: K.off,
-            n: nums(S.pl.oqb, 7),
-            sk: skin(S.pl.oqb, 7),
-            p: thr ? "throw" : "qb",
-            v: thr ? 1 : 0,
-            ball: !S.run && !thr,
-            look: S.run ? 0 : cl(ln * 1.3, -1, 1),
-          });
-        },
-      ]);
-      const sl = thr || (fin && !S.run),
-        made = fin && S.out && S.out.good;
-      // three receivers cross toward the zones on a pass; the runner carries on a run
-      if (!S.run)
-        [-1, 0, 1].forEach((s) => {
-          const k0 = ease(t / S.rt),
-            x = s * S.sx * (0.75 + 0.25 * k0),
-            z = s === S.side ? 6 - k0 * 5 : 6 - k0 * 3;
+        put = (x, z, o) =>
           P_.push([
             z,
             () => {
               const [X, Y, k] = at(S, x, z);
-              const me_ = s === S.side;
-              if (me_ && S.ph === "hit") S.tp = [X, Y, k];
-              man(c, X, Y, S.mh * k, {
-                k: K.off,
-                n: nums(S.pl.owr[s + 1], 80 + s),
-                sk: skin(S.pl.owr[s + 1], 80 + s),
-                p:
-                  sl && me_ && u > 0.6 ? (fin && made ? "reach" : fin && ft > 0.5 ? "carry" : "reach") : t < 0.05 ? "set" : "run",
-                a: S.ct * 12 + s,
-                ball: fin && me_ && !made && ft > 0.2,
-              });
+              man(c, X, Y, S.mh * k, o);
             },
-          ]);
-        });
-      P_.push([
-        11.2,
-        () => {
-          if (S.run) return;
-          const [X, Y, k] = at(S, 2.2, 10.2 - ease(t) * 0.8);
-          man(c, X, Y, S.mh * k, { k: K.off, n: nums(S.pl.orb, 22), sk: skin(S.pl.orb, 22), p: "block" });
-        },
-      ]);
-      if (S.run)
-        P_.push([
-          cz,
-          () => {
-            const [X, Y, k] = at(S, cx, cz);
-            S.tp = [X, Y, k];
-            man(c, X, Y, S.mh * k * 1.04, {
-              k: K.off,
-              n: nums(S.pl.orb, 22),
-              sk: skin(S.pl.orb, 22),
-              p: fin && made && ft > 0.12 ? "down" : "carry",
-              a: S.ct * 14,
-              ball: 1,
-              lean: cl(ln * 0.16, -0.2, 0.2),
-              d: 1,
-            });
-          },
-        ]);
-      const mz = -4.6 + (S.ph === "hit" ? Math.min(1, u) * 2.4 : 0) + (S.run ? 0 : S.ph === "hit" ? Math.min(1, u) * 1.6 : 0);
-      P_.push([
-        mz,
-        () => {
-          const [X, Y, k] = at(S, S.me + (S.ph === "read" ? Math.sin(S.ct * 5) * 0.12 : 0), mz);
-          man(c, X, Y, S.mh * k * 1.06, {
-            k: K.def,
-            n: nums(S.pl.lb, 44),
-            sk: skin(S.pl.lb, 44),
-            b: 1,
-            p: fin ? (made ? (S.run ? "dive" : "reach") : "down") : S.ph === "read" ? "set" : "run",
-            a: S.ct * 14,
-            up: fin && !S.run ? 16 : 0,
-            d: S.side < 0 ? -1 : 1,
-          });
-        },
-      ]);
+          ]),
+        live = u > 0;
+      for (let i = 0; i < 7; i++) {
+        const x = (i - 3) * 1.55,
+          g = i === (S.side > 0 ? 4 : 2) && live;
+        put(x + (g ? S.side * 0.25 : 0), 1.1, { k: K.off, n: 60 + ((i * 7 + S.seed) % 19), bd: 1, sk: SK[(i + S.seed) % 6], b: 0, p: live ? "block" : "set", lean: i === 3 && S.bob && S.t > S.bob && S.t < S.bob + 0.12 ? 0.12 : g ? -S.side * 0.16 : 0 });
+        if (i !== 3) put(x + 0.5, -0.9 + (live ? 0.5 : 0), { k: K.def, n: 90 + ((i * 3 + S.seed) % 10), bd: 1, sk: SK[(i * 3 + S.seed) % 6], b: 1, p: live ? "block" : "set" });
+      }
+      const hop = S.jt == null ? 0 : Math.sin(cl((S.ct - S.jt) / 0.6, 0, 1) * Math.PI);
+      put(S.x, S.zz, { k: K.def, n: nums(S.pl.dl[0], 92), sk: skin(S.pl.dl[0], 92), bd: 0.9, b: 1, p: hop > 0 ? "reach" : live && S.a[1] != null ? "run" : live ? "block" : "set", a: S.ct * 13, up: hop * 40 });
+      put(1.2, 8, { k: K.off, n: 12, sk: SK[S.seed % 6], p: "hold", look: -1 });
+      const kv = live ? cl((u - S.kt + 0.12) * 7, 0, 1) : 0;
+      put(live ? cl(1.8 - (u / S.kt) * 1.7, 0.1, 1.8) : 1.8, live ? 9.8 - Math.min(1, u / S.kt) * 1.5 : 10, { k: K.off, n: nums(S.pl.k, 9), sk: skin(S.pl.k, 9), p: kv > 0 ? "kick" : live && u > 0.7 ? "run" : "stand", kv, a: S.ct * 10 });
       P_.sort((a, b) => b[0] - a[0]).forEach((z) => z[1]());
-      if (S.ph === "read" && !fin)
-        [-1, 0, 1].forEach((q) => {
-          const [X, Y0] = at(S, q * S.sx * 0.86, -6.6),
-            Y = Math.min(Y0, S.H - 92);
-          word(c, ["Left", "Middle", "Right"][q + 1], cl(X, 42, S.W - 42), Y, S.W < 600 ? 24 : 32);
-        });
-      if (!S.run && S.ph === "hit" && S.tp) {
-        const [ax, ay] = at(S, 0, qz, 3.2),
-          v = Math.min(1, u),
-          X = ax + (S.tp[0] - ax) * v,
-          Y = ay + (S.tp[1] - S.mh * S.tp[2] - ay) * v - Math.sin(v * Math.PI) * 50;
-        if (!fin || ft < 0.2) pig(c, X, Y, S.tp[2] * (0.28 + v * 0.16), 0.9);
+      const [mx, my, mk_] = at(S, S.x, S.zz);
+      c.save();
+      c.translate(mx, my);
+      c.scale(1, 0.36);
+      c.lineWidth = 4;
+      c.strokeStyle = "#fff";
+      c.beginPath();
+      c.arc(0, 0, mk_ * 0.95, 0, TAU);
+      c.stroke();
+      c.restore();
+      // the ball: down, back to the holder, then up
+      let b;
+      if (!live) b = [0, 1.6, 0.4];
+      else if (u < 0.4) b = [u * 2.6, 1.6 + (u / 0.4) * 6.2, 0.6 + Math.sin((u / 0.4) * Math.PI) * 0.7];
+      else if (u < S.kt) b = [0.6, 7.9, 0.45];
+      else {
+        const v = u - S.kt + ft;
+        b = S.got && v > 0.16 ? [S.x + (v - 0.16) * 5, 2.6 + (v - 0.16) * 5, Math.max(0.3, 4.6 + (v - 0.16) * 4 - (v - 0.16) * (v - 0.16) * 18)] : [0.6 + (S.x - 0.6) * Math.min(1, v * 5) * (S.got ? 1 : 0.4), 7.9 - v * 24, 0.5 + v * 19];
       }
-      if (S.ph === "hit" && !fin && S.tp) {
-        const [X, Y, k] = S.tp,
-          y = Y - S.mh * k * (S.run ? 0.5 : 0.95),
-          r0 = S.mh * k * 0.5,
-          r = r0 * (1 + Math.max(0, 1 - u) * 2.6),
-          hot_ = Math.abs(u - 1) * S.ts < S.tw;
-        c.lineWidth = 9;
-        c.strokeStyle = INK;
-        c.beginPath();
-        c.arc(X, y, r0, 0, TAU);
-        c.stroke();
-        c.lineWidth = 5;
-        c.strokeStyle = hot_ ? "#ffd21f" : "#fff";
-        c.stroke();
-        c.lineWidth = 11;
-        c.strokeStyle = INK;
-        c.beginPath();
-        c.arc(X, y, r, 0, TAU);
-        c.stroke();
-        c.lineWidth = 6;
-        c.strokeStyle = hot_ ? "#ffd21f" : "#ff5a4d";
-        c.stroke();
+      const [X, Y, k] = at(S, b[0], b[1], b[2]);
+      if (b[1] > S.cz + 3) pig(c, X, Y, Math.min(60, k * 0.42), live ? S.ct * 14 : Math.PI / 2);
+      if (fin) return;
+      if (live && S.a[1] == null && S.a[0] != null) {
+        const [ax, ay, ak] = at(S, 0, 0.8, 4.6);
+        [-1, 1].forEach((d) => arrow(c, ax + d * ak * 2.3, ay, ak * 0.7, d, d === S.side && S.diff < 1 ? "#ffd21f" : "#f4f4ee"));
       }
-      if (fin && !S.boom && ft > 0.08) {
-        S.boom = 1;
-        if (made && S.tp) {
-          burst(S, S.tp[0], S.tp[1] - S.mh * S.tp[2] * 0.5, 30, ["#fff", "#ffb51f", K.def.trim], 460);
-          S.shake = 0.4;
-          sfx("hit");
-        }
-      }
-      if (S.pw === "noise" && !fin) {
-        c.lineWidth = 4;
-        for (let i = 0; i < 3; i++) {
-          const v = (S.ct * 0.7 + i / 3) % 1;
-          c.strokeStyle = `rgba(255,210,31,${(1 - v) * 0.7})`;
-          [0, S.W].forEach((X) => {
-            c.beginPath();
-            c.arc(X, S.H * 0.3, 30 + v * S.W * 0.4, 0, TAU);
-            c.stroke();
-          });
-        }
-      }
-    },
-    bar: (S) => (S.ph === "read" ? ["Read", 1 - S.t / S.rt] : null),
-    fin: () => 1.25,
-    bot(S, sk) {
-      if (S.ph === "read") {
-        if (S.t > 0.95 + (1 - sk) * 0.5) this.pickS(S, R() < 0.33 + sk * 0.67 ? S.side : ((S.side + 2) % 3) - 1);
-      } else {
-        S.jit = S.jit == null ? (R() - 0.5) * 2 * (1 - sk) * 0.7 : S.jit;
-        if (S.u * S.ts > S.ts + S.jit) this.go(S);
-      }
-    },
-  };
-
-  /* ---------- three more for the field, each with its own thumb ---------- */
-  // Return: hold and steer. Five walls of blockers, one way through each.
-  SC.ret = {
-    how: "Hold your thumb down and slide it. The returner follows it into the gold gap in every wall.",
-    keys: "Hold the left and right arrows to steer",
-    init(S) {
-      const e = cl((S.r.rb - S.r.rd) / 30, -0.5, 0.6);
-      if (S.g0 == null) S.g0 = S.goal;
-      if (S.g0 < 76) S.bare = 1;
-      S.goal = Math.max(76, S.g0);
-      S.los = S.fd = null;
-      S.cz = -11;
-      S.cx = 0;
-      S.z = S.x = S.tx = S.vx = S.dir = S.sc = S.slow = 0;
-      S.hp = 1;
-      S.sp = lv(S, 9, 9.8, 10.6);
-      S.xr = 5.4 * S.wx;
-      const w = lv(S, 1.8, 1.42, 1.15) * S.wx ** 0.6 * (1 + e * 0.3) * (S.pw === "wall" ? 1.45 : 1);
-      let g = 0;
-      S.wv = [0, 1, 2, 3, 4].map((i) => {
-        // the next gap is always a real move away from the last one, never out of reach
-        const d = S.xr * (0.55 + hsh(S.seed, 60 + i) * 0.5),
-          s = Math.abs(g) > S.xr * 0.4 ? -Math.sign(g) : hsh(S.seed, 70 + i) < 0.5 ? -1 : 1;
-        g = cl(g + s * d, -S.xr * 0.86, S.xr * 0.86);
-        return { z: 15 + i * 10.5, g, w, k: i, m: i > 1 ? lv(S, 0, 0.45, 0.8) * S.wx : 0, d: 0 };
-      });
-      S.hint = "Slide to the gold gap";
-    },
-    gx: (S, r) => cl(r.g + Math.sin(S.t * 1.7 + r.k * 2) * r.m, -S.xr, S.xr),
-    step(S, dt) {
-      if (S.q != null) return;
-      if (S.slow > 0) S.slow -= dt;
-      if (S.t > 0.45) S.z += S.sp * (S.slow > 0 ? 0.45 : 1) * dt;
-      if (S.dir) S.tx = cl(S.tx + S.dir * 12 * S.wx * dt, -S.xr, S.xr);
-      const x0 = S.x,
-        m = dt * 10.5 * S.wx;
-      S.x += cl(S.tx - S.x, -m, m);
-      S.vx += ((dt ? (S.x - x0) / dt : 0) - S.vx) * Math.min(1, dt * 14);
-      S.cz = S.z - 11;
-      S.cx = S.x * 0.22;
-      const r = S.wv.find((r) => !r.d);
-      if (!r || S.z < r.z - 0.3) return;
-      r.d = 1;
-      const off = Math.abs(S.x - this.gx(S, r));
-      if (off < r.w * 0.8) {
-        S.sc += 0.19;
-        S.pop = ["Clean", "Through", "Found the seam", "Still going", "Daylight"][r.k];
-        sfx("tick");
-      } else if (off < r.w * 1.2) {
-        S.sc += 0.1;
-        S.pop = "Squeezed by";
-        sfx("cut");
-      } else {
-        S.bump = 1;
-        sfx("hit");
-        if (S.hp-- > 0) {
-          S.slow = 0.5;
-          S.pop = "Spins off him";
-        } else {
-          S.q = cl(0.05 + S.sc, 0, 1);
-          S.end = "tackle";
-          S.word = "Wrapped up";
-          return;
-        }
-      }
-      if (r.k > 3) {
-        S.q = cl(0.05 + S.sc, 0, 1);
-        S.end = "free";
-      }
-    },
-    drag(S, X) {
-      S.tx = cl((X / S.W - 0.5) * 2.5 * S.xr, -S.xr, S.xr);
-    },
-    tap(S, X) {
-      this.drag(S, X);
-    },
-    key(S, k) {
-      const d = k === "ArrowLeft" || k === "a" ? -1 : k === "ArrowRight" || k === "d" ? 1 : 0;
-      if (!d) return;
-      if (S.dir !== d) S.tx = S.x;
-      S.dir = d;
-      S.tx = cl(S.tx + d * 0.7 * S.wx, -S.xr, S.xr);
-    },
-    keyup(S, k) {
-      if (S.dir === { ArrowLeft: -1, a: -1, ArrowRight: 1, d: 1 }[k]) S.dir = 0;
-    },
-    draw(S, c) {
-      const K = S.kit,
-        P_ = [],
-        fin = S.q != null,
-        ft = S.ft || 0,
-        td = S.out && S.out.td,
-        nx = S.wv.find((r) => !r.d),
-        z = S.z + (fin && S.end === "free" ? Math.min(ft, td ? 1.6 : 0.8) * S.sp * 0.8 : 0);
-      if (fin && S.end === "free" && !S.calm) S.cz = z - 11;
-      S.wv.forEach((r) => {
-        const g = this.gx(S, r),
-          d = r.z - S.z;
-        if (d < -0.9 || d > 34) return;
-        if (!r.d && (S.pw === "eye" || r === nx) && !fin) {
-          // the way through, painted on the grass
-          const [a, b, e, f0] = [
-            [g - r.w, r.z - 5.5],
-            [g + r.w, r.z - 5.5],
-            [g + r.w * 0.85, r.z + 2],
-            [g - r.w * 0.85, r.z + 2],
-          ].map((p) => at(S, p[0], p[1]));
-          c.fillStyle = `rgba(255,205,20,${0.78 + Math.sin(S.ct * 11) * 0.12})`;
+      if (S.a[1] != null && S.a[2] == null) {
+        const r0 = mk_ * 0.9,
+          e = S.kt - 0.06 - u,
+          h = Math.abs(e) < S.tw,
+          y = my - S.mh * mk_ * 1.35;
+        for (const [r, w, col] of [
+          [r0, 4, "#f4f4ee"],
+          [r0 * (1 + cl(e, 0, 1.2) * 2.2), 5, h ? "#ffd21f" : "#f4f4ee"],
+        ]) {
+          c.lineWidth = w;
+          c.strokeStyle = col;
           c.beginPath();
-          [a, b, e, f0].forEach((p) => c.lineTo(p[0], p[1]));
-          c.closePath();
-          c.fill();
-          c.lineWidth = 3;
-          c.strokeStyle = "#fff";
+          c.arc(mx, y, r, 0, TAU);
           c.stroke();
-          const [X, Y, k] = at(S, g, r.z, S.mh * 1.25);
-          arrow2(c, X, Y - Math.abs(Math.sin(S.ct * 8)) * 8, Math.max(9, k * 0.62));
         }
-        // each wall is pairs of blockers and tacklers, with the pair at the gap missing
-        const n = Math.ceil((S.xr * 2 + 5) / (2.5 * S.wx ** 0.5));
-        for (let i = 0; i <= n; i++) {
-          const x0 = -S.xr - 2.5 + (i * (S.xr * 2 + 5)) / n,
-            o = x0 - g;
-          if (Math.abs(o) < r.w * 0.75 + 0.35) continue;
-          const x = Math.abs(o) < r.w + 1.1 ? g + Math.sign(o) * (r.w + 1.1) : x0,
-            wob = Math.sin(S.ct * 9 + i * 2 + r.k) * 0.08,
-            id = i * 5 + r.k * 3 + S.seed;
-          P_.push([
-            r.z + 0.5,
-            () => {
-              const [X, Y, k] = at(S, x + wob, r.z + 0.5);
-              man(c, X, Y, S.mh * k, { k: K.def, n: 20 + (id % 38), sk: SK[id % 6], p: d > 20 ? "run" : "block", a: S.ct * 12 + i, look: cl((S.x - x) * 0.3, -1, 1) });
-            },
-          ]);
-          if (d < 24)
-            P_.push([
-              r.z - 0.5,
-              () => {
-                const [X, Y, k] = at(S, x - wob, r.z - 0.5);
-                man(c, X, Y, S.mh * k, { k: K.off, n: 30 + ((id * 3) % 27), sk: SK[(id + 2) % 6], b: 1, p: "block" });
-              },
-            ]);
-        }
-      });
-      const down = fin && !td && (S.end === "tackle" ? ft > 0.12 : ft > 0.75);
-      P_.push([
-        z,
-        () => {
-          const [X, Y, k] = at(S, S.x, z),
-            ln = cl(S.vx / (24 * S.wx), -0.36, 0.36);
-          if (!S.calm && !fin && S.z > 1)
-            for (let i = 1; i < 4; i++) {
-              c.globalAlpha = 0.17 - i * 0.04;
-              man(c, X - ln * i * k * 0.9, Y + i * 6, S.mh * k, { k: K.off, b: 1, p: "carry", a: S.ct * 15 - i * 0.4, ns: 1 });
-            }
-          c.globalAlpha = 1;
-          const early = S.t < 0.4;
-          man(c, X, Y, S.mh * k * 1.06, {
-            k: K.off,
-            n: nums(S.pl.rb, 2),
-            sk: skin(S.pl.rb, 2),
-            b: 1,
-            p: down ? "down" : td && ft > 0.9 ? "cheer" : early ? "reach" : "carry",
-            a: early ? 0 : S.ct * 15,
-            ball: !early || S.t > 0.3,
-            lean: down ? 0 : ln,
-            d: 1,
-          });
-          if (early && S.t < 0.3) pig(c, X, Y - S.mh * k * (1.2 + (0.3 - S.t) * 5), k * 0.42, S.ct * 8);
-        },
-      ]);
-      if (down || (S.end === "tackle" && fin))
-        P_.push([
-          z - 0.1,
-          () => {
-            const v = ease(ft / 0.2),
-              [X, Y, k] = at(S, S.x - 2.6 + v * 1.3, z - 0.1);
-            man(c, X, Y, S.mh * k, { k: K.def, n: 41, sk: SK[S.seed % 6], p: "dive", d: 1 });
-          },
-        ]);
-      P_.sort((a, b) => b[0] - a[0]).forEach((q) => q[1]());
-      if (S.bump) {
-        S.bump = 0;
-        const [X, Y] = at(S, S.x, S.z + 0.6, 1.8);
-        burst(S, X, Y, 20, ["#fff", "#ffb51f", K.off.trim], 360);
-        S.shake = 0.28;
-      }
-      // the thumb strip: where you are, and where the gap is
-      if (!fin && S.phase !== "ready") {
-        const w = Math.min(S.W * 0.8, 520),
-          y = S.H - 92,
-          X = (x) => S.W / 2 + (x / S.xr) * w * 0.5;
-        c.fillStyle = "rgba(8,12,18,.78)";
-        c.beginPath();
-        c.roundRect ? c.roundRect(S.W / 2 - w / 2 - 18, y - 13, w + 36, 26, 13) : c.rect(S.W / 2 - w / 2 - 18, y - 13, w + 36, 26);
-        c.fill();
-        if (nx) {
-          const g = this.gx(S, nx),
-            h = (nx.w / S.xr) * w * 0.5;
-          c.fillStyle = "#ffd21f";
-          c.fillRect(X(g) - h, y - 7, h * 2, 14);
-        }
-        c.beginPath();
-        c.arc(X(S.x), y, 15, 0, TAU);
-        c.fillStyle = "#fff";
-        c.fill();
-        c.lineWidth = 5;
-        c.strokeStyle = INK;
-        c.stroke();
       }
     },
-    fin: (S) => (S.end === "free" ? 1.5 : 1),
+    pow(S, k) {
+      if (k === "light") S.slowT = 3;
+    },
+    fin: () => 1.1,
     bot(S, sk) {
-      const r = S.wv.find((r) => !r.d);
-      if (!r) return;
-      if (r.jt == null) r.jt = (R() - 0.5) * 2 * (1 - sk) * r.w * 3.4;
-      S.tx = cl(this.gx(S, r) + r.jt, -S.xr, S.xr);
+      const l = 0.05 + (1 - sk) * 0.42,
+        u = S.t - S.sn;
+      if (S.a[0] == null && u > l) this.go(S, 0);
+      else if (S.a[1] == null && u > 0.3 + l) this.go(S, R() < (1 - sk) * 0.4 ? -S.side : S.side);
+      else if (S.a[1] != null && S.a[2] == null) {
+        if (S.jit == null) S.jit = (R() - 0.5) * (1 - sk) * 0.8;
+        if (u > S.kt - 0.06 + S.jit) this.go(S, 0);
+      }
     },
   };
 
@@ -2940,17 +4991,15 @@ const ARCADE = (() => {
     keys: "Arrows slide, Space jumps",
     init(S) {
       const e = cl((S.r.wr - S.r.pd) / 30, -0.5, 0.6);
-      if (S.g0 == null) S.g0 = S.goal;
-      S.hail = S.g0 < 36 || (G.live && G.live.dec && G.live.dec.k === "eoh");
-      S.goal = S.hail ? 4 : 24;
-      S.bare = 1;
-      S.los = S.fd = null;
-      S.cz = -4.4;
-      S.mz = 7;
+      S.hail = S.play === "hail";
+      S.cz = -14.5;
+      // the spot it comes down on: the end zone when it is in range, the sticks and then some when it is not
+      S.mz = S.hail || S.g <= 24 ? S.g + 4 : Math.max(16, Math.min(S.g - 2, S.ds + 6));
+      S.res = null;
       S.x = S.tx = S.vx = S.dir = 0;
       S.jt = null;
-      S.xr = 3.7 * S.wx;
-      S.T = lv(S, 4.7, 4.3, 3.9);
+      S.xr = 4.4;
+      S.T = lv(S, 4.6, 4.2, 3.8) + (S.hail ? 0.5 : 0);
       S.tj = S.T - 0.27;
       S.tw = lv(S, 0.175, 0.125, 0.092) * (1 + e * 0.4);
       S.L1 = (hsh(S.seed, 3) * 2 - 1) * S.xr * 0.8;
@@ -2958,11 +5007,14 @@ const ARCADE = (() => {
       S.dx = S.ds_ * 1.7;
       S.am = S.xr * lv(S, 0.45, 0.62, 0.78) * (hsh(S.seed, 4) < 0.5 ? -1 : 1);
       S.call = "deep";
+      if (S.mag) S.tw *= 1.6;
       S.hint = "Get under it";
     },
     // the wind moves the spot around until the ball starts down
     land: (S, t) => cl(S.L1 + S.am * Math.sin(t * 2.1 + S.seed) * cl((S.T - 0.75 - t) / 1.3, 0, 1), -S.xr, S.xr),
     step(S, dt) {
+      // the camera goes with the ball
+      S.cz = -14.5 + (S.mz - 11.6 + 14.5) * ease(((S.q != null ? S.t + (S.ft || 0) : S.t) + 0.1) / (S.T * 0.5));
       if (S.q != null) return;
       if (S.dir) S.tx = cl(S.tx + S.dir * 9 * S.wx * dt, -S.xr, S.xr);
       const x0 = S.x,
@@ -2984,6 +5036,14 @@ const ARCADE = (() => {
         b = no ? 0 : d < S.tw ? 1 : cl(1 - (d - S.tw) / (S.tw * 2.6), 0, 1);
       S.jt = no ? null : S.t;
       S.q = cl(a * 0.5 + b * 0.5 - (Math.min(a, b) < 0.2 ? 0.22 : 0), 0, 1);
+      // up at the right time in the right place is a catch, and nothing else is
+      const got = S.q >= lv(S, 0.7, 0.8, 0.87) + (S.hail ? 0.13 : 0),
+        z = Math.min(S.g, Math.floor(S.mz + 0.4)),
+        w = S.pl.wr[0],
+        d_ = S.pl.cb[0];
+      S.res = got ? { t: "C", g: z, td: S.mz >= S.g, deep: true, who: w, tk: d_ } : { t: S.q < 0.13 && Math.abs(S.dx - this.land(S, S.T)) < 2.2 ? "I" : "N", g: 0, deep: true, who: w, tk: d_ };
+      if (S.res.t === "I") S.res.g = z;
+      S.q = got ? cl(0.75 + S.q * 0.25, 0, 1) : Math.min(S.q, 0.4);
       S.word = no ? "Never jumped" : S.q > 0.9 ? "High point" : S.q > 0.6 ? "Got up there" : a < 0.4 ? "Out of reach" : S.t < S.tj ? "Too early" : "Too late";
       sfx("cut");
     },
@@ -3005,7 +5065,7 @@ const ARCADE = (() => {
       S.tx = cl(S.tx + d * 0.35 * S.wx, -S.xr, S.xr);
     },
     keyup(S, k) {
-      SC.ret.keyup(S, k);
+      if (S.dir === { ArrowLeft: -1, a: -1, ArrowRight: 1, d: 1 }[k]) S.dir = 0;
     },
     draw(S, c) {
       const K = S.kit,
@@ -3016,11 +5076,12 @@ const ARCADE = (() => {
         l = this.land(S, t),
         hit = t >= S.T,
         out = S.out,
-        got = out && ((out.ps && out.g > 0) || out.td || out.two),
-        bad = out && /int|six/.test(out.e),
+        got = S.res && S.res.t === "C",
+        bad = S.res && S.res.t === "I",
         since = t - S.T,
         hop = (t0) => (t0 == null || t < t0 ? 0 : Math.sin(cl((t - t0) / 0.66, 0, 1) * Math.PI)),
-        rx = got || !fin ? S.x : S.x;
+        rx = S.x;
+      void out;
       if (!hit) {
         ring(S, c, l, S.mz, 1.35 + Math.sin(S.ct * 10) * 0.08, 1, Math.abs(S.x - l) < 0.75 ? "#ffd21f" : "#fff", 7);
         const [X, Y, k] = at(S, l, S.mz);
@@ -3029,6 +5090,18 @@ const ARCADE = (() => {
         c.ellipse(X, Y, k * 0.5, k * 0.2, 0, 0, TAU);
         c.fill();
       }
+      if (S.cz < 0)
+        for (let i = 0; i < 6; i++) {
+          const x = i < 5 ? (i - 2) * 1.8 : 0,
+            z = i < 5 ? -1 : -6;
+          P_.push([
+            z,
+            () => {
+              const [X, Y, k] = at(S, x, z);
+              man(c, X, Y, S.mh * k, i < 5 ? { k: K.off, n: 58 + i * 4, bd: 1, sk: SK[(i * 5 + S.seed) % 6], b: 1, p: "block" } : { k: K.off, n: nums(S.pl.qb, 1), sk: skin(S.pl.qb, 1), b: 1, p: "throw", v: 1 });
+            },
+          ]);
+        }
       const others = S.hail
         ? [
             [-3.4, 1.9, 0],
@@ -3083,7 +5156,7 @@ const ARCADE = (() => {
             k: K.off,
             n: nums(S.pl.wr[0], 5),
             sk: skin(S.pl.wr[0], 5),
-            p: got && since > 0.65 ? (out.td || out.two ? "cheer" : "carry") : S.jt != null || t > S.tj - 0.7 ? "reach" : "run",
+            p: got && since > 0.65 ? (S.res.td ? "cheer" : "down") : S.jt != null || t > S.tj - 0.7 ? "reach" : "run",
             a: mv ? S.ct * 14 : Math.PI * Math.round(S.ct * 2) * 0,
             up: air * 50,
             lean: fin ? 0 : cl(S.vx / (30 * S.wx), -0.22, 0.22),
@@ -3092,10 +5165,10 @@ const ARCADE = (() => {
         },
       ]);
       P_.sort((a, b) => b[0] - a[0]).forEach((q) => q[1]());
-      // the ball: up out of the bottom of the screen, over everybody and down
+      // the ball: out of his hand, over everybody and down
       const ball = (v) => {
         const h = 3 + Math.sin(v * Math.PI) * 9.6 + v * 1.9;
-        return at(S, l * v ** 0.7, -1.2 + (S.mz + 1.2) * v, h);
+        return at(S, l * v ** 0.7, -6 + (S.mz + 6) * v, h);
       };
       if (!hit) {
         const u = cl(t / S.T, 0, 1);
@@ -3146,6 +5219,11 @@ const ARCADE = (() => {
         sfx("hit");
       }
     },
+    pow(S, k) {
+      if (k === "light") S.slowT = 3;
+      if (k === "magnet") S.tw *= 1.7;
+      if (k === "hang") S.tw *= 1.9;
+    },
     fin: (S) => Math.max(0, S.T - S.t) + 1.25,
     bot(S, sk) {
       if (S.jit == null) S.jit = [(R() - 0.5) * 2 * (1 - sk) * 0.6, (R() - 0.5) * 2 * (1 - sk) * 4.4];
@@ -3159,18 +5237,14 @@ const ARCADE = (() => {
     how: "Drive your legs: tap left, right, left, right, each time the ball lands on that foot.",
     keys: "Left and right arrows are your feet",
     init(S) {
-      const e = cl((S.r.ol - S.r.dl) / 26, -0.5, 0.6);
-      if (S.g0 == null) S.g0 = S.goal;
-      S.need = 2.8;
+      const e = cl((S.flip ? S.r.dl - S.r.ol : S.r.ol - S.r.dl) / 26, -0.5, 0.6);
+      // the real yard, the real line: every beat moves the pile and the pile is where the ball is
+      S.goal = S.flip ? 100 - S.g : S.g;
       S.los = 0;
-      if (S.g0 < 4) {
-        S.goal = S.need;
-        S.fd = null;
-      } else {
-        S.fd = S.need;
-        S.goal = Math.max(24, S.g0);
-      }
-      S.bare = 1;
+      S.fd = S.ds < S.g ? (S.flip ? -S.ds : S.ds) : null;
+      S.res = null;
+      S.good_ = 0;
+      S.drv = 1;
       S.cz = S.W < S.H ? -14.5 : -11.5;
       S.call = "run";
       S.n = 0;
@@ -3179,8 +5253,8 @@ const ARCADE = (() => {
       S.gap = lv(S, 0.76, 0.66, 0.57);
       S.nx = 1.25;
       S.pv = 0.35;
-      S.tw = lv(S, 0.11, 0.08, 0.06) * (1 + e * 0.3) * (S.pw === "wall" ? 1.4 : 1);
-      S.pwr = 0.37 * (1 + e * 0.12);
+      S.tw = lv(S, 0.11, 0.08, 0.06) * (1 + e * 0.3);
+      S.pwr = 0.36 * (1 + e * 0.16);
       S.hint = "Stay on the beat";
     },
     step(S, dt) {
@@ -3188,11 +5262,12 @@ const ARCADE = (() => {
       S.jolt = Math.max(0, S.jolt - dt * 5);
       if (S.q != null) return;
       // they push back the whole time
-      if (S.pw !== "wall") S.push = Math.max(-0.8, S.push - dt * lv(S, 0.04, 0.07, 0.1));
+      if (S.drv) S.push = Math.max(S.flip ? -4 : -1.2, S.push - dt * (S.flip ? lv(S, 0.29, 0.37, 0.45) : lv(S, 0.05, 0.09, 0.13)));
       if (S.t > S.nx + S.tw * 2.6) this.beat(S, 0);
     },
     beat(S, v, w) {
       S.sum += v;
+      if (v > 0.6) S.good_++;
       S.push += v > 0.25 ? v * S.pwr : -0.16;
       S.n++;
       S.hb = [S.side, v, S.ct];
@@ -3208,6 +5283,10 @@ const ARCADE = (() => {
       S.nx = Math.max(S.t + 0.3, S.nx + S.gap);
       if (S.n > 8) {
         S.q = cl(S.sum / 9, 0, 1);
+        const out = S.flip ? -S.push + 0.35 : S.push + 0.55,
+          td = out >= S.g,
+          y = td ? S.g : cl(Math.floor(out), -Math.min(3, 99 - S.g), S.g - 1);
+        S.res = { t: "R", g: y, td, who: S.flip ? S.pl.rb : S.play === "sneak" ? S.pl.qb : S.pl.rb, tk: S.pl.lb };
         S.word = S.q > 0.85 ? "Moved the world" : S.q > 0.6 ? "Leaning forward" : S.q > 0.35 ? "Stalemate" : "Stood up";
       }
     },
@@ -3231,7 +5310,8 @@ const ARCADE = (() => {
         fin = S.q != null,
         ft = S.ft || 0,
         won = fin && S.out && S.out.good,
-        v = S.vis + S.jolt * 0.16 + (won ? ease(ft / 0.7) * Math.max(0, S.need + 0.9 - S.vis) : 0),
+        me = S.flip ? { off: K.def, def: K.off } : K,
+        v = S.vis + S.jolt * 0.16 + (fin && S.res ? ease(ft / 0.6) * ((S.flip ? -1 : 1) * (S.res.td ? S.g + 1.6 : S.res.g + 0.15) + (S.flip ? -2.2 : 1.7) - S.vis) : 0),
         sg = Math.sin(S.ct * 7) * 0.05,
         ln = S.hb ? S.hb[0] * 0.09 * Math.max(0, 1 - (S.ct - S.hb[2]) * 4) : 0;
       const put = (x, z, o) =>
@@ -3245,30 +5325,33 @@ const ARCADE = (() => {
       for (let i = 0; i < 5; i++) {
         const x = (i - 2) * 1.5,
           o = Math.abs(i - 2) * -0.16;
-        put(x + sg * (i % 2 ? 1 : -1), v - 0.5 + o, { k: K.off, n: 54 + i * 5, sk: SK[(i * 5 + S.seed) % 6], b: 1, p: "block", lean: ln });
+        put(x + sg * (i % 2 ? 1 : -1), v - 0.5 + o, { k: me.off, n: 54 + i * 5, sk: SK[(i * 5 + S.seed) % 6], b: 1, p: "block", lean: ln });
         put(x + 0.3 - sg, v + 0.75 + o, {
-          k: K.def,
+          k: me.def,
           n: 90 + i,
           sk: SK[(i * 3 + S.seed) % 6],
           p: won && ft > 0.35 && i % 2 ? "down" : "block",
           lean: -ln,
           d: i < 2 ? -1 : 1,
         });
-        if (i < 4) put((i - 1.5) * 1.8, v + 1.9 + (i % 2) * 0.4, { k: K.def, n: nums(S.pl.def[i % 4], 70 + i), sk: skin(S.pl.def[i % 4], 70 + i), p: won && ft > 0.45 ? "down" : "block", d: i < 2 ? -1 : 1 });
+        if (i < 4) put((i - 1.5) * 1.8, v + 1.9 + (i % 2) * 0.4, { k: me.def, n: nums(S.pl.def[i % 4], 70 + i), sk: skin(S.pl.def[i % 4], 70 + i), p: won && ft > 0.45 ? "down" : "block", d: i < 2 ? -1 : 1 });
       }
       // two friends shove from behind, the back squeezed between them
-      [-1, 1].forEach((d) => put(d * 1.55, v - 2.25, { k: K.off, n: d < 0 ? 44 : 86, sk: SK[(S.seed + d + 7) % 6], b: 1, p: "block", lean: ln }));
-      const bz = v - 1.7 + (won ? ease((ft - 0.2) / 0.6) * 2.6 : 0);
-      put(0, bz, {
-        k: K.off,
-        n: nums(S.pl.rb, 2),
-        sk: skin(S.pl.rb, 2),
+      [-1, 1].forEach((d) => put(d * 1.55, v - 2.25, { k: me.off, n: d < 0 ? 44 : 86, sk: SK[(S.seed + d + 7) % 6], b: 1, p: "block", lean: ln }));
+      const bz = v - 1.7;
+      const own_ = S.flip ? S.pl.lb : S.res ? S.res.who : S.play === "sneak" ? S.pl.qb : S.pl.rb;
+      // on the goal line their back is on the far side of it, looking for a way over
+      if (S.flip) put(Math.sin(S.ct * 2) * 0.8, v + 2.3 - (fin ? ease(ft / 0.6) * 0.8 : 0), { k: K.off, n: nums(S.pl.rb, 2), sk: skin(S.pl.rb, 2), p: fin && ft > 0.5 ? (S.res.td ? "cheer" : "down") : "carry", a: S.ct * 10, ball: 1 });
+      put(S.flip ? 0.2 : 0, bz, {
+        k: me.off,
+        n: nums(own_, 2),
+        sk: skin(own_, 2),
         b: 1,
-        p: won && ft > 0.75 ? "cheer" : fin && !won && ft > 0.45 ? "down" : "carry",
+        p: S.flip ? (won && ft > 0.75 ? "cheer" : "block") : S.res && S.res.td && ft > 0.75 ? "cheer" : fin && ft > 0.45 ? "down" : "carry",
         a: S.ct * (fin ? 14 : 9),
-        ball: 1,
+        ball: !S.flip,
         lean: ln * 1.4,
-        up: won ? Math.sin(cl((ft - 0.2) / 0.6, 0, 1) * Math.PI) * 42 : 0,
+        up: S.res && S.res.td && !S.flip ? Math.sin(cl((ft - 0.2) / 0.6, 0, 1) * Math.PI) * 30 : 0,
       });
       P_.sort((a, b) => b[0] - a[0]).forEach((z) => z[1]());
       if (S.bump) {
@@ -3306,7 +5389,10 @@ const ARCADE = (() => {
         Y = y - 12 - Math.sin(u * Math.PI) * 62;
       pig(c, X, Y, 17, S.side * u * 5);
     },
-    bar: (S) => ["Push", cl((S.vis + 0.4) / (S.need + 0.4), 0, 1)],
+    pow(S, k) {
+      if (k === "freight") S.pwr *= 1.7;
+      else S.drv = 0;
+    },
     fin: () => 1.25,
     bot(S, sk) {
       if (S.jn !== S.n) {
@@ -4081,6 +6167,10 @@ const ARCADE = (() => {
       if (k === "kick") tone(190, 60, 0.003, 0.13, 0.6);
       if (k === "doink") tone(720, 640, 0.003, 0.5, 0.25, "triangle");
       if (k === "tick") tone(880, 880, 0.003, 0.06, 0.18, "square");
+      if (k === "power") {
+        tone(180, 520, 0.03, 0.4, 0.22, "triangle");
+        nz(700, 0.7, 0.05, 0.5, 0.2);
+      }
       if (k === "cut") nz(1800, 1, 0.004, 0.07, 0.18);
       if (k === "whistle") [2100, 2230].forEach((v) => tone(v, v * 0.98, 0.02, 0.32, 0.06, "square"));
       if (k === "cheer") {
@@ -4114,18 +6204,26 @@ const ARCADE = (() => {
   };
 
   /* ---------- power-up art ---------- */
+  // each power: its light, a solid mark and a line mark, all on a 48 grid
   const ICON = {
-    ice: '<path d="M24 4 40 13v22L24 44 8 35V13Z" fill="#1c5fb8"/><path d="M24 4 40 13 24 22 8 13Z" fill="#a9e4ff"/><path d="M8 13l16 9v22L8 35Z" fill="#4fb2f2"/><path d="M13 20l6 3.500v8l-6-3.500Z" fill="#e9faff"/><path d="M29 27l3-1.500 1 4 3-1.500v3l-3 5-4-4Z" fill="#e9faff"/>',
-    wall: '<path d="M6 12h36v28H6Z" fill="#7d2316"/><path d="M6 12h15v8H6ZM23 12h19v8H23ZM6 22h8v8H6ZM16 22h15v8H16ZM33 22h9v8h-9ZM6 32h15v8H6ZM23 32h19v8H23Z" fill="#e2643f"/><path d="M6 12h15v2.500H6ZM23 12h19v2.500H23ZM16 22h15v2.500H16ZM6 32h15v2.500H6Z" fill="#ffab85"/><path d="M10 12V6h6v6M21 12V6h6v6M32 12V6h6v6" fill="#e2643f"/>',
-    trick:
-      '<path d="M5 10h22v30H5Z" fill="#f4f1e6" transform="rotate(-9 16 25)"/><path d="M21 8h22v31H21Z" fill="#6c2bb8" transform="rotate(8 32 24)"/><path d="M27 31c0-9 3-12 10-12l-1-5 8 7-8 7v-5c-4 0-5 2-5 8Z" fill="#ffd21f"/><path d="m10 16 5 5m0-5-5 5" stroke="#d1332a" stroke-width="3" fill="none"/><circle cx="12" cy="32" r="3.500" stroke="#1b4fc4" stroke-width="3" fill="none"/>',
-    noise:
-      '<path d="M6 19 26 9v28L6 28Z" fill="#ffb51f"/><path d="M6 19l20-10v7L6 23Z" fill="#ffe08a"/><path d="M10 28h7l3 13h-7Z" fill="#c4361f"/><path d="M25 7h5v32h-5Z" fill="#c4361f"/><path d="M34 15q6 8 0 17M39 10q10 13 0 27" stroke="#c4361f" stroke-width="4" fill="none"/>',
-    eye: '<path d="M4 9h40v29H4Z" fill="#20303f"/><path d="M8 12h4v4H8ZM8 20h4v4H8ZM8 28h4v4H8ZM36 12h4v4h-4ZM36 20h4v4h-4ZM36 28h4v4h-4Z" fill="#f4f1e6"/><path d="M15 12h18v23H15Z" fill="#2f9e45"/><path d="M19 32V24q0-5 9-5" stroke="#ffd21f" stroke-width="3" fill="none"/><path d="m26 14 7 5-7 5Z" fill="#ffd21f"/><circle cx="19" cy="31" r="3" fill="#fff"/>',
-    wind: '<path d="M39 22A16 16 0 1 0 37 33" stroke="#0f8f7c" stroke-width="7" fill="none"/><path d="M30 20h15L41 7Z" fill="#0f8f7c"/><path d="M23 15v10l7 4" stroke="#ff7a3c" stroke-width="5" fill="none"/>',
+    freight: ["#e8a24a", "M9 17h20l9 9v9H9Z", "M5 21H2M6 28H1M13 40a3 3 0 1 0 .1 0M31 40a3 3 0 1 0 .1 0"],
+    light: ["#f2d85c", "M27 4 11 27h11l-3 17 18-25H25Z", ""],
+    hang: ["#9fd3f0", "M24 7l9 11h-6v9h-6v-9h-6Z", "M9 38q15-11 30 0"],
+    ghost: ["#cfd8e6", "M13 41V21a11 11 0 0 1 22 0v20l-5.500-4-5.500 4-5.500-4Z", "M20 21v3M28 21v3"],
+    laser: ["#ff8a6b", "M35 13a6 6 0 1 1-.1 0", "M6 37 28 22M6 30l12-8M14 41l14-10"],
+    magnet: ["#ef7f77", "M10 9h8v16a6 6 0 0 0 12 0V9h8v16a14 14 0 0 1-28 0Z", "M10 15h8M30 15h8"],
+    quake: ["#d9b88a", "M6 13h36v5H6Z", "M24 20l-5 8 8 5-5 10M15 24l-6 9M34 23l6 11"],
+    boots: ["#b9a2ea", "M15 7h11v17l13 6v8H15Z", "M12 43h28"],
+    arms: ["#f0b98a", "M31 13l4-4 3 3-2 4 6-1 1 5-7 5-7-3Z", "M5 37 30 21"],
+    icev: ["#a9e0ff", "", "M24 6v36M8.500 15l31 18M39.500 15l-31 18M24 13l-5-4M24 13l5-4M24 35l-5 4M24 35l5 4"],
+    stop: ["#dfe6ee", "", "M24 7a17 17 0 1 1-.1 0M24 14v10l7 5"],
+    clones: ["#a8d5a2", "M24 9a5 5 0 1 1-.1 0ZM16 40V25q0-5 8-5t8 5v15Z", "M8 36V25q0-3 4-4M40 36V25q0-3-4-4"],
+    meteor: ["#ff9d5c", "M31 22a9 9 0 1 1-.1 0", "M5 7l17 17M15 5l12 12M5 17l12 12"],
+    noise: ["#e8c65a", "M8 20h8l14-9v26l-14-9H8Z", "M35 18q4 6 0 12M40 13q8 11 0 22"],
+    wall: ["#d98e73", "M7 13h15v7H7ZM26 13h15v7H26ZM7 32h15v7H7ZM26 32h15v7H26ZM15 22.500h18v7H15Z", ""],
   };
   const icon = (k, s = 40) =>
-    `<svg class="ar_ic" width="${s}" height="${s}" viewBox="0 0 48 48" aria-hidden="true" stroke-linejoin="round" stroke-linecap="round">${ICON[k]}</svg>`;
+    `<svg class="ar_ic" width="${s}" height="${s}" viewBox="0 0 48 48" aria-hidden="true" stroke-linejoin="round" stroke-linecap="round"><circle cx="24" cy="24" r="23" fill="#10161e"/><circle cx="24" cy="24" r="22" fill="none" stroke="${ICON[k][0]}" stroke-width="2"/><g transform="translate(5 5) scale(.79)"><path d="${ICON[k][1]}" fill="#f3efe4"/><path d="${ICON[k][2]}" fill="none" stroke="${ICON[k][0]}" stroke-width="3"/></g></svg>`;
 
   /* ---------- the overlay that runs a moment ---------- */
   let S = null,
@@ -4134,8 +6232,8 @@ const ARCADE = (() => {
     raf = 0;
   const WK = ["sled", "film", "gaunt", "visit"];
   const quiet = () => typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
-  // Everything a scene needs to know about the snap, read from the live game.
-  function scene(kind, x) {
+  // Everything a scene needs to know about the snap, read from the live game. kind is a scene in SC; on offense it is settled by the play picked.
+  function scene(kind, x = {}) {
     const L = G.live,
       wk = WK.includes(kind),
       s = {
@@ -4174,15 +6272,21 @@ const ARCADE = (() => {
       );
     }
     const u = L.u,
-      o = kind === "stop" ? 1 - u : u,
+      D_ = L.dec || {},
+      ds_ = kind === "stop" || kind === "block" || (kind === "pile" && x.flip),
+      o = ds_ ? 1 - u : u,
       d = 1 - o,
       A_ = rate(L.t[o]).u,
       B = rate(L.t[d]).u,
       Q = lineup(),
       O = Q[o],
       D = Q[d],
-      two = L.dec && L.dec.k === "two",
-      go = two ? 3 : 100 - L.y;
+      two = D_.k === "two",
+      rt = kind === "ret",
+      pu = rt && D_.c === "pu",
+      go = two ? 3 : rt ? (pu ? cl(L.y + (L.pn || 40), 20, 97) : 96 - Math.floor(hsh(L.np, 3) * 5)) : 100 - L.y,
+      call = ds_ ? D_.oc || (R() < ctx(o).pr ? "pass" : "run") : null,
+      st = kind === "stop" ? D_.st || stopFor(call, x.want) : null;
     return Object.assign(
       s,
       {
@@ -4192,11 +6296,20 @@ const ARCADE = (() => {
         dt: L.t[d],
         kit: { off: kit(L.t[o], o === 0), def: kit(L.t[d], d === 0) },
         wxk: L.wx.k,
-        los: kind === "stop" ? 3.8 : 0,
-        fd: kind === "kick" || kind === "ret" || two ? null : kind === "stop" ? 3.8 - L.ds : L.ds,
-        goal: kind === "stop" ? 3.8 + L.y : kind === "ret" ? (L.dec && L.dec.c === "pu" ? cl(L.y + 40, 45, 95) : 95) : go,
+        // the real spot: g yards to the goal line, ds to the marker
+        g: go,
+        ds: two ? 3 : L.ds,
+        y0: 100 - go,
+        flip: ds_ && kind !== "block",
+        ret: rt,
+        ko: rt && !pu,
+        two,
+        los: rt ? null : 0,
+        fd: kind === "kick" || kind === "block" || rt || two || L.ds >= go ? null : L.ds,
+        goal: go,
         dist: 117 - L.y,
-        call: kind === "stop" ? (L.dec && L.dec.oc) || (R() < ctx(o).pr ? "pass" : "run") : null,
+        call,
+        ...(st ? { def: st[0], vr: st[1] } : {}),
         r: {
           qb: A_[0],
           wr: A_[2],
@@ -4209,6 +6322,7 @@ const ARCADE = (() => {
           o: rate(L.t[o]).o,
           d: rate(L.t[d]).d,
         },
+        Q: { o: O, d: D },
         pl: {
           qb: O[0][0],
           wr: [O[2][0], O[2][2] || O[2][1], O[2][1]],
@@ -4217,22 +6331,21 @@ const ARCADE = (() => {
           cb: [D[7][0], D[8][0], D[7][1]],
           def: [D[6][0], D[6][1], D[8][0], D[8][1]],
           lb: D[6][0],
-          oqb: O[0][0],
-          orb: O[1][0],
-          owr: O[2].slice(0, 3),
+          dl: D[5],
         },
       },
       x,
     );
   }
   const TITLE = {
-    throw: "The throw",
-    run: "The run",
+    play: "Your snap",
+    how: "How you play",
     kick: "The kick",
-    stop: "The stop",
+    stop: "Your defense",
     ret: "The return",
     jump: "The jump ball",
     pile: "The trenches",
+    block: "Block it",
     sled: "Thursday practice",
     film: "Tape night",
     gaunt: "Tuesday practice",
@@ -4241,77 +6354,155 @@ const ARCADE = (() => {
   const btn = (a, t, c = "") => `<button class="${c}" data-ar="${a}">${t}</button>`;
   // who has the edge, in one line and with real ratings
   function edge(s) {
+    if (SC[s.kind].h) return SC[s.kind].how + (s.keys && SC[s.kind].keys ? ` ${SC[s.kind].keys}.` : ""); // CAMP: always says how it is played
     const r = s.r,
       p = s.pl,
       n = (q, w) => (q ? `${sn(q.n)} (${q.o})` : w);
-    return {
-      throw: () =>
-        `${n(p.qb, "Your quarterback")} against a ${Math.round(r.pd)} secondary. Line ${Math.round(r.ol)}, rush ${Math.round(r.dl)}.`,
-      run: () =>
-        `${n(p.rb, "Your back")} against ${Math.round(r.rd)} linebackers.${r.rb >= 78 ? " He can run through one tackle." : ""}`,
-      kick: () => `${n(p.k, "Your kicker")} from ${s.dist} yards. Wind ${s.mph} mph.`,
-      stop: () => `${n(p.lb, "Your linebacker")} leads a ${Math.round(r.d)} defense against a ${Math.round(r.o)} offense.`,
-      ret: () => `${n(p.rb, "Your return man")} against ${Math.round(r.rd)} coverage. He can shake off one hit.`,
-      jump: () => `${n(p.wr[0], "Your receiver")} up against ${n(p.cb[0], "their corner")}.`,
-      pile: () => `Your line is ${Math.round(r.ol)}. Theirs is ${Math.round(r.dl)}. ${n(p.rb, "Your back")} is right behind you.`,
-      gaunt: () => "Do well and the week pays you a power-up.",
-      visit: () => `${s.rn} wants a tour. A good one is worth up to 4 points of interest.`,
-      sled: () => "Do well and the week pays you a power-up.",
-      film: () => "Get two of three and a recruit on your board gets a free film grade and a warmer feeling about you.",
-    }[s.kind]();
+    return (
+      {
+        play: () => `${n(p.qb, "Your quarterback")}, ${n(p.rb, "your back")} and ${n(p.wr[0], "your receiver")}. Your line is ${Math.round(r.ol)}, their front ${Math.round(r.dl)}.`,
+        kick: () => `${n(p.k, "Your kicker")} from ${s.dist} yards. Wind ${s.mph} mph.`,
+        stop: () => DEF[s.def].x,
+        block: () => `${n(p.k, "Their kicker")} from ${s.dist} yards.`,
+        ret: () => `${n(p.rb, "Your return man")} against ${Math.round(r.rd)} coverage.`,
+        jump: () => `${n(p.wr[0], "Your receiver")} up against ${n(p.cb[0], "their corner")}.`,
+        pile: () => (s.flip ? `${n(p.lb, "Your linebacker")} and the front against a ${Math.round(r.ol)} line.` : `Your line is ${Math.round(r.ol)}. Theirs is ${Math.round(r.dl)}.`),
+        gaunt: () => "Do well and the week pays you a power.",
+        visit: () => `${s.rn} wants a tour. A good one is worth up to 4 points of interest.`,
+        sled: () => "Do well and the week pays you a power.",
+        film: () => "Get two of three and a recruit on your board gets a free film grade and a warmer feeling about you.",
+      }[s.kind] || (() => "")
+    )();
   }
+  const howOf = (s) => (s.kind === "stop" || (s.kind === "pile" && s.flip) ? DEF[s.def].how : s.play && BOOK[s.play] ? BOOK[s.play].how : SC[s.kind].how);
+  const hkey = (s) => (s.kind === "stop" ? "d_" + s.def : s.play || s.kind);
+  // A play the way it looks on the whiteboard.
+  const chalk = (k) => {
+    const b = BOOK[k];
+    return `<svg class="ar_ck" viewBox="0 0 100 60" aria-hidden="true"><g class="d">${[
+      [34, 23],
+      [45, 23],
+      [56, 23],
+      [67, 23],
+      [30, 14],
+      [50, 14],
+      [70, 14],
+    ]
+      .map(([x, y]) => `<path d="m${x - 2} ${y - 2} 4 4m0-4-4 4"/>`)
+      .join("")}</g><g class="o">${[34, 42, 50, 58, 66].map((x) => `<circle cx="${x}" cy="31" r="2.600"/>`).join("")}<circle cx="50" cy="39" r="2.600"/><circle cx="50" cy="47" r="2.600"/><circle cx="14" cy="31" r="2.600"/><circle cx="86" cy="31" r="2.600"/><circle cx="26" cy="33" r="2.600"/></g><g class="r">${(b.a || [])
+      .map((d) => {
+        const n = d.replace("M", "").split(" ").map(Number),
+          l = n.length,
+          a = Math.atan2(n[l - 1] - n[l - 3], n[l - 2] - n[l - 4]),
+          e = (q) => `${(n[l - 2] - Math.cos(a + q) * 6).toFixed(1)} ${(n[l - 1] - Math.sin(a + q) * 6).toFixed(1)}`;
+        return `<path d="${d.replace(/^M(\S+ \S+) /, "M$1L")}"/><path d="M${e(0.55)}L${n[l - 2]} ${n[l - 1]}L${e(-0.55)}"/>`;
+      })
+      .join("")}</g></svg>`;
+  };
+  const HOW3 = [
+    ["Big moments", "About five snaps a game land on you. The staff has the rest."],
+    ["Every offensive snap", "Pick the play and run it, every time you have the ball. Sim ahead whenever you like."],
+    ["Every snap, both sides", "Offense and defense. All of it is yours, and so is the blame."],
+  ];
+  const chip = (s) => {
+    // what you could start this snap with: a man on fire brings his own, or one out of the bag
+    if (s.wk || s.kind === "how") return "";
+    const k = s.play || s.kind,
+      f = SC[s.kind] === FIELD ? (s.kind === "stop" ? "stop" : s.kind === "ret" ? "ret" : "play") : s.kind,
+      h = held().filter((p) => PW[p].k.includes(f));
+    void k;
+    return h.length
+      ? `<div class="ar_pw" role="group" aria-label="Powers in the bag">${h.map((k) => `<button data-ar="pw|${k}" aria-pressed="${s.pick === k}">${icon(k, 30)}<span>${PW[k].s}</span></button>`).join("")}</div>${s.pick ? `<p class="ar_pd">${PW[s.pick].x} Use it whenever you want during the snap.</p>` : ""}`
+      : "";
+  };
   function panel() {
     const s = S,
       f0 = el.querySelector(".ar_f"),
-      seen = (G.ar_seen || []).includes(s.kind);
+      L = G.live,
+      D = L && !L.over && L.dec,
+      every = D && D.every,
+      fires = L && L.hot && !s.wk ? Object.keys(L.hot).map((i) => [his_(i, L.hot[i][1]), L.hot[i][1]]).filter((x) => x[0]) : [];
     let h = "";
+    f0.className = "ar_f";
     if (s.phase === "ready") {
-      const D = G.live && !G.live.over && G.live.dec,
-        usable = s.wk ? [] : held().filter((k) => PW[k].k.includes(s.kind));
-      h = `<p class="ar_k">${TITLE[s.kind]}</p><h2>${s.wk ? { sled: "Move the sled", film: "Spot the sleeper", gaunt: "Run the gauntlet", visit: s.rn }[s.kind] : D && D.k === "arc" ? D.h : s.lab}</h2>${
-        seen ? `<p>${edge(s)}</p>` : `<p class="ar_how">${SC[s.kind].how}${s.keys ? ` ${SC[s.kind].keys}.` : ""}</p>`
-      }${
-        usable.length
-          ? `<div class="ar_pw" role="group" aria-label="Power-ups">${usable.map((k) => `<button data-ar="pw|${k}" aria-pressed="${s.pick === k}">${icon(k, 38)}<span>${PW[k].s}</span></button>`).join("")}</div><p class="ar_pd">${s.pick ? PW[s.pick].x : "Tap a power-up to use it on this one, or save it."}</p>`
-          : ""
-      }${s.kind === "stop" && !s.wk ? loudV("ar") : ""}<div class="ar_b">${btn("start", s.wk ? "Start" : { throw: "Snap it", run: "Snap it", kick: "Line it up", stop: "Get set", ret: "Catch it", jump: "Throw it up", pile: "Dig in" }[s.kind], "ar_go")}${btn("skip", s.wk ? "Not this week" : "Let them play it", "ar_no")}${s.back ? btn("back", "Change the call", "ar_no") : ""}</div>`;
+      if (s.kind === "how")
+        h = `<h2>${D.h}</h2><div class="ar_hw">${HOW3.map((x, i) => `<button data-ar="how|${i}" class="${i ? "" : "ar_go gold"}"><b>${x[0]}</b><span>${x[1]}</span></button>`).join("")}</div><p class="ar_pd">${D.x}</p>`;
+      else if (s.opts) {
+        // the huddle
+        if (every) f0.classList.add("ar_q");
+        const d4 = every && L.dn === 4,
+          fgd = 117 - L.y,
+          fp = d4 && fgP(L.y, s.r.k),
+          fire = fires.filter((x) => x[1] === L.u);
+        h = `<h2>${D.k === "arc" ? D.h : s.lab}</h2>${fire.length ? `<p class="ar_hot">On fire: ${fire.map((x) => sn(x[0].n)).join(" and ")}</p>` : ""}<div class="ar_bk ${s.opts.length < 3 ? "n" + s.opts.length : ""}" role="group" aria-label="Pick a play">${s.opts
+          .map((k, i) => `<button data-ar="play|${k}" class="${i || (d4 && D.c !== "go" && D.c) ? "" : "ar_go"}">${chalk(k)}<b>${BOOK[k].n}</b><span>${BOOK[k].x}</span></button>`)
+          .join("")}</div>${
+          d4
+            ? `<div class="ar_k4">${!L.ot ? `<button data-ar="punt" class="${D.c === "pu" ? "ar_go" : ""}">Punt</button>` : ""}${fp > 0.05 ? `<button data-ar="fgk" class="${D.c === "fg" ? "ar_go" : ""}">Kick from ${fgd}, ${pc(fp)}</button>` : ""}</div>`
+            : ""
+        }${chip(s)}${every ? `<div class="ar_sm"><button data-ar="simd">Sim to next drive</button><button data-ar="simr">Sim the rest</button></div>` : `<div class="ar_sm"><button data-ar="skip">Let them play it</button>${s.back ? `<button data-ar="back">Change the call</button>` : ""}</div>`}`;
+      } else {
+        const seen = (G.ar_seen || []).includes(s.wk ? s.kind : hkey(s)),
+          fire = fires.filter((x) => (s.kind === "stop" ? x[1] !== L.u : x[1] === L.u));
+        if (every) f0.classList.add("ar_q");
+        h = `<p class="ar_k">${s.kind === "stop" || (s.kind === "pile" && s.flip) ? D.h || s.lab : TITLE[s.kind]}</p><h2>${s.wk ? { sled: "Move the sled", film: "Spot the sleeper", gaunt: "Run the gauntlet", visit: s.rn }[s.kind] || SC[s.kind].h || s.lab : s.kind === "stop" || (s.kind === "pile" && s.flip) ? DEF[s.def].n : D && D.k === "arc" ? D.h : s.lab}</h2>${
+          seen ? `<p>${edge(s)}</p>` : `<p class="ar_how">${howOf(s)}${s.keys && SC[s.kind].keys && SC[s.kind] !== FIELD ? ` ${SC[s.kind].keys}.` : s.keys && SC[s.kind] === FIELD ? " Arrows move him, Space acts." : ""}</p>`
+        }${fire.length ? `<p class="ar_hot">${s.kind === "stop" ? "Look out for" : "On fire:"} ${fire.map((x) => sn(x[0].n)).join(" and ")}</p>` : ""}${chip(s)}${s.kind === "stop" && !s.wk ? loudV("ar") : ""}<div class="ar_b">${btn("start", s.wk ? "Start" : { kick: "Line it up", stop: "Get set", ret: "Catch it", block: "Line up", pile: "Dig in" }[s.kind] || "Snap it", "ar_go")}${every ? "" : btn("skip", s.wk ? "Not this week" : "Let them play it", "ar_no")}${s.back && !every ? btn("back", "Change the call", "ar_no") : ""}</div>${every ? `<div class="ar_sm"><button data-ar="simd">Sim to next drive</button><button data-ar="simr">Sim the rest</button></div>` : ""}`;
+      }
     } else if (s.phase === "pause")
-      h = `<h2>Paused</h2><p>${s.wk ? s.kind === "visit" ? "He can wait a minute." : "The drill will wait." : "Leaving now counts as a broken play, a little worse than letting the team run it."}</p><div class="ar_b">${btn("resume", "Resume", "ar_go")}${btn("quit", s.wk ? "Stop here" : "Throw it away", "ar_no")}</div>`;
+      h = `<h2>Paused</h2><p>${s.wk ? (s.kind === "visit" ? "He can wait a minute." : "The drill will wait.") : "Leaving now counts as a broken play."}</p><div class="ar_b">${btn("resume", "Resume", "ar_go")}${btn("quit", s.wk ? "Stop here" : "Throw it away", "ar_no")}</div>`;
     else if (s.phase === "result") h = result();
-    else h = "";
     f0.innerHTML = h;
     f0.hidden = !h;
     el.dataset.ph = s.phase;
+    el.dataset.k = s.wk ? "w" : "p";
     const b = f0.querySelector(".ar_go");
     if (b) b.focus({ preventScroll: true });
+    acts_();
   }
   function headline(s) {
-    const o = s.out || {};
+    const o = s.out || {},
+      z = s.res || {};
     if (s.wk) return s.word;
-    if (o.ret) return o.td ? "Touchdown" : o.ko ? (o.y > 50 ? `To their ${100 - o.y}` : o.y === 50 ? "To midfield" : `Out to the ${o.y}`) : o.g > 0 ? `${o.g} yard${o.g === 1 ? "" : "s"} back` : "Fair catch";
+    if (o.ret) return o.td ? "Touchdown" : o.ko ? (o.y > 50 ? `To their ${100 - o.y}` : o.y === 50 ? "To midfield" : `Out to the ${o.y}`) : o.g > 0 ? `${o.g} yard${o.g === 1 ? "" : "s"} back` : "No return";
     if (s.kind === "kick") return o.pts && o.pts[o.o] === 3 ? "It is good" : "No good";
-    if (o.two) return "Two points";
+    if (s.kind === "block") return o.pts && o.pts[o.o] === 3 ? "It is good" : s.got ? "Blocked" : "No good";
+    if (s.two) return o.two ? "Two points" : "No good";
+    if (o.sf) return o.mine ? "Safety, them" : "Safety";
     if (o.td) return o.mine ? "Touchdown" : "They score";
     if (o.e === "int" || o.e === "six") return o.mine ? "Picked off" : "Interception";
     if (o.e === "sk") return o.mine ? "Sacked" : "Sack";
     if (o.e === "fum") return o.mine ? "Fumble" : "Ball is out";
     if (o.rev) return "Under review";
-    if (o.fd) return o.mine ? "First down" : "First down, them";
-    if (o.e === "inc") return o.mine ? "Incomplete" : "Broken up";
-    return o.mine ? (o.g > 0 ? `${o.g} yard${o.g === 1 ? "" : "s"}, short` : "Stuffed") : "Stop";
+    if (o.fd) return o.mine ? `First down, ${plural(o.g, "yard")}` : `They get ${o.g}`;
+    if (o.e === "inc") return o.mine ? "Incomplete" : z.w ? "Incomplete" : "Broken up";
+    return o.g > 0 ? `${o.g} yard${o.g === 1 ? "" : "s"}${o.mine ? "" : ", no more"}` : o.g < 0 ? `Loss of ${-o.g}` : "No gain";
+  }
+  // Three true things about the snap, nothing predicted.
+  function facts(s) {
+    const o = s.out || {},
+      a = [];
+    if (s.wk || !s.out) return "";
+    if (SC[s.kind] === FIELD) {
+      const g = o.g || 0;
+      a.push([o.ko && !o.td ? o.y - s.y0 : g, Math.abs(o.ko && !o.td ? o.y - s.y0 : g) === 1 ? "yard" : "yards"]);
+      if (!s.flip) {
+        a.push([s.beat || 0, s.beat === 1 ? "man beaten" : "men beaten"]);
+        a.push([s.mph || 0, "mph, top speed"]);
+      } else a.push([s.t.toFixed(1), "seconds"], [Math.max(0, (o.ds0 || s.ds) - g), "yards short"]);
+      if (s.flip && (o.fd || o.td)) a.pop();
+      if (s.b && s.res && s.res.t === "C" && !s.flip) a.splice(1, 1, [Math.max(0, Math.round(s.b.pz)), "yards in the air"]);
+    } else if (s.kind === "kick" || s.kind === "block") a.push([s.dist, "yards"], ...(s.kind === "kick" && s.mph ? [[s.mph, "mph of wind"]] : []));
+    else if (s.kind === "pile") a.push([o.g || 0, "yards"], [s.good_ || 0, "clean drives of nine"]);
+    else a.push([o.g || 0, "yards"], [s.T ? s.T.toFixed(1) : 0, "seconds in the air"]);
+    return `<div class="ar_ft">${a.map((x) => `<div><b>${x[0]}</b><span>${x[1]}</span></div>`).join("")}</div>`;
   }
   function result() {
     const s = S,
       o = s.out || {},
-      g = s.wk ? s.q >= 0.6 : o.good,
-      od = s.od;
-    return `<p class="ar_k">${s.wk ? TITLE[s.kind] : `Your ${{ throw: "read", run: "run", kick: "kick", stop: "stop", ret: "return", jump: "jump", pile: "push" }[s.kind]}: ${grade(s.q)}`}</p><h2 class="${g ? "ar_w" : "ar_l"}">${headline(s)}</h2><p>${s.wk ? s.say || "" : o.tx || ""}</p>${
-      od && !s.wk
-        ? `<div class="ar_od"><span>Before</span><b>${pc(od[0])}</b><i><u style="width:${pc(od[1])}"></u><s style="left:${pc(od[0])}"></s></i><span>After your play</span><b>${pc(od[1])}</b></div>`
-        : ""
-    }${s.won ? `<div class="ar_won">${icon(s.won, 44)}<p><b>${PW[s.won].n}</b>${PW[s.won].x}</p></div>` : ""}<div class="ar_b">${btn("close", s.wk ? "Back to campus" : "Keep going", "ar_go")}</div>`;
+      g = s.wk ? s.q >= 0.6 : o.good;
+    return `<p class="ar_k">${s.wk || !(s.play || s.def) ? TITLE[s.kind] : s.flip ? DEF[s.def].n : BOOK[s.play].n}</p><h2 class="${g ? "ar_w" : "ar_l"}">${headline(s)}</h2><p>${s.wk ? s.say || "" : o.tx || ""}</p>${facts(s)}${s.won ? `<div class="ar_won">${icon(s.won, 44)}<p><b>${PW[s.won].n}</b>${PW[s.won].x}</p></div>` : ""}<div class="ar_b">${btn("close", s.wk ? (G.live ? "Back to the stadium" : "Back to campus") : "Keep going", "ar_go")}</div>`;
   }
-  const grade = (q) => (q >= 0.85 ? "great" : q >= 0.62 ? "good" : q >= 0.42 ? "all right" : q >= 0.2 ? "poor" : "busted");
   function size() {
     const b = el.querySelector(".ar_s").getBoundingClientRect(),
       cv = el.querySelector("canvas");
@@ -4321,23 +6512,49 @@ const ARCADE = (() => {
     cv.width = S.W * S.dpr;
     cv.height = S.H * S.dpr;
     camera(S);
+    if (SC[S.kind].fld) S.wx = 1.25;
     S.bg = null;
+  }
+  // The stands are painted for a few distances and kept for the whole game; in between they are simply drawn closer.
+  const BG = new Map(),
+    FAR = [26, 38, 56, 82, 122];
+  function stands(s, c, fr) {
+    const d = s.goal + 14 - s.cz,
+      far = FAR.find((x) => x >= d) || FAR[4],
+      id = [s.W, s.H, s.dpr, s.home, s.away, s.sky, s.wx, far, far < 57 ? 0 : fr].join();
+    let b = BG.get(id);
+    if (!b) {
+      const g = s.goal,
+        z = s.cz,
+        x = s.cx;
+      s.goal = far - 14 - 14.5;
+      s.cz = -14.5;
+      s.cx = 0;
+      b = [bowl(s, fr), s.wy];
+      s.goal = g;
+      s.cz = z;
+      s.cx = x;
+      if (BG.size > 7) BG.delete(BG.keys().next().value);
+      BG.set(id, b);
+    }
+    const k = far / Math.max(12, d),
+      X = s.W / 2 - (s.cx || 0) * (s.F / d) * 0.35;
+    s.wy = Math.min(s.H * 0.72, s.hor + (b[1] - s.hor) * k);
+    c.drawImage(b[0], X - (s.W / 2) * k, s.hor - s.hor * k, s.W * k, s.H * k);
+    if (k * s.W < s.W + Math.abs(X - s.W / 2) * 2) c.drawImage(b[0], 0, 0, s.W, s.H);
   }
   function paint_() {
     const s = S,
       c = el.querySelector("canvas").getContext("2d");
-    if (!s.bg && !SC[s.kind].flat) {
-      const g = s.goal,
-        z = s.cz;
-      s.goal = Math.min(s.goal, 80);
-      s.bg = [bowl(s, 0), bowl(s, 1)];
-      s.goal = g;
-      s.cz = z;
-    }
     c.setTransform(s.dpr, 0, 0, s.dpr, 0, 0);
+    // with a sheet over the lower half the camera stands farther back, and walks in at the snap
+    const up = (SC[s.kind].fld || s.kind === "pile" || s.kind === "jump") && s.W < s.H && (s.phase === "ready" || s.phase === "result") ? (s.flip ? 11 : 15) : 0,
+      cz0 = s.cz;
+    s.lf = s.lf == null ? up : s.lf + (up - s.lf) * Math.min(1, (s.dt || 0.016) * 7);
+    s.cz -= s.lf;
     const loud = s.phase === "live" || s.phase === "fin" ? 0.22 : 0.45,
       fr = s.calm ? 0 : Math.floor(s.ct / loud) % 2;
-    if (s.bg) c.drawImage(s.bg[fr], 0, 0, s.W, s.H);
+    if (!SC[s.kind].flat) stands(s, c, fr);
     if (!s.calm && s.phase !== "ready" && !s.wk) {
       // camera flashes in the far stand
       for (let i = 0; i < 5; i++) {
@@ -4345,24 +6562,22 @@ const ARCADE = (() => {
         if (hsh(n, 77) < 0.45) {
           c.fillStyle = "rgba(255,255,255,.95)";
           c.beginPath();
-          c.arc(hsh(n, 78) * s.W, s.hor * 0.45 + hsh(n, 79) * Math.max(10, s.wy - s.hor * 0.7), 2 + hsh(n, 80) * 3, 0, TAU);
+          c.arc(hsh(n, 78) * s.W, s.hor * 0.45 + hsh(n, 79) * Math.max(10, s.wy - s.hor * 0.7), 2 + hsh(n, 80) * 2, 0, TAU);
           c.fill();
         }
       }
     }
-    if (s.shake > 0 && !s.calm) c.translate((R() - 0.5) * 26 * s.shake, (R() - 0.5) * 20 * s.shake);
+    if (s.shake > 0 && !s.calm) c.translate((R() - 0.5) * 18 * s.shake, (R() - 0.5) * 14 * s.shake);
     if (!SC[s.kind].flat) {
       turf(s, c);
-      if (s.kind !== "kick" && s.goal < 70) posts(s, c, s.goal + 10, 6.6);
+      if (s.kind !== "kick" && s.kind !== "block" && s.goal - s.cz < 74) posts(s, c, s.goal + 10, 6.6);
     }
     SC[s.kind].draw(s, c);
     weather(s, c);
     drawFx(s, c, s.dt || 0);
-    if (s.pw === "ice" && s.phase === "live") {
-      const g = c.createRadialGradient(s.W / 2, s.H / 2, Math.min(s.W, s.H) * 0.35, s.W / 2, s.H / 2, Math.max(s.W, s.H) * 0.62);
-      g.addColorStop(0, "rgba(120,205,255,0)");
-      g.addColorStop(1, "rgba(150,220,255,.62)");
-      c.fillStyle = g;
+    s.cz = cz0;
+    if (s.slowT > 0 && s.phase === "live" && !SC[s.kind].fld) {
+      c.fillStyle = "rgba(170,200,226,.16)";
       c.fillRect(-20, -20, s.W + 40, s.H + 40);
     }
   }
@@ -4371,12 +6586,47 @@ const ARCADE = (() => {
     f0.innerHTML = `<b class="${k}">${t}</b>`;
     el.querySelector(".ar_live").textContent = t;
   }
+  // The buttons that sit over the field during a snap.
+  function acts_() {
+    const e = el.querySelector(".ar_ac"),
+      s = S,
+      on_ = s.phase === "live" || s.phase === "set",
+      h =
+        on_ && s.chg && !s.fired
+          ? `<button data-ar="fire" class="ar_pb">${icon(s.chg, 40)}<span>${PW[s.chg].s}</span></button>`
+          : "";
+    const w = on_ && s.kind === "play" && s.ph === "pass" && !(s.P === BOOK.dpass && !s.pa_) ? `<button data-ar="away" class="ar_tw">Throw it away</button>` : "";
+    if (e.dataset.h !== h + w) {
+      e.dataset.h = h + w;
+      e.innerHTML = w + h;
+    }
+  }
+  function power(s = S) {
+    // pressed while they are still lining up: it goes off at the snap
+    if (s && s.phase === "set" && s.chg) s.arm_ = 1;
+    if (!s || s.phase !== "live" || s.q != null || !s.chg || s.fired) return;
+    s.fired = 1;
+    if (s.free_) (G.live.hu = G.live.hu || {})[s.free_] = G.live.np;
+    else {
+      const h = held(),
+        i = h.indexOf(s.chg);
+      if (i >= 0) h.splice(i, 1);
+    }
+    if (SC[s.kind].fld) fire(s, s.chg, s.flip ? s.me : s.ph === "run" ? s.car : s.pa_ || s.qb);
+    else {
+      s.pop = PW[s.chg].n;
+      s.popk = "pw";
+      sfx("power");
+      if (SC[s.kind].pow) SC[s.kind].pow(s, s.chg);
+    }
+    if (el) acts_();
+  }
   function hud() {
     const s = S,
       b = SC[s.kind].bar && s.phase === "live" ? SC[s.kind].bar(s) : null,
       e = el.querySelector(".ar_bar"),
       t = el.querySelector(".ar_tip"),
-      h = s.phase === "live" ? s.hint : "";
+      h = s.phase === "live" ? s.hint : s.phase === "set" && s.teach ? s.teach : "";
     e.hidden = !b;
     if (b) {
       e.firstChild.textContent = b[0];
@@ -4384,6 +6634,7 @@ const ARCADE = (() => {
       e.classList.toggle("hot", b[1] < 0.34);
     }
     if (t.textContent !== h) t.textContent = h;
+    acts_();
   }
   function frame(now) {
     if (!S) return;
@@ -4422,80 +6673,58 @@ const ARCADE = (() => {
         s.phase = "live";
         el.dataset.ph = "live";
         el.querySelector(".ar_fl").innerHTML = "";
+        if (s.arm_) power();
       }
     } else if (s.phase === "live") {
-      const v = (s.pw === "ice" ? 0.56 : 1) * (s.calm ? 0.72 : 1);
+      const v = (s.slowT > 0 && !M.fld ? 0.5 : 1) * (s.calm ? 0.78 : 1);
+      if (s.slowT > 0 && !M.fld) s.slowT -= dt;
       s.t += dt * v;
       M.step(s, dt * v);
       if (s.pop) {
-        say_(s.pop, "sm");
-        s.pop = "";
+        say_(s.pop, s.popk || "sm");
+        s.pop = s.popk = "";
       }
       if (s.q != null) over_();
     } else if (s.phase === "fin") {
       s.ft += dt;
       M.step(s, dt);
       if (s.pop) {
-        say_(s.pop);
+        say_(s.pop, "sm");
         s.pop = "";
       }
-      if (!s.told && s.ft > s.len * 0.62) {
+      if (!s.told && s.ft > s.len * (M.fld ? 0.36 : 0.62)) {
         s.told = 1;
         const g = s.wk ? s.q >= 0.6 : s.out.good;
         say_(headline(s), g ? "win" : "bad");
         sfx(g ? "cheer" : "groan");
         const o = s.out || {},
           t = T[s.wk ? G.u : g ? G.u : s.ot === G.u ? s.dt : s.ot];
-        if (g) confetti(s, o.td || o.two || s.kind === "kick" ? 130 : 50, [t.c1, alt(t), "#ffd21f", "#ffffff"]);
-        if ((o.td || o.e === "int") && !s.calm) el.classList.add("ar_flash");
+        if (g && (s.wk || o.td || o.two || s.kind === "kick")) confetti(s, 90, [t.c1, alt(t), "#ffffff"]);
       }
-      if (s.ft > s.len + 0.55) {
+      if (s.ft > s.len + (s.quick ? 0.2 : 0.55)) {
+        if (s.quick) return finish_();
         s.phase = "result";
         panel();
+
       }
     }
   }
-  // The hands are done. Second Wind may give the snap back; otherwise the game is asked what happened, and saved, before the finish is shown.
+  // every snap yours: no card to dismiss, straight back to the huddle
+  function finish_() {
+    const f0 = S.on.close;
+    shut();
+    if (f0) f0();
+  }
+  // The hands are done. The game is told what happened, and saved, before the finish is shown.
   function over_() {
     const s = S;
-    if (s.pw === "wind" && s.q < 0.5 && !s.again) {
-      const keep = {
-        again: 1,
-        q: null,
-        end: null,
-        boom: 0,
-        t: 0,
-        ft: 0,
-        to: null,
-        thru: 0,
-        sc: 0,
-        bump: 0,
-        slow: 0,
-        by: null,
-        pk: null,
-        u: 0,
-        jit: null,
-        seed: s.seed + 13,
-        phase: "set",
-        st: 1,
-        pop: "",
-        ctm: null,
-        fx: [],
-      };
-      Object.assign(s, keep);
-      camera(s);
-      SC[s.kind].init(s);
-      say_("Second wind", "win");
-      return;
-    }
-    if (s.word && !s.wk) say_(s.word, s.q >= 0.6 ? "win sm" : "sm");
-    if (!s.wk) s.od = s.odf ? s.odf(s.q, s.call) : null;
+    if (s.word && !s.wk && !SC[s.kind].fld) say_(s.word, "sm");
     s.out = s.done({ q: s.q, call: s.call, word: s.word }) || {
       good: s.q >= 0.5,
       pts: [0, 0],
       o: 0,
       g: s.q >= 0.5 ? 8 : 0,
-      ps: s.kind === "throw",
+      ps: false,
       fd: s.q >= 0.5,
       mine: s.kind !== "stop",
       tx: "",
@@ -4504,6 +6733,7 @@ const ARCADE = (() => {
     s.len = SC[s.kind].fin(s);
     s.phase = "fin";
     el.dataset.ph = "fin";
+    acts_();
   }
   function head(s) {
     const L = G.live;
@@ -4511,33 +6741,42 @@ const ARCADE = (() => {
       return `<div class="ar_t" style="${tc(G.u)}">${helm(G.u, 36)}<b>${T[G.u].a}</b></div><div class="ar_c"><b>${TITLE[s.kind]}</b></div>`;
     const t = (i) =>
       `<div class="ar_t" style="${tc(L.t[i])}">${helm(L.t[i], 36)}<span>${T[L.t[i]].a}</span><b>${L.s[i]}</b></div>`;
-    return `${t(0)}<div class="ar_c"><b>${L.ot ? "OT" : clk(L.c)}</b><span>${L.ot ? "" : `Q${L.q}, `}${L.k2 ? "the try" : s.kind === "ret" ? (L.dec && L.dec.c === "pu" ? "punt" : "kickoff") : `${ordn(Math.min(4, L.dn))} & ${L.ds >= 100 - L.y ? "goal" : L.ds}`}</span></div>${t(1)}`;
+    return `${t(0)}<div class="ar_c"><b>${L.ot ? "OT" : clk(L.c)}</b><span>${L.ot ? "" : `Q${L.q}, `}${s.two ? "the try" : s.kind === "ret" ? (L.dec && L.dec.c === "pu" ? "punt" : "kickoff") : `${ordn(Math.min(4, L.dn))} & ${L.ds >= 100 - L.y ? "goal" : L.ds}`}</span></div>${t(1)}`;
   }
   // Public: run one moment. kind is any word (see kindOf), x overrides scene facts, done({q}) returns what happened (or nothing).
   // on.skip runs for "let them play it", on.back for changing the call, on.close when the player is finished with it.
   function moment(kind, x, done, on = {}) {
     shut();
-    kind = SC[kind] ? kind : kindOf(kind, !G.live || G.live.p === G.live.u);
-    S = scene(kind, x || {});
+    x = x || {};
+    if (!SC[kind] && kind !== "how") {
+      kind = kindOf(kind, !G.live || G.live.p === G.live.u);
+      if (/^(run|throw|jump|pile)$/.test(kind) && !x.play && !x.opts) x = { opts: sheet(kind), ...x };
+      if (!SC[kind]) kind = "play";
+    }
+    const how = kind === "how";
+    S = scene(how ? "play" : kind, x);
     Object.assign(S, {
       done,
       on,
       wk: WK.includes(kind),
       back: !!on.back,
       lab: on.lab || TITLE[kind],
-      odf: on.odds,
     });
+    // behind the huddle they stand in the first play of the three that lines up on the field
+    if (S.kind === "play" && !S.play) S.play = (S.opts || []).find((k) => BOOK[k].set) || "zone";
     el = document.createElement("div");
     el.id = "arc";
     el.setAttribute("role", "dialog");
     el.setAttribute("aria-label", TITLE[kind]);
     el.style.cssText = `--f:${T[G.u].c1};--fo:${onT(T[G.u].c1)}`;
-    el.innerHTML = `<header class="ar_h${S.wk ? " ar_wkh" : ""}">${head(S)}<div class="ar_x"><button data-ar="snd" aria-pressed="${!!G.ar_snd}" aria-label="Sound">${spk()}</button><button data-ar="pause" class="ar_ps" aria-label="Pause"><i></i><i></i></button></div></header><div class="ar_s" tabindex="-1"><canvas role="img" aria-label="${TITLE[kind]}. ${SC[kind].how}"></canvas><div class="ar_bar" hidden><span></span><i><u></u></i></div><p class="ar_tip"></p><div class="ar_fl"></div></div><section class="ar_f"></section><p class="ar_live" aria-live="polite"></p>`;
+    el.innerHTML = `<header class="ar_h${S.wk ? " ar_wkh" : ""}">${head(S)}<div class="ar_x"><button data-ar="snd" aria-pressed="${!!G.ar_snd}" aria-label="Sound">${spk()}</button><button data-ar="pause" class="ar_ps" aria-label="Pause"><i></i><i></i></button></div></header><div class="ar_s" tabindex="-1"><canvas role="img" aria-label="${TITLE[kind]}"></canvas><div class="ar_bar" hidden><span></span><i><u></u></i></div><p class="ar_tip"></p><div class="ar_fl"></div><div class="ar_ac"></div></div><section class="ar_f"></section><p class="ar_live" aria-live="polite"></p>`;
     document.body.appendChild(el);
     document.documentElement.classList.add("ar_lock");
     $("#app").inert = true;
     size();
-    SC[kind].init(S);
+    S.nopk = 1;
+    SC[S.kind].init(S);
+    if (how) S.kind = "how";
     el.addEventListener("click", click);
     const st = el.querySelector(".ar_s");
     st.addEventListener("pointerdown", down);
@@ -4562,25 +6801,62 @@ const ARCADE = (() => {
     document.documentElement.classList.remove("ar_lock");
     $("#app").inert = false;
   }
+  // Take play k out of the huddle and line up in it.
+  function choose(k) {
+    const s = S,
+      b = BOOK[k];
+    s.play = k;
+    s.kind = b.sc || "play";
+    if (s.on.pick) s.on.pick(k);
+    start();
+  }
+  // A man on fire carries his own power, once every eight snaps.
+  function ready_(s) {
+    const L = G.live;
+    s.chg = s.pick || null;
+    s.free_ = 0;
+    if (!L || !L.hot || s.wk) return;
+    const p = s.kind === "pile" || s.kind === "kick" || s.kind === "block" ? null : s.kind === "jump" ? s.pl.wr[0] : s.me && s.me.p;
+    const w = [p, !s.flip && s.P && s.P.f === "run" && s.kind === "play" ? (s.car || s.rb || {}).p : null, !s.flip && s.rc ? null : null].find((q) => q && isHot(q));
+    if (w && !s.chg && !(L.np - ((L.hu || {})[w.i] || -99) < 18) && !Object.values(L.hu || {}).some((n) => L.np - n < 9)) {
+      const f = s.kind === "stop" ? "stop" : s.kind === "ret" ? "ret" : s.kind === "jump" ? "jump" : "play",
+        k = L.hot[w.i][0],
+        g = PW[k].k.includes(f) && !(s.P && s.P.f === "run" && /laser|magnet|wall/.test(k)) ? k : { stop: "arms", jump: "hang" }[f] || "boots";
+      s.chg = g;
+      s.free_ = w.i;
+    }
+    // theirs are harder to live with
+    if (SC[s.kind].fld)
+      s.men.forEach((m) => {
+        if (isHot(m.p) && m.s === (s.flip ? 0 : 1)) {
+          m.sp += 0.35;
+          if (m.pow != null) m.pow += 0.4;
+        }
+      });
+  }
   function start() {
     const s = S;
     if (s.phase !== "ready") return;
-    if (s.pick) {
-      s.pw = s.pick;
-      const h = held();
-      h.splice(h.indexOf(s.pick), 1);
-      const cz = s.cz;
-      camera(s);
-      SC[s.kind].init(s);
+    const sn_ = hkey(s),
+      isNew = !s.wk && s.opts && !(G.ar_seen || []).includes(sn_);
+    s.nopk = s.wk || (s.quick && hsh(s.seed, 230) < 0.5) ? 1 : 0;
+    const cz = s.cz,
+      cx = s.cx;
+    camera(s);
+    SC[s.kind].init(s);
+    if (SC[s.kind].fld) {
       s.cz = cz;
+      s.cx = cx;
     }
-    G.ar_seen = [...new Set([...(G.ar_seen || []), s.kind])];
+    if (!s.wk) ready_(s);
+    G.ar_seen = [...new Set([...(G.ar_seen || []), s.wk ? s.kind : sn_])];
     if (s.on.start) s.on.start();
     s.phase = "set";
-    s.st = s.calm ? 0.8 : 0.55;
+    s.teach = isNew ? howOf(s) : "";
+    s.st = isNew ? 2.6 : s.calm ? 0.8 : s.quick ? 0.4 : 0.55;
     panel();
     el.querySelector(".ar_s").focus({ preventScroll: true });
-    say_(s.wk ? "Ready" : { stop: "Eyes up", ret: "Here it comes", jump: "Deep ball", pile: "Low man wins" }[s.kind] || "Set");
+    if (!isNew) say_(s.wk ? "Ready" : s.kind === "play" || (s.opts && s.play) ? BOOK[s.play].n : s.def ? DEF[s.def].n : TITLE[s.kind], "sm set");
     sfx("whistle");
   }
   function pause() {
@@ -4598,6 +6874,10 @@ const ARCADE = (() => {
       s = S,
       on = s.on;
     if (k === "start") start();
+    if (k === "play") return choose(v);
+    if (k === "fire") return power();
+    if (k === "away") return ditch();
+    if (/^(how|punt|fgk|simd|simr)$/.test(k)) return table(k, v);
     if (k === "pw") {
       s.pick = s.pick === v ? null : v;
       const f0 = document.activeElement && document.activeElement.dataset.ar;
@@ -4614,11 +6894,9 @@ const ARCADE = (() => {
     }
     if (k === "quit") {
       s.q = s.wk ? 0 : TUNE.bail;
+      s.res = null;
       s.phase = "live";
-      s.pw = null;
-      s.word = "Thrown away";
-      if (s.kind === "throw" && s.to == null) s.end = "sack";
-      if (s.kind === "run" || s.kind === "ret") s.end = "tackle";
+      s.word = "Broken play";
       panel();
       over_();
     }
@@ -4640,8 +6918,21 @@ const ARCADE = (() => {
       if (f0) f0();
     }
   }
+  // nobody open: put it in the bench
+  function ditch(s = S) {
+    if (!s || s.phase !== "live" || s.q != null || s.ph !== "pass") return;
+    s.dump = 1;
+    s.b = { fx: (s.pa_ || s.qb).x, fz: (s.pa_ || s.qb).z, px: HW + 2, pz: 5, t0: s.t, T: 0.5, up: 1.4, to: s.rc[0], D: 16 };
+    (s.pa_ || s.qb).has = 0;
+    s.ph = "air";
+  }
   function down(e) {
-    if (!S || S.phase !== "live" || S.q != null) return;
+    // a button on the field is a button: capturing the pointer here would eat its click
+    if (!S || e.target.closest("[data-ar]")) return;
+    // tapping past the teaching line, or past the end of a quick snap
+    if (S.phase === "set" && S.teach) S.st = 0;
+    if (S.phase === "fin" && S.quick && S.told) return finish_();
+    if (S.phase !== "live" || S.q != null) return;
     const b = el.querySelector("canvas").getBoundingClientRect();
     S.keys = e.pointerType === "mouse" && S.keys;
     S.hold = e.pointerId;
@@ -4652,9 +6943,10 @@ const ARCADE = (() => {
   }
   function move(e) {
     if (!S || S.phase !== "live" || S.q != null || !SC[S.kind].drag) return;
-    // a thumb already down when play starts counts too
-    if (S.hold !== e.pointerId && !(e.pointerType !== "mouse" || e.buttons)) return;
+    // a thumb already down when play starts counts too, and a mouse steers without a button
+    if (S.hold !== e.pointerId && !(e.pointerType === "mouse" && SC[S.kind].fld && (S.flip || S.ph === "run")) && !(e.pointerType !== "mouse" || e.buttons)) return;
     S.hold = e.pointerId;
+    S.aimd = SC[S.kind].fld ? 1 : 0;
     const b = el.querySelector("canvas").getBoundingClientRect();
     SC[S.kind].drag(S, e.clientX - b.left, e.clientY - b.top);
   }
@@ -4671,8 +6963,14 @@ const ARCADE = (() => {
         if (S.phase === "live" || S.phase === "set") pause();
         return;
       }
+      if (S.phase === "ready" && /^[1-3]$/.test(e.key)) {
+        const b = document.querySelectorAll("#arc .ar_bk button, #arc .ar_hw button")[e.key - 1];
+        if (b) b.click();
+        return;
+      }
+      if (S.phase === "set" && /^[fe]$/.test(e.key)) return power();
       if (S.phase !== "live" || S.q != null || (e.target.closest && e.target.closest("[data-ar]"))) return;
-      if (/^(Arrow|\s|Enter|[0-9])/.test(e.key) || /^[asd]$/.test(e.key)) e.preventDefault();
+      if (/^(Arrow|\s|Enter|[0-9])/.test(e.key) || /^[aswdfe]$/.test(e.key)) e.preventDefault();
       S.keys = true;
       SC[S.kind].key(S, e.key);
     });
@@ -4683,8 +6981,142 @@ const ARCADE = (() => {
       const cz = S.cz;
       size();
       S.cz = cz;
-      if (S.phase === "ready") SC[S.kind].init(S);
+      if (S.phase === "ready" && !(S.opts && S.kind !== "play")) SC[S.kind].init(S);
     });
+  }
+
+  /* what the play-by-play says about a snap that was really played */
+  const SAY = {
+    big: ["{r} splits two of them and is off, {y}. {t} from behind.", "One cut and {r} has {y}. {t} never got his feet set.", "{r} turns the corner and the bench starts running too. {y}.", "{r} breaks into the open for {y}. {t} saves the rest.", "{r} leaves a trail of people on the grass and takes {y}.", "{r} gets to the second level and past it. {y}.", "There goes {r}. {y} before {t} runs him down."],
+    huge: ["{r} is gone for {y}, and only {t} had the angle.", "{r} turns nothing into {y}. The bench ran with him.", "{y} by {r}. The tackle by {t} was mostly a favor to everybody's lungs."],
+    td: ["{r} goes in from {n} out. Touchdown.", "{r} finds the paint. Touchdown, {y}.", "{r} gets the corner and the points. Touchdown from {n} out.", "Nobody lays a clean hand on {r}. Touchdown, {y}."],
+    tdl: ["{r} goes {y} and nobody catches him. Touchdown.", "Touchdown, {r}. {y}, and the last ten were for the cameras.", "{r} outruns every angle they had. {y}, touchdown."],
+    ob: ["{r} gets the edge, {y}, and {t} shoves him into the water table.", "{r} runs {y} and out of bounds. Smart.", "{t} rides {r} out after {y}.", "{r} takes {y} and steps out in front of {t}.", "{r} gets {y} down the sideline and out.", "{y} for {r}, who runs out of field."],
+    cbig: ["{q} steps up and lets it fly. {r} has it, {y}.", "{r} gets a step on {t}, and {q} saw it. {y}.", "{q} finds {r} with nobody around him, {y}.", "{q} goes up top to {r} for {y}.", "{q} lets it go and {r} runs under it. {y}.", "{r} takes it in stride and it is {y} before {t} gets him down."],
+    closs: ["{q} to {r}, and {t} is there before the ball cools. {L}", "{r} has it and has nowhere to take it. {L}", "{q} dumps it to {r}, and {t} had read the same page. {L}", "{r} catches it going backward. {L}"],
+    ctd: ["{q} to {r}. Touchdown, {y}.", "{r} is standing in the paint with the ball. Touchdown, {y}.", "{q} threads it and {r} does the rest. Touchdown from {n} out."],
+    ctdl: ["{q} to {r}, and there is nobody else in the picture. {y}, touchdown.", "{r} gets behind all of them. {q} finds him. Touchdown, {y}."],
+    away: ["{q} throws it to a man selling peanuts. Smart enough.", "{q} gets rid of it. Nobody was open and he knew it.", "{q} throws it away and lives to call another one."],
+    out: ["{q} puts it out of bounds, near {r}.", "The throw to {r} lands on the white stripe."],
+    pick: ["{q} never saw {t}, who has the ball now.", "{t} steps in front of {r} and takes it.", "{q} throws it to the wrong jersey. {t} says thank you.", "{t} reads it all the way. Intercepted."],
+    fum: ["{t} puts his helmet on the ball and it is loose. {r} never gets it back.", "{t} knocks it out of {r}'s arm. Somebody else has it now.", "{r} loses it on the hit by {t}."],
+    sneak: ["{q} keeps his head down and gets {y}.", "Nobody sees the ball, but it is {y} farther along. {q} had it.", "{q} finds the one soft spot in the pile, {y}.", "{q} goes in behind the center for {y}.", "Low man wins, and it was {q}. {y}.", "{q} leans, and the pile leans with him. {y}."],
+    kgood: ["{r} drills it from {n}. Good.", "{r} from {n}. Down the middle, no arguments.", "Snap, hold, and {r} puts it through from {n}.", "{r} knows it before he looks up. Good from {n}."],
+    kin: ["{r} from {n}. It sneaks inside the upright. Good.", "{r} starts it wide from {n} and it changes its mind. Good."],
+    kshort: ["{r} from {n}. Short, and he knew it off his foot.", "{r} leaves it a yard under the bar from {n}."],
+    kpost: ["{r} from {n}. Off the upright and out.", "{r} hits the paint on the post from {n}. No good."],
+    kleft: ["{r} hooks it left from {n}. No good.", "{r} from {n}. Left all the way."],
+    kright: ["{r} pushes it right from {n}. No good.", "{r} from {n}. Right all the way."],
+    kblk: ["{t} gets a hand on it. Blocked.", "{t} goes up and the kick goes nowhere. Blocked.", "Two thumps where there should be one. {t} blocked it."],
+    sack0: ["{t} drags {q} down right at the line. No gain.", "{q} almost gets back to the line before {t} does. Almost.", "{t} has {q} by the shirt, right where they started. No gain."],
+    sneakL: ["{q} pushes, they push harder. Loss of {n}.", "The whole pile goes the wrong way with {q} in it. Minus {n}.", "{q} gets stood up and carried back {n}."],
+    sneak0: ["{q} pushes and nothing moves.", "The pile stands straight up, with {q} in it. No gain."],
+  };
+  // Both halves of a sentence, for the snaps that come up twenty times a game: no pair is used twice before all of them were.
+  const TWO = {
+    few: [
+      ["{r} pushes for {y}", "{r} gets {y}", "{y} for {r}", "{r} squeezes out {y}", "{r} keeps his feet for {y}", "{r} takes what is there, {y}", "{r} finds a crack and {y}", "{r} falls forward for {y}"],
+      [". {t} on the stop.", " before {t} drags him down.", ", and {t} had to earn it.", ". {t} is still talking about it.", " with {t} on his back.", " into {t}'s shoulder.", ". {t} was in the way, as usual.", " and {t} gets up slowly."],
+    ],
+    some: [
+      ["{r} finds a crease and takes {y}", "Good hole, better cut. {r} goes for {y}", "{r} picks his way for {y}", "{r} bounces it and gets {y}", "{r} runs behind his pads for {y}", "{r} sees it before anybody else does, {y}", "{r} slips one and gets {y}", "{y} for {r}, and it looked easy"],
+      [". {t} brings him down.", " until {t} arrives.", ". {t} got there late.", ", {t} with the tackle.", ". It takes {t} and some of the grass.", " before {t} gets an ankle.", ". {t} finally wraps him up.", ", the last two with {t} along for the ride."],
+    ],
+    cshort: [
+      ["{q} to {r} for {y}", "{q} finds {r}, {y}", "Quick one to {r}, {y}", "{q} hits {r} in stride for {y}", "{r} snatches it for {y}", "{q} takes the easy one, {r} for {y}", "{q} puts it on {r}'s numbers, {y}", "{r} turns around and it is there, {y}"],
+      [". {t} is right there.", ", and {t} wraps him up.", ". {t} makes him pay for it.", " before {t} closes.", ". {t} was a step away.", ", {t} on the tackle.", ". {t} gives him no more than that.", " in front of {t}."],
+    ],
+    cmid: [
+      ["{q} fits it to {r} for {y}", "{q} waits, and {r} comes open for {y}", "{q} puts it where only {r} can reach, {y}", "{r} sits down in the window for {y}", "{q} looks left, throws right, {r} for {y}", "{r} pulls it in for {y}", "{q} threads it to {r}, {y}", "{r} goes up between two of them for {y}"],
+      [".", ". {t} finishes it.", ". {t} had a hand close to it.", " with {t} hanging on.", " before {t} catches up.", ". {t} wants a word with somebody.", ", {t} on the stop.", ". {t} shakes his head all the way back."],
+    ],
+    brk: [
+      ["{q} goes to {r}", "{q} tries {r} in traffic", "{q} looks for {r}", "{q} throws it at {r}", "{r} had it for a moment", "{q} trusts {r} with this one", "{q} squeezes it toward {r}", "{r} gets two hands up"],
+      [", and {t} gets a hand in.", ". {t} knocks it down.", ". {t} had other plans.", ", but {t} read it.", ". {t} arrives with the ball.", ", and {t} rips it out.", ". {t} says no.", ". {t} got there first."],
+    ],
+    miss: [
+      ["{q} throws it past {r}", "{q} misses {r}", "A step too far for {r}", "{q} and {r} had two ideas about that route", "{q} puts it behind {r}", "{r} dives and gets grass", "{q} sails one over {r}", "{r} never had a chance at it"],
+      [".", ". Incomplete.", ". They will talk about it on the bench.", ". Good arm, wrong zip code.", ". Nobody else was near it either.", ". He knew it when he let it go.", ". The ball boy has it.", ". On to the next one."],
+    ],
+    none: [
+      ["{r} runs into {t} and stays there", "Nothing there for {r}", "{t} closes the door on {r}", "{r} finds the pile and nothing behind it", "{r} meets {t} at the line", "{t} fills the hole {r} wanted", "{r} dances and {t} does not", "{r} gets it, looks up, and there is {t}"],
+      [". No gain.", ". That was that.", ". They measure it with a shrug.", ". Zero.", ". Back to the huddle.", ". Not one inch.", ". The line owes him one.", ". Same spot, more grass stains."],
+    ],
+    loss: [
+      ["{t} gets to {r} before the play does", "{r} is run down behind the line by {t}", "{t} is waiting in the backfield for {r}", "{r} tries to bounce it and {t} says no", "{t} beats his man and gets {r}", "{r} never gets started, {t} saw to it"],
+      [". Loss of {n}.", ". Back {n}.", ". Minus {n}.", ". That costs {n}.", ". They give back {n}.", ". {n} the wrong way."],
+    ],
+    sack: [
+      ["{t} gets to {q}", "{q} holds it one beat too long and {t} is there", "{q} goes down under {t}", "The pocket folds and {t} is first through it", "{t} comes free and {q} never sees him", "{q} looks for somebody and finds {t}"],
+      [". Loss of {n}.", ". Back {n}.", ". Minus {n}.", ". That costs {n}.", ". {n} the wrong way.", ". Sacked for {n}."],
+    ],
+  };
+  function line_(k, v) {
+    const L = G.live,
+      w = TWO[k],
+      a = w ? w[0].flatMap((x) => w[1].map((y) => x + y)) : SAY[k],
+      u = (L.tl = L.tl || {}),
+      h = u[k] || [],
+      // not a whole line twice, and neither half twice in a row
+      last = h.length ? h[h.length - 1] : -1,
+      n2 = w ? w[1].length : 1,
+      f0 = a.map((x, i) => i).filter((i) => !h.includes(i)),
+      f1 = w && last >= 0 ? f0.filter((i) => Math.floor(i / n2) !== Math.floor(last / n2) && i % n2 !== last % n2) : f0,
+      f = f1.length ? f1 : f0,
+      i = f.length ? f[ri(0, f.length - 1)] : ri(0, a.length - 1);
+    u[k] = [...(f.length > 1 ? h : []), i];
+    const s = a[i].replace(/\{(\w)\}/g, (m, c) => (v[c] != null ? v[c] : m)).replace(/(^|\. )(a|an|no|the) /g, (m, p, w) => p + w[0].toUpperCase() + w.slice(1) + " ");
+    return s[0].toUpperCase() + s.slice(1);
+  }
+  const NOTE = {
+    counter: "Counter. ",
+    draw: "Draw. ",
+    option: "Option. ",
+    statue: "Statue of Liberty. ",
+    endar: "End around. ",
+    fake: "It is a fake. ",
+    screen: "Screen. ",
+    pa: "Play action. ",
+    flea: "Flea flicker. ",
+    dpass: "Double pass. ",
+    wheel: "Wheel route. ",
+    sweep: "Sweep. ",
+    hail: "Hail Mary. ",
+  };
+  function tale(s, z) {
+    const n = (p, d) => (p ? sn(p.n) : d),
+      g = z.g,
+      two = s.P === BOOK.dpass && s.pa_ && s.thr,
+      v = { r: n(z.who, "the runner"), t: n(z.tk, "the defense"), q: two ? n(s.thr.p, "the receiver") : n(s.Q.o[0][0], "the quarterback"), y: ys(g), n: Math.abs(g), L: g < 0 ? `Loss of ${-g}.` : "No gain." };
+    let k;
+    if (z.t === "S") k = g < 0 ? "sack" : "sack0";
+    else if (z.t === "F") k = "fum";
+    else if (z.t === "I") k = "pick";
+    else if (z.t === "N") k = s.dump ? "away" : z.w === "Thrown out of bounds" ? "out" : z.tk ? "brk" : "miss";
+    else if (z.t === "C") k = z.td ? (g > 24 ? "ctdl" : "ctd") : g <= 0 ? "closs" : g < 8 ? "cshort" : g < 20 ? "cmid" : "cbig";
+    else if (s.play === "sneak") k = z.td ? "td" : g > 0 ? "sneak" : g < 0 ? "sneakL" : "sneak0";
+    else if (z.td) k = g > 24 ? "tdl" : "td";
+    else if (z.ob && g > 0) k = "ob";
+    else k = g < 0 ? "loss" : g === 0 ? "none" : g < 4 ? "few" : g < 10 ? "some" : g < 25 ? "big" : "huge";
+    return (s.flip ? "" : NOTE[s.play] || "") + line_(k, v);
+  }
+  // What the game needs to hear about scene s.
+  function fact(s) {
+    if (s.kind === "kick") {
+      if (s.q == null || s.made == null) return broke("kick");
+      const v = { r: sn(s.pl.k.n), n: s.dist },
+        w = s.made ? (Math.abs(s.x1) > 2.5 ? "kin" : "kgood") : s.short ? "kshort" : Math.abs(s.x1) < 3.75 ? "kpost" : s.x1 < 0 ? "kleft" : "kright";
+      return { ok: s.made ? 1 : 0, kw: line_(w, v) };
+    }
+    if (s.kind === "block") return s.q == null || s.got == null ? null : { ok: s.got ? 0 : s.g2, kw: s.got ? line_("kblk", { t: sn(s.pl.dl[0].n), n: s.dist }) : null };
+    const z = s.res;
+    if (!z) return broke(s.flip ? "stop" : s.kind);
+    if (s.ret) {
+      const y = cl(s.y0 + z.g, 1, 99);
+      return { ret: 1, td: z.td ? 1 : 0, y, g: Math.max(0, z.g) };
+    }
+    if (s.two) return { ok: z.td ? 1 : 0 };
+    return { ...z, tx: tale(s, z) };
   }
 
   /* ---------- joining it to the game screen ---------- */
@@ -4705,12 +7137,33 @@ const ARCADE = (() => {
       D = L.dec,
       arc = D.k === "arc",
       o = D.o.find((v) => v[0] === ch),
-      call = L.call;
+      call = L.call,
+      x = {};
+    let m = kind;
+    if (kind === "how") return moment("how", {}, null, {});
+    if (kind === "snap" || /^(run|throw|short|jump|flea|fake|pile)$/.test(kind)) {
+      m = "play";
+      x.opts = kind === "snap" && D.picks ? D.picks.filter((k) => BOOK[k]) : sheet(kind === "snap" ? null : kind, D.k === "two");
+      if (!x.opts.length) x.opts = ["zone"];
+      if (!arc) L.kw = [...(L.kw || []), ...x.opts].slice(-45);
+    }
+    if (kind === "stop") {
+      x.call = D.oc || (R() < ctx(L.p).pr ? "pass" : "run");
+      const st = D.st || stopFor(x.call, { bz: ["blitz", "spy"], cv: ["cover", "strip"], st: ["hit", "wall", "strip"] }[ch]);
+      x.def = st[0];
+      x.vr = st[1];
+      if (st[0] === "wall") {
+        m = "pile";
+        x.flip = 1;
+      }
+    }
+    if (D.every) x.quick = 1;
     moment(
-      kind,
-      {},
+      m,
+      x,
       ({ q, call: c }) => {
-        const r = resolve(ch, q, c);
+        const z = fact(S),
+          r = resolve(ch, q, c, z, S.def ? S.def + ":" + (S.vr || "") : S.play || S.kind);
         if (L.ag === 2 && !L.ag2) {
           L.ag2 = 1;
           S.won = give();
@@ -4721,9 +7174,8 @@ const ARCADE = (() => {
       },
       {
         lab: o && !arc ? o[1] : D.h,
-        odds: (q, c) => odds(kind, q, arc ? D.oc || c || call : c || ch),
         start() {
-          L.ar = { k: kind, ch, st: 1 };
+          L.ar = { k: S.flip ? "stop" : S.kind, ch, st: 1 };
           saveNow();
         },
         skip() {
@@ -4760,6 +7212,32 @@ const ARCADE = (() => {
     if (!m) return false;
     launch(m, k);
     return true;
+  }
+  // The buttons that belong to playing every snap.
+  function table(k, v) {
+    const L = G.live,
+      D = L.dec;
+    if (k === "how") {
+      G.ar_m = +v;
+      pass();
+    } else if (k === "punt") {
+      L.dec = null;
+      L.arn = L.np;
+      L.d4 = "pu";
+    } else if (k === "fgk") {
+      D.m = "kick";
+      D.c = "fg";
+      D.o[0][1] = "Kick it";
+      shut();
+      saveNow();
+      return launch("kick", "go");
+    } else {
+      L.ars = k === "simd" ? L.dv || 0 : -1;
+      pass();
+    }
+    shut();
+    stepAll();
+    onward();
   }
 
   /* celebrations over the field on the game screen */
@@ -4874,10 +7352,19 @@ const ARCADE = (() => {
     const w = !L.dec || L.dec.k === "def" ? document.querySelector(".fld.call .wrap") : null,
       h = w && !w.querySelector(".ar_lo") ? loudV("a") : "";
     if (h) (w.querySelector(".opts,.row") || w.lastElementChild).insertAdjacentHTML("beforebegin", h);
+    // who is having a day, both sides
+    const sb = document.querySelector(".game .sb"),
+      hot = enabled() && L.hot ? Object.keys(L.hot).map((i) => [his_(i, L.hot[i][1]), L.hot[i]]).filter((x) => x[0]) : [];
+    if (sb && hot.length && !document.querySelector(".ar_day"))
+      sb.insertAdjacentHTML(
+        "afterend",
+        `<p class="ar_day"><b>On fire</b>${hot.map(([p, v]) => `<span style="--c:${T[L.t[v[1]]].c1}">${icon(v[0], 26)}${sn(p.n)}</span>`).join("")}</p>`,
+      );
   }
   // Called after every render: puts the overlay up when a moment is waiting, settles one that was left, and celebrates new points.
   function sync() {
     if (typeof A !== "undefined" && !A.ar) Object.assign(A, acts);
+    if (typeof CAMP !== "undefined") CAMP.sync(); // CAMP: pregame and spring cards
     const L = G && G.live;
     if (!L || U.v !== "game") {
       if (S && !S.wk) shut();
@@ -4901,7 +7388,7 @@ const ARCADE = (() => {
         us = L.s[L.u] > a[L.u],
         i = us ? L.u : 1 - L.u;
       document.querySelectorAll(".sb .s>b").forEach((e, j) => L.s[j] !== a[j] && e.classList.add("ar_pop"));
-      if (us || L.over) party(T[L.t[i]], L.s[i] - a[i] > 5 ? 120 : 60);
+      if (us && L.s[i] - a[i] > 5 && !(L.over && L.s[i] < L.s[1 - i])) party(T[L.t[i]], 90);
       if (us) sfx("cheer");
     }
     was = [L.t.join(), k];
@@ -4923,21 +7410,21 @@ const ARCADE = (() => {
   /* pieces for the pages */
   const bag = () => {
     const h = held();
-    return `<div class="ar_bag" role="group" aria-label="Power-ups held">${[0, 1, 2].map((i) => (h[i] ? `<span>${icon(h[i], 34)}${PW[h[i]].s}</span>` : '<span class="e">Empty</span>')).join("")}</div>`;
+    return `<div class="ar_bag" role="group" aria-label="Powers held">${[0, 1, 2].map((i) => (h[i] ? `<span>${icon(h[i], 34)}${PW[h[i]].s}</span>` : '<span class="e">Empty</span>')).join("")}</div>`;
   };
   // Under "Stop me for" on the game and pregame screens.
   const bar = () =>
-    `<div class="stop ar_set"><span class="b">Play the big snaps</span>${seg("ar", enabled() ? 1 : 0, ["Sim them", "Play them"])}${enabled() ? `<span class="b">Power-ups</span>${bag()}` : ""}</div>`;
+    `<div class="stop ar_set"><span class="b">You play</span>${seg("arm", enabled() ? mode() + 1 : 0, ["Nothing", "Big moments", "Every offensive snap", "Every snap"])}${enabled() ? `<span class="b">Powers</span>${bag()}` : ""}</div>`;
   // The House rules rows on the Program page.
   const row = () =>
-    `<span class="b">Big snaps</span>${seg("ar", enabled() ? 1 : 0, ["Sim them", "Play them"])}<span class="b">Sound</span>${seg("arsnd", G.ar_snd ? 1 : 0, ["Off", "On"])}`;
+    `<span class="b">You play</span>${seg("arm", enabled() ? mode() + 1 : 0, ["Nothing", "Big moments", "Every offensive snap", "Every snap"])}<span class="b">Sound</span>${seg("arsnd", G.ar_snd ? 1 : 0, ["Off", "On"])}`;
   // After the game: a win puts one power-up in the bag. Safe to call on every render.
   function post() {
     const L = G.live;
     if (!enabled() || !L || !L.over) return "";
     if (L.aw == null) L.aw = L.s[L.u] > L.s[1 - L.u] ? give() || "full" : "no";
     if (L.aw === "no") return "";
-    return `<div class="ar_won in">${L.aw === "full" ? bag() : icon(L.aw, 52)}<p>${L.aw === "full" ? "<b>Bag is full</b>You already hold three power-ups. Use one next Saturday." : `<b>You won ${PW[L.aw].n}</b>${PW[L.aw].x}`}</p></div>`;
+    return `<div class="ar_won in">${L.aw === "full" ? bag() : icon(L.aw, 52)}<p>${L.aw === "full" ? "<b>Bag is full</b>You already hold three powers. Use one next Saturday." : `<b>You won ${PW[L.aw].n}</b>${PW[L.aw].x}`}</p></div>`;
   }
   // Name of the power-up this win put in the bag, for the final score graphic.
   const wonName = () => {
@@ -4949,13 +7436,14 @@ const ARCADE = (() => {
     // the recruit who gets the tour: on your board, undecided, and the best mix of good and interested
     guest = () => G.rec.filter((r) => r.u && r.c === -1 && r.I[G.u] != null).sort((a, b) => b.o * 0.6 + b.I[G.u] * 0.4 - a.o * 0.6 - a.I[G.u] * 0.4)[0],
     wkind = () => {
+      if (typeof CAMP !== "undefined") return CAMP.week(guest()); // CAMP: the camps and these four share one rotation
       const k = ["visit", "sled", "film", "gaunt"][(G.w + G.y) % 4];
       return k === "visit" && !guest() ? "film" : k;
     };
   const WKC = {
-    sled: ["Hit the sled", () => "Six hits, ten seconds. A good set earns a power-up for Saturday."],
+    sled: ["Hit the sled", () => "Six hits, ten seconds. A good set earns a power for Saturday."],
     film: ["Spot the sleeper", () => "Three clips from a camp nobody else drove to. A good eye helps with a recruit."],
-    gaunt: ["Run the gauntlet", () => "Nine balls, ten seconds. Good hands earn a power-up for Saturday."],
+    gaunt: ["Run the gauntlet", () => "Nine balls, ten seconds. Good hands earn a power for Saturday."],
     visit: ["Show him around", () => `${guest().n} is on campus. Remember what he wants to see and he likes you a little more.`],
   };
   const WKP = {
@@ -4969,9 +7457,11 @@ const ARCADE = (() => {
     const g = myGame();
     if (g && g.d) return "";
     const k = wkind();
+    if (typeof CAMP !== "undefined" && CAMP.is(k)) return CAMP.card(k); // CAMP
     return `<section class="ar_wk ar_${k}"><div class="ar_pic" aria-hidden="true">${WKP[k] || (k === "sled" ? '<svg viewBox="0 0 120 90"><path d="M0 60h120v30H0Z" fill="#2f9e45"/><path d="M0 68h120v6H0Z" fill="#278f3d"/><path d="M20 72h84" stroke="#0a0e14" stroke-width="9"/><path d="M20 72h84" stroke="#ffd21f" stroke-width="4"/><g stroke="#0a0e14" stroke-width="3"><path d="M24 20h20v50H24ZM80 20h20v50H80Z" fill="var(--c2)"/><path d="M50 12h24v58H50Z" fill="var(--c1)"/></g><path d="M62 24l4 9 10-3-5 9 9 5-10 3 2 10-9-5-7 8-1-10-10 0 7-7-6-8 10 1Z" fill="#fff" stroke="#0a0e14" stroke-width="2.500"/></svg>' : '<svg viewBox="0 0 120 90"><path d="M8 8h104v74H8Z" fill="#0a0e14"/><path d="M16 16h88v58H16Z" fill="#2f9e45"/><path d="M16 50h88v24H16Z" fill="#278f3d"/><g stroke="#0a0e14" stroke-width="2.500"><path d="M26 40h12v18H26ZM48 36h12v18H48ZM82 44h12v18H82Z" fill="#fff"/><path d="M65 28h13v20H65Z" fill="#ffd21f"/><circle cx="32" cy="34" r="6" fill="#e2492f"/><circle cx="54" cy="30" r="6" fill="#2a7de1"/><circle cx="71.500" cy="21" r="7" fill="var(--c1)"/><circle cx="88" cy="38" r="6" fill="#f0b429"/></g><path d="M16 26h88M16 36h88M16 46h88M16 56h88M16 66h88" stroke="#0a0e14" opacity=".25"/></svg>')}</div><div><h2>${WKC[k][0]}</h2><p>${WKC[k][1]()}</p><div class="row"><button class="p" data-a="arwk">Play it</button><button class="q" data-a="arno">Skip this week</button></div></div></section>`;
   }
   function weekly() {
+    if (typeof CAMP !== "undefined" && CAMP.is(wkind())) return CAMP.camp(wkind()); // CAMP
     const k = wkind(),
       vr = k === "visit" ? guest() : null;
     moment(
@@ -4992,7 +7482,7 @@ const ARCADE = (() => {
               ? k === "gaunt"
                 ? "Nothing hits the ground, and the managers get to go home early."
                 : "The line moves as one, and the assistants pretend they expected it."
-              : "Clean work. Your bag of power-ups is already full, so the credit goes to the locker room.";
+              : "Clean work. Your bag of powers is already full, so the credit goes to the locker room.";
             if (!s.won) bump({ room: 1 });
           } else s.say = "Nobody got hurt and nobody got better.";
         } else {
@@ -5022,6 +7512,13 @@ const ARCADE = (() => {
   const acts = {
     ar(v) {
       G.ar_on = +v;
+      render();
+      save();
+    },
+    arm(v) {
+      G.ar_on = +v ? 1 : 0;
+      if (+v) G.ar_m = +v - 1;
+      if (G.live) delete G.live.ars;
       render();
       save();
     },
@@ -5062,10 +7559,20 @@ const ARCADE = (() => {
     kindFor,
     resolve,
     pass,
-    odds,
     give,
     held,
     moment,
+    // Scenes from other files. d is a scene like the ones in SC; o = {title, tag (word on the result card), pw: [power-up keys]}. All of them count as week scenes: no snap behind them.
+    add(k, d, o) {
+      SC[k] = d;
+      TITLE[k] = o.title;
+      WK.push(k);
+      (o.pw || []).forEach((p) => PW[p] && !PW[p].k.includes(k) && PW[p].k.push(k));
+    },
+    // the drawing kit, so scenes from other files look like the ones here
+    more: { pig, word, font, burst, uni: kit }, // CAMP: a few more tools for camp.js
+    kit: { uni: kit, skin, man, at, sfx, bit, lv, hsh, ease, say: (t, k) => say_(t, k), SK, INK, saveNow },
+    moment_over: () => shut(),
     // run a choice without opening a mini game for it
     quiet(fn) {
       by = 1;
@@ -5084,10 +7591,27 @@ const ARCADE = (() => {
     home,
     bag,
     icon,
+    powers,
+    heat,
+    hotB,
+    kw,
+    own,
+    isHot,
+    mode,
     TUNE,
     PW,
+    BOOK,
+    DEF,
     SC,
     lab: {
+      sheet,
+      power,
+      stopFor,
+      fact,
+      ready_,
+      room_,
+      near2,
+      pt,
       scene,
       camera,
       at,

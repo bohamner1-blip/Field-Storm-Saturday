@@ -1,0 +1,12 @@
+/* The campus feed, the endings of stories and what came of a sideline call. Loaded after camp.css. */
+.hrd{--hb:light-dark(#fff,#232833);--hi:light-dark(#15171a,#e9e6dc);--hg:light-dark(#0f6b36,#7fe0a0);--hr:light-dark(#b3231b,#ff9d8f);display:grid;gap:4px;min-width:0}
+.hrd h2{margin:0 0 4px;padding-top:9px;border-top:3px solid var(--rule)}
+.hrd ul{list-style:none;margin:0;padding:0;display:grid;gap:16px}
+/* campus notes, the way a program prints them: short items in a column with a rule between, and what each one did at the end */
+.hrd ul{gap:0}.hrd li{padding:12px 0;border-top:1px solid var(--line)}.hrd li:first-child{border-top:0}
+.hrd li p{margin:0;font-size:17px;line-height:1.42;overflow-wrap:anywhere;text-wrap:pretty}
+.hrd li .hrt{display:flex;flex-wrap:wrap;gap:2px 14px;font-size:14px;margin-top:4px}
+.hrd .hrt b{font-weight:700;white-space:nowrap}.hrd .hrt b.good{color:var(--good)}.hrd .hrt b.bad{color:var(--bad)}
+@media(min-width:900px){.hrd ul{grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:0 32px}.hrd li,.hrd li:first-child{border-top:1px solid var(--line)}}
+.tls{display:grid;gap:8px}.tls p{margin:0;max-width:68ch}
+.told{margin:0 0 12px;font-size:16px;line-height:1.4;max-width:62ch;padding-left:12px;border-left:4px solid currentColor}

@@ -1,4 +1,4 @@
-/* Playable moments, power-ups, weekly drills and the livelier game day. All class names start with ar_. */
+/* Playable moments, powers, weekly drills and the livelier game day. All class names start with ar_. */
 .ar_lock {
   overflow: hidden;
 }
@@ -151,7 +151,7 @@
   position: absolute;
   left: 50%;
   translate: -50% 0;
-  bottom: 16px;
+  top: 12px;
   margin: 0;
   width: max-content;
   max-width: 92%;
@@ -163,6 +163,9 @@
   font-stretch: 85%;
   text-align: center;
   pointer-events: none;
+}
+.ar_bar:not([hidden]) + .ar_tip {
+  top: 58px;
 }
 .ar_tip:empty {
   display: none;
@@ -176,25 +179,38 @@
   justify-items: center;
 }
 .ar_fl b {
+  text-wrap: balance;
   font-stretch: 62%;
   font-weight: 900;
-  font-size: clamp(62px, 13vw, 150px);
-  line-height: 0.86;
+  font-size: clamp(46px, 9vw, 104px);
+  line-height: 0.92;
   text-transform: uppercase;
   color: #fff;
   padding: 0 10px;
-  rotate: -4deg;
   paint-order: stroke fill;
-  -webkit-text-stroke: 14px var(--ink);
+  -webkit-text-stroke: 5px var(--ink);
+  text-shadow: 0 3px 14px #000a;
   max-width: 100%;
-  animation: ar_in 0.28s cubic-bezier(0.2, 1.7, 0.4, 1) both;
+  animation: ar_in 0.2s ease-out both;
 }
 .ar_fl b.sm {
-  font-size: clamp(40px, 7vw, 84px);
-  -webkit-text-stroke-width: 10px;
+  font-size: clamp(30px, 4.6vw, 54px);
+  -webkit-text-stroke-width: 4px;
   animation:
-    ar_in 0.22s cubic-bezier(0.2, 1.7, 0.4, 1) both,
+    ar_in 0.18s ease-out both,
     ar_out 0.3s 0.75s forwards;
+}
+/* a power: its name on one plain dark line, long enough to read */
+.ar_fl b.pw {
+  font-size: clamp(28px, 4vw, 46px);
+  line-height: 1;
+  -webkit-text-stroke-width: 0;
+  background: #0a0e14e0;
+  padding: 7px 18px 9px;
+  border-bottom: 3px solid var(--gold);
+  animation:
+    ar_in 0.18s ease-out both,
+    ar_out 0.35s 1.2s forwards;
 }
 .ar_fl b.win {
   color: var(--gold);
@@ -204,14 +220,14 @@
 }
 @keyframes ar_in {
   from {
-    scale: 2.1;
+    translate: 0 10px;
     opacity: 0;
   }
 }
 @keyframes ar_out {
   to {
     opacity: 0;
-    translate: 0 -20px;
+    translate: 0 -8px;
   }
 }
 #arc.ar_flash .ar_s::after {
@@ -336,35 +352,217 @@
   display: block;
   flex: none;
 }
-.ar_od {
+/* what the snap really was */
+.ar_ft {
   display: grid;
-  grid-template-columns: auto auto minmax(60px, 1fr) auto;
-  gap: 10px;
-  align-items: center;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-block: 1px solid currentColor;
+  padding: 8px 0 7px;
+}
+.ar_ft div + div {
+  border-left: 1px solid currentColor;
+  padding-left: 12px;
+}
+.ar_ft b {
+  display: block;
+  font-size: 30px;
+  line-height: 1;
+  font-weight: 900;
+  font-stretch: 68%;
+  font-variant-numeric: tabular-nums;
+}
+.ar_ft span {
+  font-size: 14px;
+}
+/* the huddle: plays the way they look on the whiteboard */
+.ar_bk {
+  display: grid;
+  gap: 8px;
+}
+#arc .ar_bk button {
+  display: grid;
+  grid-template-columns: 116px minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
+  column-gap: 14px;
+  text-align: left;
+  align-items: start;
+  background: #16211c;
+  color: #f2efe4;
+  border: 2px solid #f2efe440;
+  border-radius: 4px;
+  padding: 8px 12px 8px 8px;
+  min-height: 82px;
+}
+#arc .ar_bk button:hover {
+  border-color: #f2efe4;
+}
+#arc .ar_bk .ar_go {
+  border-color: var(--gold);
+  box-shadow: inset 5px 0 0 var(--gold);
+}
+.ar_bk b {
+  font-size: 23px;
+  line-height: 1.05;
+  font-weight: 900;
+  font-stretch: 68%;
+  align-self: end;
+}
+.ar_bk span {
   font-size: 15px;
+  line-height: 1.3;
 }
-.ar_od b {
-  font-size: 22px;
-  font-stretch: 72%;
+.ar_ck {
+  grid-row: 1/3;
+  width: 116px;
+  height: auto;
+  display: block;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
-.ar_od i {
-  position: relative;
-  height: 14px;
-  background: #0a0e14;
-  box-shadow: 0 0 0 2px #0a0e14;
+.ar_ck .o {
+  fill: #f2efe4;
 }
-.ar_od u {
-  position: absolute;
-  inset: 0 auto 0 0;
+.ar_ck .d {
+  stroke: #f2efe4a0;
+  stroke-width: 1.2;
+}
+.ar_ck .r {
+  stroke: var(--gold);
+  stroke-width: 1.9;
+}
+.ar_f .ar_hot {
+  font-size: 15px;
+  font-weight: 700;
+}
+/* small print under the choice: skip, sim, change the call */
+.ar_sm,
+.ar_k4 {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+#arc .ar_sm button {
+  background: none;
+  color: inherit;
+  border: 0;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  min-height: 44px;
+  font-size: 16px;
+  font-weight: 700;
+  font-stretch: 85%;
+  padding: 4px;
+}
+#arc .ar_k4 button {
+  min-height: 50px;
+  border-radius: 4px;
+  border: 2px solid currentColor;
+  background: none;
+  color: inherit;
+  font-size: 18px;
+  font-weight: 800;
+  font-stretch: 76%;
+}
+#arc .ar_k4 .ar_go {
   background: var(--gold);
+  color: #15171a;
+  border-color: var(--gold);
 }
-.ar_od s {
+/* every snap: a huddle you can read in a second */
+.ar_f.ar_q {
+  padding-top: 10px;
+  gap: 7px;
+}
+.ar_q h2 {
+  font-size: 28px;
+}
+.ar_q .ar_bk {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.ar_q .ar_bk.n2 {
+  grid-template-columns: 1fr 1fr;
+}
+.ar_q .ar_bk.n1 {
+  grid-template-columns: 1fr;
+}
+#arc .ar_q .ar_bk button {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 7px 7px 9px;
+}
+.ar_q .ar_ck {
+  width: 100%;
+}
+#arc .ar_q .ar_bk .ar_go {
+  box-shadow: inset 0 5px 0 var(--gold);
+}
+.ar_q .ar_bk b {
+  font-size: 18px;
+  align-self: start;
+}
+.ar_q .ar_bk span {
+  display: none;
+}
+.ar_hw {
+  display: grid;
+  gap: 8px;
+}
+#arc .ar_hw button {
+  text-align: left;
+  display: grid;
+  gap: 3px;
+  padding: 12px 16px 13px;
+  border-radius: 4px;
+  border: 2px solid currentColor;
+  background: none;
+  color: inherit;
+}
+#arc .ar_hw .ar_go {
+  background: var(--gold);
+  color: #15171a;
+  border-color: var(--gold);
+}
+.ar_hw b {
+  font-size: 24px;
+  line-height: 1;
+  font-weight: 900;
+  font-stretch: 68%;
+}
+.ar_hw span {
+  font-size: 15px;
+  line-height: 1.35;
+}
+/* over the field while the ball is live */
+.ar_ac {
   position: absolute;
-  top: -5px;
-  bottom: -5px;
-  width: 4px;
-  background: #fff;
-  box-shadow: 0 0 0 2px #0a0e14;
+  right: 12px;
+  bottom: max(20px, env(safe-area-inset-bottom));
+  display: grid;
+  gap: 10px;
+  justify-items: end;
+}
+#arc .ar_ac button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 52px;
+  padding: 5px 16px 5px 6px;
+  background: #0a0e14e6;
+  color: #fff;
+  border: 2px solid var(--gold);
+  border-radius: 28px;
+  font-size: 17px;
+  font-weight: 800;
+  font-stretch: 78%;
+}
+#arc .ar_ac .ar_tw {
+  border-color: #ffffff80;
+  padding: 5px 16px;
+  min-height: 44px;
+  font-size: 15px;
 }
 .ar_won {
   display: grid;
@@ -410,7 +608,7 @@
     font-size: 54px;
   }
   .ar_f {
-    width: 470px;
+    width: 480px;
     justify-self: start;
     margin: 0 0 28px 28px;
     border-radius: 6px;
@@ -489,11 +687,11 @@
   z-index: 22;
 }
 .sb .ar_pop {
-  animation: ar_pop 0.7s cubic-bezier(0.2, 1.8, 0.4, 1);
+  animation: ar_pop 0.5s ease-out;
 }
 @keyframes ar_pop {
   from {
-    scale: 1.9;
+    scale: 1.25;
     color: #ffd21f;
   }
 }
@@ -518,8 +716,6 @@
 }
 .fw .bn {
   border-block: 4px solid #fff;
-  rotate: -1.2deg;
-  scale: 1.03;
 }
 .fw .bn b {
   font-size: clamp(38px, 8vw, 92px);
@@ -713,5 +909,36 @@
   }
   .ar_fl b.sm {
     opacity: 1;
+  }
+}
+/* players having a day, under the score */
+.ar_day {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  margin: 0;
+  padding: 7px 14px;
+  background: #10161e;
+  color: #f3efe4;
+  font-size: 15px;
+  font-weight: 600;
+}
+.ar_day b {
+  color: #ffd21f;
+  font-stretch: 75%;
+  font-size: 16px;
+}
+.ar_day span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding-bottom: 1px;
+  border-bottom: 3px solid var(--c);
+}
+/* a phone on its side: the panel already says it */
+@media (max-height: 480px) {
+  #arc[data-ph="result"] .ar_fl {
+    display: none;
   }
 }

@@ -361,6 +361,7 @@ function applyPlan(S, us, F) {
     S.db[us] += 1.2;
   }
   if (p.pr === 3) S.db[us] += 2.2;
+  if (typeof CAMP !== "undefined") F = F.concat(CAMP.fx(us)); // CAMP: what the week and the pregame earned
   F.forEach((f) => S.fx.push([...f]));
 }
 const COVP = [-3.5, 0, 3.5, 0],
@@ -375,6 +376,7 @@ function kickoff() {
   applyPlan(L, us, k ? k.f : []);
   delete L.keys;
   L.kn = k ? k.n : "";
+  if (typeof CAMP !== "undefined") CAMP.kick(L); // CAMP
   const g = myGame(),
     h = T[L.t[0]],
     w = WX[L.wx.k];
@@ -468,7 +470,7 @@ const fgP = (y, k, wx) =>
       Math.pow(Math.max(0, 117 - y - 18) / 44, 2.1) * 0.62 -
       Math.max(0, 67 - y) * 0.02 +
       (k - 72) * 0.006 +
-      (wx == null ? (G.live && G.live.wx ? WX[G.live.wx.k].fg : 0) : wx) * Math.min(1, Math.max(0, 117 - y - 18) / 22),
+      (wx == null ? (G.live && G.live.wx ? WX[G.live.wx.k].fg + mod(G.live.p, "fg") : 0) : wx) * Math.min(1, Math.max(0, 117 - y - 18) / 22), // STORY: fg
     0.01,
     0.985,
   );
@@ -488,7 +490,7 @@ const mod = (i, k) => {
   const L = G.live;
   let s = 0;
   for (const f of L.fx)
-    if (f[0] === i && f[1] === k && (f[3] == null || (f[3] === "h" ? L.q < 3 : f[3] === "H" ? L.q > 2 : (L.dv || 0) <= f[3])))
+    if (f[0] === i && f[1] === k && (f[3] == null || (f[3] === "h" ? L.q < 3 : f[3] === "H" ? L.q > 2 : f[3] === "q3" ? L.q === 3 : f[3] === "q4" ? L.q > 3 : (L.dv || 0) <= f[3])))
       s += f[2];
   return s;
 };
@@ -519,7 +521,8 @@ function ctx(o) {
       (L.q >= 4
         ? cd + Math.min(1.5, [Q[o][0][0], Q[o][1][0], ...Q[o][2].slice(0, 3)].filter((p) => p && p.t === 2).length * 0.5)
         : 0) +
-      mom(o) * 0.012;
+      mom(o) * 0.012 +
+      arH("hotB", 0, o) - arH("hotB", 0, d); // ARC: players on fire
   const df = L.s[o] - L.s[d];
   let pr = L.pr[o] + mod(o, "pr"),
     tp = L.tp * (1 + mod(o, "tp"));
@@ -712,7 +715,11 @@ function gapOf(S, u) {
           ? h1 / left
           : f[3] === "H"
             ? (S.q > 2 ? 1 : 1800 / left)
-            : cl(((f[3] - (S.dv || 0) + 1) * 165) / left, 0, 1),
+            : f[3] === "q3"
+              ? (S.q > 3 ? 0 : live && S.q === 3 ? Math.min(1, S.c / left) : 900 / left)
+              : f[3] === "q4"
+                ? (S.q > 3 ? 1 : Math.min(1, 900 / left))
+                : cl(((f[3] - (S.dv || 0) + 1) * 165) / left, 0, 1),
     sh = { ry: (i) => 1 - S.pr[i], px: (i) => S.pr[i], rd: (i) => 1 - S.pr[1 - i], pd: (i) => S.pr[1 - i] },
     add = (i, k, v) => {
       if (sh[k]) g += ((i === u ? 1 : -1) * v * sh[k](i)) / 2;
@@ -724,7 +731,7 @@ function gapOf(S, u) {
     g += (i === u ? 1 : -1) * S.bz[i] * (rushF(rate(S.t[i]), rate(S.t[1 - i])) - 1) * 1.5;
   });
   const m = S.mop || [0, 0];
-  return A.v - B.v + g - m[u] + m[o];
+  return A.v - B.v + g - m[u] + m[o] - (S.t[u] === G.u && blz(S.t[o]) ? 90 : 0);
 }
 const gapN = () => gapOf(G.live, G.live.u);
 // The same thing before kickoff: this week's game with the plan as it stands. Works with or without the pregame screen open.
@@ -1074,8 +1081,8 @@ function play(Q, o, d) {
     dn0 = L.dn,
     ds0 = L.ds,
     X = withQ(ctx(o), o),
-    x = arH("r", roll(X, call, L.dn, L.ds, L.y, R), () => roll(X, call, L.dn, L.ds, L.y, R), o), // ARC
-    dt = ri(24, 37) * X.tp,
+    x = arH("r", roll(X, call, L.dn, L.ds, L.y, R)), // ARC: a played snap brings its own result: who had it (who), who stopped him (tk), out of bounds (ob), the words (tx)
+    dt = x.ob ? ri(5, 9) : ri(24, 37) * X.tp,
     t = T[L.t[o]].n,
     dd = T[L.t[d]].n,
     us = o === L.u;
@@ -1093,8 +1100,8 @@ function play(Q, o, d) {
     star = us && L.key === "star";
   if (x.t === "R" || x.t === "F") {
     const mob = qb && qb.a === 1,
-      car = wpick([Q[o][1][0], Q[o][1][1] || Q[o][1][0], qb], (p, i) => [0.52 + (star ? 0.14 : 0), 0.32, mob ? 0.22 : 0.05][i]),
-      tk = wpick(def, (p, i) => (i > 3 && i < 7 ? 4 : 1.6)),
+      car = x.who || wpick([Q[o][1][0], Q[o][1][1] || Q[o][1][0], qb], (p, i) => [0.52 + (star ? 0.14 : 0), 0.32, mob ? 0.22 : 0.05][i]),
+      tk = x.tk || wpick(def, (p, i) => (i > 3 && i < 7 ? 4 : 1.6)),
       g = x.g;
     xs[0]++;
     L.st[o][0] += g;
@@ -1104,8 +1111,8 @@ function play(Q, o, d) {
     gst(tk, 11, 1);
     tickP(dt, o);
     if (x.t === "F") {
-      const V = { k: "fum", y: y0, g, id: car.i, r: sn(car.n), tk: sn(tk.n) };
-      if (us && L.to[o] > 0 && !L.seen.chl && !L.ot && can("chl") && y0 + g < 97 && y0 + g > 2 && R() < 0.3) {
+      const V = { k: "fum", tx: x.tx, y: y0, g, id: car.i, r: sn(car.n), tk: sn(tk.n) };
+      if (us && !x.tx && L.to[o] > 0 && !L.seen.chl && !L.ot && can("chl") && y0 + g < 97 && y0 + g > 2 && R() < 0.3) {
         L.seen.chl = 1;
         const p = 0.25 + R() * 0.4;
         askC(
@@ -1125,13 +1132,13 @@ function play(Q, o, d) {
     }
     const V = { r: sn(car.n), t: sn(tk.n), y: ys(g), g: ys(g), L: g < 0 ? `Loss of ${-g}.` : "No gain.", o: t, d: dd },
       go = y0 + g >= 100;
-    gain(g, o, pb(go ? (g > 9 ? "rT" : "rt") : g <= 0 ? "r0" : g < 4 ? "r1" : g < 9 ? "r2" : g < 18 ? "r3" : "r4", V), car, 7);
+    gain(g, o, x.tx || pb(go ? (g > 9 ? "rT" : "rt") : g <= 0 ? "r0" : g < 4 ? "r1" : g < 9 ? "r2" : g < 18 ? "r3" : "r4", V), car, 7);
     return;
   }
   xs[1]++;
   if (x.t === "S") {
     const l = -x.g,
-      s = wpick(def, (p, i) => (i < 4 ? (p.a === 1 ? p.o - 50 : 12) : i < 7 ? 14 + X.bz * 18 : 3 + X.bz * 8));
+      s = x.tk || wpick(def, (p, i) => (i < 4 ? (p.a === 1 ? p.o - 50 : 12) : i < 7 ? 14 + X.bz * 18 : 3 + X.bz * 8));
     gst(s, 12, 1);
     gst(s, 11, 1);
     xs[3]++;
@@ -1154,15 +1161,15 @@ function play(Q, o, d) {
     L.y -= l;
     L.dn++;
     L.ds += l;
-    say(pb("s", { t: sn(s.n), q: sn(qb.n), l }), "b", null, "sk");
+    say(x.tx || pb("s", { t: sn(s.n), q: sn(qb.n), l }), "b", null, "sk");
     if (L.dn > 4) return downs();
     return hurt(qb, o);
   }
   gst(qb, 1, 1);
-  const tg = target(Q[o], x, star, mod(d, "dbl")),
-    cv = wpick(def, (p, i) => (i > 6 ? 5 : i > 3 ? 2 : 0.2));
+  const tg = x.who ? seenBy(x.who) : target(Q[o], x, star, mod(d, "dbl")),
+    cv = x.tk || wpick(def, (p, i) => (i > 6 ? 5 : i > 3 ? 2 : 0.2));
   if (x.t === "I") {
-    const s = wpick(def, (p, i) => (i > 6 ? p.o - 50 : i > 3 ? 9 : 1));
+    const s = x.tk || wpick(def, (p, i) => (i > 6 ? p.o - 50 : i > 3 ? 9 : 1));
     gst(qb, 4, 1);
     gst(s, 13, 1);
     tick(8);
@@ -1181,7 +1188,7 @@ function play(Q, o, d) {
       L.k2 = 1;
       return;
     }
-    say(pb("i", { q: sn(qb.n), t: sn(s.n) }), "t", null, "int");
+    say(x.tx || pb("i", { q: sn(qb.n), t: sn(s.n) }), "t", null, "int");
     banner("Interception", "t", dd + " ball");
     endDrive("INT");
     turn(L.y + x.g >= 100 ? 20 : cl(100 - L.y - x.g, 3, 97));
@@ -1191,7 +1198,7 @@ function play(Q, o, d) {
     tick(6);
     L.dn++;
     L.qc[o] += 0.12;
-    say(pb(x.deep ? "nd" : "n", { q: sn(qb.n), w: sn(tg.n), t: sn(cv.n) }));
+    say(x.tx || pb(x.deep ? "nd" : "n", { q: sn(qb.n), w: sn(tg.n), t: sn(cv.n) }));
     if (L.dn > 4) downs();
     return;
   }
@@ -1212,7 +1219,9 @@ function play(Q, o, d) {
   gain(
     g,
     o,
-    go
+    x.tx
+      ? x.tx
+      : go
       ? pb(g > 19 ? "pT" : "pt", V)
       : call === "flea" && g > 0
         ? pb("fl", V)
@@ -1223,6 +1232,7 @@ function play(Q, o, d) {
   );
   if (
     !us &&
+    !x.tx &&
     !go &&
     g >= 14 &&
     !L.dec &&
@@ -1249,6 +1259,13 @@ function play(Q, o, d) {
     );
   }
 }
+// ARC: the man a played snap was thrown to counts as a target like any other.
+function seenBy(p) {
+  const L = G.live,
+    a = (L.ps[p.i] = L.ps[p.i] || { t: G.t[L.t[0]].r.includes(p) ? 0 : 1 });
+  a.tg = (a.tg || 0) + 1;
+  return p;
+}
 // Who the ball goes to. Better players get open more, but every look he gets draws another defender,
 // so a star has eight catches on a good day and not sixteen. Slots: four receivers, two tight ends, two backs.
 function target(q, x, star, dbl) {
@@ -1269,8 +1286,9 @@ function fumLost(o, V) {
   const L = G.live,
     d = 1 - o;
   L.st[o][3]++;
+  if (o === L.u) L.fm = V.id; // STORY: who dropped it
   addMo(d, 24);
-  say(pb("f", { r: V.r, t: V.tk, d: T[L.t[d]].n }), "t", null, "fum");
+  say(V.tx || pb("f", { r: V.r, t: V.tk, d: T[L.t[d]].n }), "t", null, "fum");
   banner("Fumble", "t", T[L.t[d]].n + " ball");
   endDrive("Fumble");
   turn(cl(100 - V.y - V.g, 2, 98));
@@ -1341,10 +1359,12 @@ function hurt(p, o) {
       const v = bk ? `${sn(bk.n)} (${bk.o}) steps in` : "Nobody good behind him";
       askC(
         "inj",
-        pick([
+        lineNew("inj", [
           `${p.n} is slow to get up`,
           `${p.n} is limping and pretending he is not`,
           `${p.n} has not left the bench since that hit`,
+          `${p.n} says it is his good knee`,
+          `${p.n} just walked into the wrong huddle, on one leg`,
         ]),
         `Your ${POS[p.p]} (${p.o}) says he can go. The trainer is not so sure.`,
         [
@@ -1374,6 +1394,7 @@ function askC(k, h, x, o, p) {
   const L = G.live;
   L.dec = { k, h, x, o, ...p };
   L.seen["k_" + k] = (L.seen["k_" + k] || 0) + 1;
+  if (typeof sqMark !== "undefined") sqMark(k);
   L.lq = L.np;
 }
 // Every question the game can stop for goes through askC and lands in L.dec.k with one of these names:
@@ -1381,11 +1402,12 @@ function askC(k, h, x, o, p) {
 //   two  one or two points  half halftime            play one big snap         eoh  last play of a half
 //   mlk  finish with a lead ons  onside kick         ice  their game kick      bench pull the starters
 //   chl  challenge          inj  a hurt starter      qb   a quarterback in trouble
-// and, only when the coach asks for more: wx weather, rb their stacked box, pk a hot receiver, mo momentum, tmp tempo,
-// tod late timeouts, hot a hothead, sons a surprise onside kick.
+//   wx   weather            rb   stacked box         pk   a hot receiver       mo   momentum
+//   tmp  tempo              tod  late timeouts       hot  a hothead            k56  a very long kick
+//   dod  fourth down, or lose                        and the ones in SIDE (stories.js)
+// None of them comes twice in a game, but for 4th. The common ones also rest for a few weeks (rest).
 // G.gp_ask is how often: 0 never, 1 big moments (4 to 7 a game, never under 3), 2 more. Missing means 1.
 const askLv = () => (G.gp_ask == null ? 1 : G.gp_ask),
-  EXTRA = ["wx", "rb", "pk", "mo", "tmp", "tod", "hot", "sons"],
   MAXC = [0, 7, 12];
 // Behind schedule: too few questions for this point of the game, so a smaller moment will do.
 function behind() {
@@ -1400,7 +1422,10 @@ function can(k, v = lvg()) {
   const L = G.live,
     a = askLv(),
     n = L.nd || 0;
-  if (!a || L.auto || (a === 1 && EXTRA.includes(k))) return false;
+  if (!a || L.auto) return false;
+  if (arH("own", 0, L.p) && /^(play|rz|def)$/.test(k)) return false; // ARC: you are playing that snap anyway
+  // STORY: a kind of question comes once a game. Fourth down may come back once (see ask4).
+  if ((L.seen["k_" + k] || 0) >= (k === "4th" ? 2 : 1)) return false;
   // decided, and you have had your three: leave the coach alone
   if (a === 1 && !L.ot && L.q > 2 && Math.abs(lead_(L)) >= 20 && (n > 2 || k !== "bench")) return false;
   const left = MAXC[a] - n - (L.q < 3 ? 1 : 0);
@@ -1410,10 +1435,12 @@ function can(k, v = lvg()) {
   if (a === 1 && L.np - L.lq < 9 && v < 0.13) return false;
   return v >= [0.13, 0.09, 0.06, 0.05, 0.04][Math.min(left, 5) - 1];
 }
+// Weeks since this kind last came up: 1 when it has rested long enough. G.sq remembers.
+const rest = (k, n) => typeof sqOk === "undefined" || sqOk(k, askLv() > 1 ? 1 : n);
 // The extra ones are spaced out: one of each kind per game, some snaps apart.
 function gate(k, p) {
   const L = G.live;
-  if (!can(k) || L.ot || L.seen[k] || L.np - L.lq < 7) return false;
+  if (!can(k) || L.ot || L.seen[k] || L.np - L.lq < 7 || !rest(k, 4)) return false;
   const t = (L.q - 1) * 900 + 900 - L.c;
   if ((L.nd || 0) > 1 + (t / 3600) * 7) return false;
   return R() < p;
@@ -1447,6 +1474,84 @@ function lineNew(k, L) {
   const i = pick(L.map((_, i) => i).filter((i) => !u.includes(i)));
   G.sdl[k] = [...u, i];
   return L[i];
+}
+const S4 = [
+    "{qb} is looking at you and not at the punter.",
+    "The punter has one shoe on the field.",
+    "The chains came up short. So did everyone's patience.",
+    "Your line has not walked off yet.",
+    "The headset has gone quiet. They are waiting on you.",
+    "Somebody in row four has already made this call.",
+    "The play clock is not waiting.",
+    "The line coach has two fingers up. Nobody knows why.",
+    "Both units are half on the field, and they are glaring at each other.",
+    "{qb} is holding up a sign that says GO. He made it himself, on the bench.",
+    "The punter is warming up very slowly, and looking at you over his shoulder.",
+    "An assistant hands you a chart. It is the parking chart.",
+    "The kicker has started a conversation with you about his feelings.",
+    "Their return man is drifting back. Their linebackers are not.",
+    "Your tight end is telling the official that you are going for it. You have not said so.",
+    "The band director has his stick up. Even he wants to know.",
+    "The whole bench has taken one step forward.",
+    "A man behind you says his grandmother would go for it. She is with him. She nods.",
+  ],
+  S4L = [
+    "You may not get the ball back.",
+    "There are not many of these left.",
+    "Nobody in the building is sitting down.",
+    "The bus is already running. You can hear it.",
+    "{qb} has not put his helmet back on. He never took it off.",
+    "This is the one they will ask you about.",
+    "Somebody has started praying in the front row, and he is taking requests.",
+    "The other coach has stopped chewing his gum.",
+  ];
+// Two special fourth downs: a very long kick the kicker wants, and the one where punting is losing.
+function ask4x(f, ev, W, ops, go) {
+  const L = G.live,
+    u = L.u,
+    n = 117 - L.y,
+    k = lineup()[u][9][0],
+    gl = L.ds >= 100 - L.y,
+    df = lead_(L);
+  if (W && L.q === 4 && L.c < 210 && df < 0 && (df < -3 || f < 0.12) && L.dn === 4 && can("dod", 0.3)) {
+    const O = ["run", "short", "deep"].map((c) => [c, odds1(u, c)]),
+      st = starOf(u, [2]),
+      x = (a) => `${pc(a.fd)} to get it, ${pc(a.td)} to score on it`;
+    askC(
+      "dod",
+      lineNew("dodh", [`4th and ${gl ? "goal" : L.ds}, and there is no fifth`, `4th and ${gl ? "goal" : L.ds}. Kick it away and you lose`, "One play to keep playing", "This is the whole season, on one snap"]),
+      `${where(L)}. ${yl(L.y)[0].toUpperCase() + yl(L.y).slice(1)}. ${lineNew("dod", ["Going for it is not the question. How is the question.", "The punter has already sat down.", "You have one card left. Which one?", "Everyone knows you are going. Nobody knows where."])}`,
+      [
+        ["run", L.ds < 3 ? "Straight ahead" : "Draw it up the middle", x(O[0][1])],
+        ["short", "Get it past the sticks", x(O[1][1])],
+        ["deep", st ? `Throw it up for ${sn(st.n)}` : "Throw it up", x(O[2][1])],
+      ],
+      { b: O.sort((a, b) => b[1].fd - a[1].fd)[0][0], w: "p", arc: { run: L.ds < 3 ? "pile" : "run", short: "throw", deep: "jump" } },
+    );
+    return true;
+  }
+  if (W && ops.includes("fg") && n >= 50 && n <= 62 && f > 0.14 && k && rest("k56", 5) && can("k56", 0.2)) {
+    const g = hsh(L.ln, L.np) < 0.5 ? 1 : -1,
+      kn = sn(k.n),
+      F = {
+        mk: wpAt(df + 3, (4 - L.q) * 900 + L.c - 8, -1, 25, 1, 10),
+        ms: wpAt(df, (4 - L.q) * 900 + L.c - 8, -1, Math.max(20, 107 - L.y), 1, 10),
+      };
+    fx(u, "fg", 0.13 * g, L.dv || 0);
+    askC(
+      "k56",
+      lineNew("k56h", [`${kn} wants to kick it from ${n}`, `${n} yards, says ${kn}, is nothing`, `${kn} is already out there. It is ${n} yards`]),
+      `${where(L)}. ${g > 0 ? lineNew("k56a", [`He hit four of five from here in warmups, at this end. The fifth is still going.`, `The flag on that goalpost is blowing out of the stadium, and he saw it before you did.`, `He is not talking. He has picked his spot and wiped his shoe. He was like this before his best one.`]) : lineNew("k56b", [`He missed all three from here in warmups. He says those did not count, because nobody was watching.`, `The flag on that goalpost is blowing straight at him. He says the flag is wrong.`, `He is telling you about one he made in high school. It gets two yards longer while you listen.`])}`,
+      [
+        ["fg", "Let him kick it", `The chart says ${pc(f)}. The chart was not at warmups. Make it: ${wc(F.mk)} to win. Miss: ${wc(F.ms)}`],
+        ["go", gl ? "Go for the touchdown" : "Go for it", `${pc(go)}. Make it: ${wc(W.mk)} to win. Miss: ${wc(W.ms)}`],
+        ...(ops.includes("pu") ? [["pu", "Punt it away", `Leaves you ${wc(W.pu)} to win. ${kn} will not look at you until Monday`]] : []),
+      ],
+      { b: ops.includes("pu") ? "pu" : "go", w: "p", pid: k.i, arc: { fg: "kick", go: L.ds <= 2 ? "pile" : "throw" } },
+    );
+    return true;
+  }
+  return false;
 }
 function ask4(f) {
   const L = G.live,
@@ -1488,7 +1593,11 @@ function ask4(f) {
   // and nobody needs you once it is won
   if (W && s[s.length - 1] > 0.96) return false;
   // a real question: the choices are close, or nobody has asked you anything for a while
-  if (!big && !((gap < 0.03 || (behind() && L.y > 44)) && (L.ds <= 6 || fgo) && (L.seen.k_4th || 0) < 2 + askLv())) return false;
+  if (!big && !((gap < 0.03 || (behind() && L.y > 44)) && (L.ds <= 6 || fgo))) return false;
+  const sit4 = ops.join() + "|" + ops.slice().sort((a, b) => ev[b] - ev[a])[0];
+  if (L.seen.k_4th && !ot && !lt && (L.q < 4 || L.f4 === sit4)) return false; // the same choice again is no choice
+  if (ask4x(f, ev, W, ops, go)) return true;
+  L.f4 = sit4;
   const wt = (a, b) => (W ? `. Make it: ${wc(a)} to win. Miss: ${wc(b)}` : ""),
     fake =
       !ot && !L.seen.fk && L.ds <= 8 && L.y > 35 && hsh(L.ln, L.y) < 0.55
@@ -1498,18 +1607,23 @@ function ask4(f) {
             ? "ffg"
             : 0
         : 0;
-  const op = [["go", gl ? "Go for the touchdown" : "Go for it", pc(go) + wt(W && W.mk, W && W.ms)]];
-  if (fgo) op.push(["fg", `${117 - L.y}-yard field goal`, pc(f) + wt(W && W.fk, W && W.fm)]);
-  if (!ot && L.y < 72) op.push(["pu", "Punt it away", `Leaves you ${wc(W.pu)} to win. No surprises`]);
+  const op = [["go", gl ? lineNew("4gl", ["Go for the touchdown", "Try to punch it in", "Leave them out there and score"]) : lineNew("4go", ["Go for it", "Keep the offense out there", "Go get it", "Wave the punter off"]), pc(go) + wt(W && W.mk, W && W.ms)]];
+  if (fgo) op.push(["fg", lineNew("4fg", [`${117 - L.y}-yard field goal`, `Kick it from ${117 - L.y}`, `Take the three, from ${117 - L.y}`, `Send the kicker, ${117 - L.y} yards`]), pc(f) + wt(W && W.fk, W && W.fm)]);
+  if (!ot && L.y < 72) op.push(["pu", lineNew("4pu", ["Punt it away", "Kick it back to them", "Punt, and trust the defense", "Send the punter"]), `Leaves you ${wc(W.pu)} to win. No surprises`]);
   if (fake === "fk") op.push(["fk", "Fake the punt", `${pc(ff)}. You can only try this once a game`]);
   if (fake === "ffg") op.push(["ffg", "Fake the field goal", `${pc(ff)}. The holder has been asking since August`]);
-  const n = L.seen.k_4th || 0,
-    E = {};
+  const E = {};
+  let h4 = "";
   op.forEach((q) => (E[q[0]] = Math.round((ot ? ev[q[0]] || 0 : cl(ev[q[0]] || 0, 0.01, 0.99)) * 100)));
   askC(
     "4th",
-    `4th and ${gl ? "goal" : L.ds} at ${yl(L.y)}`,
-    `${where(L)}. ${lt ? pick(["You may not get the ball back.", "There are not many of these left."]) : n === 0 ? lineNew("4th", [`${sn(lineup()[u][0][0].n)} is looking at you and not at the punter.`, "The punter has one shoe on the field.", "The chains came up short. So did everyone's patience.", "Your line has not walked off yet.", "The headset has gone quiet. They are waiting on you.", "Somebody in row four has already made this call.", "The play clock is not waiting."]) : n === 1 ? "Same question as before, different patch of grass." : pick(["The offense has not moved toward the sideline.", "The line coach has two fingers up. Nobody knows why.", "Both units are half on the field."])}`,
+    (h4 = lineNew("4h", [
+      `4th and ${gl ? "goal" : L.ds} at ${yl(L.y)}`,
+      `4th and ${gl ? "goal" : L.ds}. Your turn, coach`,
+      `${gl ? plural(100 - L.y, "yard") + " to score" : plural(L.ds, "yard") + " short"} at ${yl(L.y)}`,
+      `Fourth down at ${yl(L.y)}, ${gl ? "and goal" : L.ds + " to go"}`,
+    ])),
+    `${where(L)}. ${/^4th.* at /.test(h4) ? "" : `4th and ${gl ? "goal" : L.ds} at ${yl(L.y)}. `}${lineNew(lt ? "4l" : "4th", lt ? S4L : S4).replace("{qb}", sn(lineup()[u][0][0].n))}`,
     op,
     { b: ops.slice().sort((a, b) => ev[b] - ev[a])[0], ev: E, w: "p" },
   );
@@ -1529,29 +1643,36 @@ function situations(o) {
     close = Math.abs(me_) <= 8;
   if (!lv) return false;
   if (askBench()) return true;
+  if (typeof sideAsk !== "undefined" && sideAsk(1)) return true; // STORY: calls that only fit right now
   const slow = behind();
   const S = { y: L.y, ds: L.ds },
     dz = (i, E, s = S) => drvTxt(oddsD(i, E, s));
   if (o === u) {
     const qb = Q[u][0][0],
       bq = Q[u][0][1];
-    if (L.q === 2 && L.dn < 4 && (L.dn === 1 || slow) && L.c <= 118 && L.c > 28 && L.y < 78 && !L.seen.h2 && can("h2")) {
+    if (L.q === 2 && L.dn < 4 && (L.dn === 1 || slow) && L.c <= 118 && L.c > 28 && L.y < 78 && !L.seen.h2 && rest("h2", 2) && can("h2")) {
       L.seen.h2 = 1;
       const C = { ...S, c: L.c };
       askC(
         "h2",
-        pick([`${clk(L.c)} before the half. Go or go in?`, `${clk(L.c)} on the clock and ${plural(100 - L.y, "yard")} of grass`]),
+        lineNew("h2", [
+          `${clk(L.c)} before the half. Go or go in?`,
+          `${clk(L.c)} on the clock and ${plural(100 - L.y, "yard")} of grass`,
+          `${clk(L.c)} left, and the band is lining up in your way`,
+          `Do you want these last ${clk(L.c)}?`,
+          `${clk(L.c)}. Greedy or careful?`,
+        ]),
         `Ball at ${yl(L.y)}, ${toS(L.to[u])}. ${L.f === u ? "You get it back after the break." : `${on} gets it after the break.`}`,
         [
-          ["hur", "Run the two-minute offense", "Drive " + dz(u, [], { ...C, hur: 1 })],
-          ["safe", "Draws and screens, see what happens", "Drive " + dz(u, [[u, "pr", -0.25]], C)],
-          ["knee", "Take a knee and regroup", "No points, no trouble, straight to halftime"],
+          ["hur", lineNew("h2a", ["Run the two-minute offense", "Hurry up and go get points", "No huddle, sideline throws"]), "Drive " + dz(u, [], { ...C, hur: 1 })],
+          ["safe", lineNew("h2b", ["Draws and screens, see what happens", "One draw, then decide", "Hand it off and keep an eye open"]), "Drive " + dz(u, [[u, "pr", -0.25]], C)],
+          ["knee", lineNew("h2c", ["Take a knee and regroup", "Kneel. Go inside", "Let it run out"]), "No points, no trouble, straight to halftime"],
         ],
         { b: "safe", w: "d" },
       );
       return true;
     }
-    if (L.q === 4 && me_ > 0 && me_ <= 16 && L.dn === 1 && L.c < 440 && L.c > 100 && !L.seen.mlk && (lv === 2 || close || slow) && can("mlk")) {
+    if (L.q === 4 && me_ > 0 && me_ <= 16 && L.dn === 1 && L.c < 440 && L.c > 100 && !L.seen.mlk && (lv === 2 || close || slow) && rest("mlk", 2) && can("mlk")) {
       L.seen.mlk = 1;
       const x = (E) => {
         const z = oddsD(u, E, S);
@@ -1559,21 +1680,26 @@ function situations(o) {
       };
       askC(
         "mlk",
-        pick([`Up ${me_} with ${clk(L.c)} to go`, `You have the ball, the lead and ${clk(L.c)}`]),
-        `${on} has ${toS(L.to[op])}. How do you want to finish this?`,
+        lineNew("mlk", [
+          `Up ${me_} with ${clk(L.c)} to go`,
+          `You have the ball, the lead and ${clk(L.c)}`,
+          `${clk(L.c)} to hide the ball from ${on}`,
+          `A lead of ${me_}, and ${clk(L.c)} to be nervous in`,
+        ]),
+        `${on} has ${toS(L.to[op])}. ${lineNew("mlkx", ["How do you want to finish this?", "Their fans have started to leave. Not all of them.", "Your defense would love to sit down for a while.", "Somebody on your bench is already smiling. Make him stop."])}`,
         [
           [
             "milk",
-            "Sit on it",
+            lineNew("mlka", ["Sit on it", "Run it and walk back slowly", "Grind the clock down"]),
             x([
               [u, "pr", -0.24],
               [u, "tp", 0.3],
             ]),
           ],
-          ["bal", "Run the offense", x([])],
+          ["bal", lineNew("mlkb", ["Run the offense", "Same plays as all day", "Call it like it is the second quarter"]), x([])],
           [
             "step",
-            "Throw to finish them",
+            lineNew("mlkc", ["Throw to finish them", "Go score again", "Keep throwing"]),
             x([
               [u, "pr", 0.22],
               [u, "px", 2],
@@ -1586,8 +1712,9 @@ function situations(o) {
     }
     if (
       ((L.q === 4 && L.dn === 3 && L.ds >= 2 && ((close && L.c < 420) || slow)) || (L.q === 3 && slow && L.dn === 3)) &&
-      (L.seen.t3 || 0) < 2 &&
+      !L.seen.t3 &&
       L.np - L.lq > 1 &&
+      rest("play", 3) &&
       can("play")
     ) {
       L.seen.t3 = (L.seen.t3 || 0) + 1;
@@ -1599,10 +1726,10 @@ function situations(o) {
       askC(
         "play",
         `3rd and ${L.ds >= 100 - L.y ? "goal" : L.ds}, ${L.q === 4 ? "fourth" : "third"} quarter`,
-        `${where(L)}. ${L.seen.t3 > 1 ? "One more like the last one." : "Your coordinator has it narrowed to three and wants you to pick."}`,
+        `${where(L)}. ${lineNew("t3", ["Your coordinator has it narrowed to three and wants you to pick.", "The crowd has stopped eating.", "Their pass rushers are leaning so far forward that they are nearly lying down.", "Everybody up in the booth is talking at once, and none of it is English.", "Get this one and the defense gets to sit down."])}`,
         [
-          ["run", "Run it", x(r) + ". Clock keeps moving"],
-          ["short", "Quick game", x(s)],
+          ["run", lineNew("t3a", ["Run it", "Hand it off and trust them", "Draw play"]), x(r) + ". Clock keeps moving"],
+          ["short", lineNew("t3b", ["Quick game", "Slant to the sticks", "Three steps and throw"]), x(s)],
           ["deep", `Take the shot to ${st ? sn(st.n) : "the post"}`, `${x(p)}. Big gain ${pc(p.bg)}`],
         ],
         { b: s.fd > r.fd ? "short" : "run", w: "p" },
@@ -1610,7 +1737,7 @@ function situations(o) {
       return true;
     }
     // inside the 20: one snap, your call, once a half
-    if (L.y >= 80 && L.y < 98 && L.dn < 3 && L.seen.rz !== (L.q < 3 ? 1 : 2) && !L.ot && !(L.mop || [])[u] && can("rz")) {
+    if (L.y >= 80 && L.y < 98 && L.dn < 3 && L.seen.rz !== (L.q < 3 ? 1 : 2) && !L.ot && !(L.mop || [])[u] && rest("rz", 3) && can("rz")) {
       L.seen.rz = L.q < 3 ? 1 : 2;
       const x = (k) => {
           const a = odds1(u, k),
@@ -1620,11 +1747,11 @@ function situations(o) {
         st = starOf(u, [2, 3]);
       askC(
         "rz",
-        pick([`${100 - L.y} yards from the end zone`, `Knocking on the door at ${yl(L.y)}`]),
+        lineNew("rzh", [`${100 - L.y} yards from the end zone`, `Knocking on the door at ${yl(L.y)}`, `You can smell the paint from ${yl(L.y)}`, `${100 - L.y} yards. Settle for three, or do not`, `${ordn(L.dn)} down, and the end zone is right there`]),
         `${where(L)}. ${ordn(L.dn)} and ${L.ds >= 100 - L.y ? "goal" : L.ds}. ${lineNew("rz", ["It gets crowded down here.", "Eleven of them, and not much grass.", "The student section behind the posts is waving things.", "Their safeties have nowhere left to back up to.", "The tight end is already pointing at somebody.", "Field goals have been lonely lately.", "Your line coach has taken his headset off.", "One missed tackle settles it.", "The band has stopped playing to watch."])}`,
         [
-          ["run", "Pound it", x("run")],
-          ["short", "Quick throw", x("short")],
+          ["run", lineNew("rza", ["Pound it", "Straight ahead", "Behind your biggest man", "Toss it outside"]), x("run")],
+          ["short", lineNew("rzb", ["Quick throw", "Rub route underneath", "Tight end, in the flat", "Slant, right now"]), x("short")],
           ["deep", `End zone, to ${st ? sn(st.n) : "the corner"}`, x("deep")],
         ],
         { b: "short", w: "p" },
@@ -1638,8 +1765,8 @@ function situations(o) {
       askC(
         "qb",
         (L.ints || 0) >= 2
-          ? `${qb.n} has ${L.ints} interceptions`
-          : `${qb.n} is ${qs[0] || 0} for ${qs[1] || 0} and seeing ghosts`,
+          ? lineNew("qbi", [`${qb.n} has ${L.ints} interceptions`, `${qb.n} has completed ${L.ints} to the wrong team`, `${L.ints} picks, and ${sn(qb.n)} will not take his helmet off`])
+          : lineNew("qbg", [`${qb.n} is ${qs[0] || 0} for ${qs[1] || 0} and seeing ghosts`, `${qb.n} just threw to an official`, `${sn(qb.n)} is ${qs[0] || 0} for ${qs[1] || 0}, and he is counting too`]),
         `He is ${an(qb.o)} playing like ${an(like)}. ${bq.n}, rated ${bq.o}, is warming up and trying to look casual.`,
         [
           ["stay", "Stick with him", "50% he snaps out of it now. His mood goes up either way"],
@@ -1658,7 +1785,7 @@ function situations(o) {
       L.seen.wx = 1;
       askC(
         "wx",
-        L.wx.k === "snow" ? "It is snowing now, and it means it" : "Here comes the rain",
+        L.wx.k === "snow" ? lineNew("wxs", ["It is snowing now, and it means it", "Somebody turned the snow on", "The yard lines are disappearing"]) : lineNew("wxr", ["Here comes the rain", "The sky just gave up", "It is raining sideways", "Your playbook is getting wet"]),
         `${WX[L.wx.k].e}. Both sidelines are digging for dry towels. ${sn(qb.n)} is blowing on his hands.`,
         [
           [
@@ -1693,7 +1820,7 @@ function situations(o) {
       fx(op, "pd", -5);
       askC(
         "rb",
-        `They have moved a safety down for ${sn(rb.n)}`,
+        lineNew("rbh", [`They have moved a safety down for ${sn(rb.n)}`, `${on} has had enough of ${sn(rb.n)}`, `Eight men are staring at ${sn(rb.n)}`]),
         `He has ${plural(rs[6], "yard")} on ${plural(rs[5], "carry")}, and ${on} would like that to stop. Their run defense is up 6, their pass defense down 5.`,
         [
           ["feed", "Give it to him anyway", "Drive " + dz(u, [[u, "pr", -0.2]])],
@@ -1712,29 +1839,11 @@ function situations(o) {
       );
       return true;
     }
-    if (L.dn === 2 && L.y > 42 && L.y < 72 && L.ds < 7 && gate("tr", lv === 2 ? 0.45 : 0.2)) {
-      L.seen.tr = 1;
-      const f = odds1(u, "flea"),
-        r = odds1(u, "run"),
-        s = odds1(u, "short");
-      askC(
-        "play",
-        pick(["Your coordinator wants the trick play", "The flea flicker is on the call sheet, circled twice"]),
-        `"They are crashing on every handoff, coach." 2nd and ${L.ds} at ${yl(L.y)}.`,
-        [
-          ["flea", "Flea flicker", `Big gain ${pc(f.bg)}. Sack or turnover ${pc(f.sk + f.to)}`],
-          ["run", "Stay on schedule", `First down ${pc(r.fd)}, turnover ${pc(r.to)}`],
-          ["short", "Play action underneath", `First down ${pc(s.fd)}, turnover ${pc(s.to)}`],
-        ],
-        { b: "short", w: "p" },
-      );
-      return true;
-    }
     if (L.dn === 1 && mom(u) <= -42 && L.to[u] > 0 && gate("mo", 0.7)) {
       L.seen.mo = 1;
       askC(
         "mo",
-        u === 0 ? "The place has gone quiet" : "You cannot hear your own headset",
+        u === 0 ? lineNew("moh", ["The place has gone quiet", "You can hear one man chewing", "Your own fans are looking at their phones"]) : lineNew("moa", ["You cannot hear your own headset", "The stands are shaking, and not for you", "They are doing the wave, at you"]),
         `${on} has the momentum. That is worth a little on every snap until something changes it.`,
         [
           ["tout", "Call timeout and settle them", "Wipes out most of the swing. Costs one of " + L.to[u]],
@@ -1762,7 +1871,7 @@ function situations(o) {
       const E = [[u, "tp", 0.35]];
       askC(
         "tmp",
-        pick(["Their front has its hands on its hips", "Two of their linemen are asking for a sub"]),
+        lineNew("tmph", ["Their front has its hands on its hips", "Two of their linemen are asking for a sub", "Their nose tackle just sat down to tie a shoe with no laces"]),
         `${where(L)}. Going fast tires them out. It also puts your own defense back out there early.`,
         [
           [
@@ -1797,12 +1906,13 @@ function situations(o) {
       L.dn < 4 &&
       L.cd &&
       L.cd[4] > 0 &&
+      rest("tod", 2) &&
       can("tod")
     ) {
       L.tm = 1;
       askC(
         "tod",
-        `They have the ball, the lead and ${clk(L.c)}`,
+        lineNew("tod", [`They have the ball, the lead and ${clk(L.c)}`, `${clk(L.c)}, and it is their clock`, "They are about to run it out"]),
         `${where(L)}. ${on} at ${yl(L.y)}, ${ordn(L.dn)} and ${L.ds}. You have ${toS(L.to[u])}.`,
         [
           ["burn", "Use them now", "Each one saves about 25 seconds before you get it back"],
@@ -1822,8 +1932,8 @@ function situations(o) {
         (L.q === 4 && close && L.c < 330 && L.dn === 1 && L.y > 38) ||
         (L.q > 2 && slow && L.dn === 1 && L.y > 45 && L.c < (L.q === 3 ? 300 : 600))) &&
       L.seen.def !== dv &&
-      (L.seen.k_def || 0) < 1 + lv &&
       L.np - L.lq > 1 &&
+      rest("def", 3) &&
       can("def")
     ) {
       if (h) L.seen.h2 = 1;
@@ -1840,12 +1950,12 @@ function situations(o) {
         "def",
         h
           ? `${clk(L.c)} before the half, and they have the ball`
-          : pick(["They are driving. Call the defense.", `${on} is moving. What do you want to show them?`]),
+          : lineNew("defh", ["They are driving. Call the defense.", `${on} is moving. What do you want to show them?`, `${on} has found something it likes`, "Your defense is looking at the sideline. That is you.", "They need a stop, and you need an idea"]),
         `${on} at ${yl(L.y)}, ${clk(L.c)} left. You ${me_ < 0 ? "trail" : me_ > 0 ? "lead" : "are tied"}${me_ ? " by " + Math.abs(me_) : ""}. This holds for the drive.`,
         [
-          ["bz", "Bring pressure", z([[u, "bz", 1]])],
-          ["cv", "Drop eight", z([[u, "cov", 4]])],
-          ["st", "Stack the box", z([[u, "cov", -4]])],
+          ["bz", lineNew("defa", ["Bring pressure", "Send two extra men", "Make him hurry"]), z([[u, "bz", 1]])],
+          ["cv", lineNew("defb", ["Drop eight", "Keep it all in front of you", "Fill the throwing lanes"]), z([[u, "cov", 4]])],
+          ["st", lineNew("defc", ["Stack the box", "Bring a safety down", "Dare them to throw"]), z([[u, "cov", -4]])],
           ...(let_ ? [["let", "Let them score", "You get the ball back with time instead of watching a kick"]] : []),
         ],
         { b: "cv", w: "d" },
@@ -1861,7 +1971,7 @@ function situations(o) {
       const cb = Q[u][7][0];
       askC(
         "pk",
-        `${sn(wr[0].n)} has ${wr[1]} yards already`,
+        lineNew("pkh", [`${sn(wr[0].n)} has ${wr[1]} yards already`, `Nobody can find ${sn(wr[0].n)}`, `${sn(wr[0].n)}, ${wr[1]} yards, and he is waving at you`]),
         `${sn(cb.n)} (${cb.o}) has been on him all day and has started looking at the clock. ${sn(wr[0].n)} is rated ${wr[0].o}.`,
         [
           [
@@ -1880,7 +1990,7 @@ function situations(o) {
       return true;
     }
   }
-  if (lv === 2 && L.q > 1 && L.dn < 3 && !L.seen.hot) {
+  if (L.q > 1 && L.dn < 3 && !L.seen.hot) {
     const h = Q[u].flatMap((x, p) => (p < 9 ? x.slice(0, START[p]) : [])).find((p) => p.t === 5 && avail(p));
     if (h && gate("hot", 0.03)) {
       L.seen.hot = 1;
@@ -1888,7 +1998,7 @@ function situations(o) {
         off = h.p < 5;
       askC(
         "hot",
-        pick([`${h.n} is nose to nose with their ${off ? "safety" : "left tackle"}`, `${h.n} has been talking since warmups`]),
+        lineNew("hoth", [`${h.n} is nose to nose with their ${off ? "safety" : "left tackle"}`, `${h.n} has been talking since warmups`, `${h.n} has asked for their ${off ? "safety's" : "left tackle's"} home address`]),
         `Your ${POS[h.p]} (${h.o}) is a hothead, and the official has already said something once.`,
         [
           ["sit", "Sit him until the quarter ends", bk ? `${sn(bk.n)} (${bk.o}) goes in. No flag` : "No flag, thin depth"],
@@ -1908,6 +2018,7 @@ function situations(o) {
       return true;
     }
   }
+  if (typeof sideAsk !== "undefined" && sideAsk()) return true; // STORY: the rest of them
   return false;
 }
 // The game is decided. Who finishes it? By default you are only asked if the game has been
@@ -1926,8 +2037,8 @@ function askBench() {
     kid = benchKids();
   askC(
     "bench",
-    m > 0 ? `Up ${m}. Who finishes this one?` : `Down ${-m}. Who finishes this one?`,
-    `${where(L)}. ${m > 0 ? "The walk-ons have found their helmets." : "Nobody on the bench is making eye contact."}`,
+    m > 0 ? lineNew("bnu", [`Up ${m}. Who finishes this one?`, `Up ${m}. The backups are standing very close to you`, `It is over. Up ${m}. Now what?`]) : lineNew("bnd", [`Down ${-m}. Who finishes this one?`, `Down ${-m}. This one is not coming back`, `Down ${-m}, and the bus is warm`]),
+    `${where(L)}. ${m > 0 ? lineNew("bnx", ["The walk-ons have found their helmets.", "A walk-on's whole family has moved down to row one.", "The third-string quarterback is stretching things that do not stretch."]) : lineNew("bny", ["Nobody on the bench is making eye contact.", "The kicker has already changed his shoes.", "Your captains have not sat down. They want to stay."])}`,
     [
       [
         "rest",
@@ -1992,6 +2103,41 @@ function halfE(i, k = 1) {
     ]),
     spd: z([
       ["pd", HT.spd - y + w(b.pa, (b.ypa - b.ep) / 2)],
+      ["rd", -4],
+    ]),
+    // STORY: other ways to do the same four jobs
+    two: z([
+      ["pr", -0.1],
+      ["ry", HT.run - 1.5 + x + w(a.ra, (a.rpc - a.er) / 1.3)],
+      ["px", 2],
+      ["deep", -0.05],
+      ["sh", 0.25],
+    ]),
+    out: z([
+      ["pr", -0.13],
+      ["ry", HT.run + 1 + x + w(a.ra, (a.rpc - a.er) / 1.3)],
+      ["sh", 0.3],
+      ["tp", -0.04],
+    ]),
+    quick: z([
+      ["pr", 0.14],
+      ["px", HT.air - x + w(a.pa, (a.ypa - a.ep) / 2)],
+      ["sh", 0.35],
+      ["tp", -0.12],
+    ]),
+    shots: z([
+      ["pr", 0.1],
+      ["px", HT.air - 1 - x + w(a.pa, (a.ypa - a.ep) / 2)],
+      ["deep", 0.2],
+    ]),
+    gaps: z([
+      ["rd", HT.srd - 1 + y + w(b.ra, (b.rpc - b.er) / 1.3)],
+      ["bz", 0.25],
+      ["pd", -2],
+    ]),
+    press: z([
+      ["bz", 0.6],
+      ["pd", HT.spd - 2 - y + w(b.pa, (b.ypa - b.ep) / 2)],
       ["rd", -4],
     ]),
   };
@@ -2059,6 +2205,8 @@ function halfDrive(X, y, tl, r) {
 // The three choices with their numbers: keep it on the ground, throw it, or fix the defense where it is hurting more.
 // Each has one thing it is best at: the run gives the ball away least, the pass scores most, the defense allows least.
 // If the matchup has taken that away, the staff installs a stronger version until the choice is a real one again.
+// STORY: the same job has more than one way to do it, and a halftime does not offer the same three as the last one.
+const HJOB = { run: ["run", "two", "out"], air: ["air", "quick", "shots"], srd: ["srd", "gaps"], spd: ["spd", "press"] };
 function halfOpts(n = 200) {
   const u = G.live.u,
     E = halfE(u),
@@ -2068,20 +2216,38 @@ function halfOpts(n = 200) {
       E[k].push([u, q, v]);
       go(k);
     },
+    one = (k) => (G.live.auto ? k : lineNew("hj" + k, HJOB[k])),
+    r = one("run"),
+    a = one("air"),
     me = (k) => Math.round(O[k][1].me),
     th = (k) => Math.round(O[k][1].th),
     to = (k) => Math.round(O[k][1].to * 10);
-  ["run", "air", "srd", "spd"].forEach(go);
-  const d = O.srd[1].th <= O.spd[1].th ? "srd" : "spd";
+  [r, a, "srd", "spd"].forEach(go);
+  const t = O.srd[1].th <= O.spd[1].th ? "srd" : "spd",
+    d = one(t);
+  go(d);
   // one fix can undo another, so go round until all three hold
   for (let i = 0; i < 20; i++) {
-    if (me("air") <= Math.max(me("run"), me(d))) up("air", "px", 1.5);
-    else if (th(d) >= Math.min(th("run"), th("air"))) up(d, (d === "srd") === (i % 3 < 2) ? "rd" : "pd", 2);
-    else if (to("run") >= Math.min(to("air"), to(d))) up("run", i % 2 ? "sh" : "pr", i % 2 ? 0.3 : -0.12);
+    if (me(a) <= Math.max(me(r), me(d))) up(a, "px", 1.5);
+    else if (th(d) >= Math.min(th(r), th(a))) up(d, (t === "srd") === (i % 3 < 2) ? "rd" : "pd", 2);
+    else if (to(r) >= Math.min(to(a), to(d))) up(r, i % 2 ? "sh" : "pr", i % 2 ? 0.3 : -0.12);
     else break;
   }
-  return { now: simHalf([], n), o: [O.run, O.air, O[d]] };
+  return { now: simHalf([], n), o: [O[r], O[a], O[d]] };
 }
+// key: [the choice, what it costs, what you do, the job it does]
+const HW2 = {
+  run: ["Run it at them", "Safer and slower", "You erase half the call sheet. The run half stays.", "run"],
+  two: ["Bring in a second tight end", "Heavier, shorter, safer", "You take off a receiver. He asks what he did.", "run"],
+  out: ["Get the ball outside", "Tosses and sweeps, at a good pace", "You tell the guards to stretch. They are going to run.", "run"],
+  air: ["Open up the passing game", "More points, more risk", "You tell the line to get ready to pass block.", "air"],
+  quick: ["Three steps and throw", "Quick, short and often", "You take every slow play off the sheet. There were a lot of them.", "air"],
+  shots: ["Take your shots deep", "Big plays, both kinds", "You tell the receivers to stretch, and your heart too.", "air"],
+  srd: ["Load up against the run", "Lighter against the pass", "You bring an extra body down against the run.", "srd"],
+  gaps: ["Shoot the gaps", "Stops runs early, or not at all", "You tell the front seven to stop reading and start going.", "srd"],
+  spd: ["Take away the pass", "Lighter against the run", "You take away the middle and make them run it.", "spd"],
+  press: ["Turn up the pressure", "Hurries him, opens up the run", "You add three blitzes, and name them after your aunts.", "spd"],
+};
 function askHalf() {
   const L = G.live,
     u = L.u,
@@ -2089,17 +2255,20 @@ function askHalf() {
     { now, o } = halfOpts(),
     f = (v) => v.toFixed(1),
     tx = (z) => `You score ${Math.round(z.me)}, they score ${Math.round(z.th)}. Giveaways ${f(z.to)}`,
-    W = {
-      run: ["Run it at them", "Safer and slower"],
-      air: ["Open up the passing game", "More points, more risk"],
-      srd: ["Load up against the run", "Lighter against the pass"],
-      spd: ["Take away the pass", "Lighter against the run"],
-    };
+    op = lineNew(m > 13 ? "hu" : m < -13 ? "hd" : "hc", {
+      hu: ["Somebody is dancing. You let him have eleven seconds.", "Everybody is in a good mood, and that is exactly the problem.", "They are already talking about dinner.", "The equipment man has started packing. You tell him to unpack.", "A freshman is signing a towel."],
+      hd: ["Nobody has touched the oranges.", "You can hear the ice machine. You have never heard the ice machine.", "The marker is dry. It has been that kind of day.", "A chair is lying on its side. Nobody will say which chair or why.", "Someone's mother got in. She has notes.", "The other team's music is coming through the wall, and it is good."],
+      hc: ["The oranges are gone in ninety seconds. So is a banana, peel and all.", "Two coaches are drawing on the same whiteboard, and it is one drawing.", "Your line has taken every chair.", "The room smells like tape and grass and one bad decision.", "Someone is asleep. He has nine tackles. You let him sleep.", "The kicker has practiced his speech. Nobody has asked for a speech.", "Everyone has an idea. Yours is the only one that counts.", "The band is right above you. The ceiling is keeping time."],
+    }[m > 13 ? "hu" : m < -13 ? "hd" : "hc"]);
   askC(
     "half",
-    m > 0 ? `Halftime, up ${m}` : m < 0 ? `Halftime, down ${-m}` : "Halftime, all square",
-    `One adjustment. ${L.aiN || ""} Change nothing and the second half looks like this: you score ${Math.round(now.me)}, they score ${Math.round(now.th)}, giveaways ${f(now.to)}.`,
-    o.map(([k, z]) => [k, W[k][0], `${W[k][1]}. ${tx(z)}`]),
+    m > 0
+      ? lineNew("hhu", [`Halftime, up ${m}`, `Up ${m}, with half of it left`, `${m} ahead, and twenty minutes to talk`, `Halftime. It is ${m}, and it is yours`, `Two quarters down, and you lead by ${m}`])
+      : m < 0
+        ? lineNew("hhd", [`Halftime, down ${-m}`, `Down ${-m}, with half of it left`, `${-m} behind, and one marker`, `Halftime. You owe them ${-m}`, `Two quarters down, and so are you, by ${-m}`])
+        : lineNew("hht", ["Halftime, all square", "Tied, and everybody is thirsty", "Nobody is winning. Fix that", "Halftime, and nothing is settled"]),
+    `${op} You get one adjustment. ${L.aiN || ""} Change nothing and the second half looks like this: you score ${Math.round(now.me)}, they score ${Math.round(now.th)}, giveaways ${f(now.to)}.`,
+    o.map(([k, z]) => [k, HW2[k][0], `${HW2[k][1]}. ${tx(z)}`]),
     {
       b: o.slice().sort((a, b) => b[1].w - a[1].w)[0][0],
       E: Object.fromEntries(o.map(([k, z, E]) => [k, E])),
@@ -2347,7 +2516,7 @@ function liveStep() {
       ((L.q === 4 && [-10, -8, -5, -2, -1, 1, 4, 5, 12].includes(diff)) ||
         (L.q === 3 && L.c < 500 && [-10, -5, -2, 5].includes(diff)))
     ) {
-      const t = (4 - L.q) * 900 + L.c - 3,
+      const t = Math.max(1, (4 - L.q) * 900 + L.c - 3), // STORY: a touchdown on the last snap
         p = p2(o),
         w = (n) => wpAt(diff + n, t, -1, 25),
         k = xpP(),
@@ -2356,12 +2525,12 @@ function liveStep() {
       if (can("two", w(2) - w(0)) && (lvA === 2 || w(2) - w(0) > 0.05)) {
         askC(
           "two",
-          pick(["Touchdown. One or two?", "Six on the board. Now what?", "The kicker is halfway out there. Do you want him?"]),
+          lineNew("two", ["Touchdown. One or two?", "Six on the board. Now what?", "The kicker is halfway out there. Do you want him?", "One point is easy. Two is a conversation", "Your card says go for two. Your stomach has a card, too"]),
           `${T[G.u].n} ${L.s[L.u]}, ${T[L.t[1 - L.u]].n} ${L.s[1 - L.u]}. ${clk(L.c)} left in the ${ordn(L.q)}.`,
           [
             ["k", "Kick it", `${pc(k)}. Leaves you ${wc(w(1))} to win`],
-            ["p", "Fade to the corner", `${pc(p)}. Make it: ${wc(w(2))} to win. Miss: ${wc(w(0))}`],
-            ["r", "Run it behind the guards", `${pc(p)}. Same math, less air`],
+            ["p", lineNew("twoa", ["Fade to the corner", "Slant from the slot", "Roll out and throw"]), `${pc(p)}. Make it: ${wc(w(2))} to win. Miss: ${wc(w(0))}`],
+            ["r", lineNew("twob", ["Run it behind the guards", "Everybody push", "Pitch it wide"]), `${pc(p)}. Same math, less air`],
           ],
           { b: ek >= ep ? "k" : "p", ev: { k: ek, p: ep, r: ep }, w: "p" },
         );
@@ -2404,7 +2573,7 @@ function liveStep() {
     }
     const on = (!asks || s !== L.u) && L.q === 4 && df < 0 && df >= -16 && L.c < 70 + (3 - nt) * 12 ? 1 : 0;
     // ARC: a kickoff coming to you may be yours to run back. The kick waits for the answer.
-    if (asks && !on && s !== L.u && arH("ask", 0, s, "ko")) {
+    if (!L.auto && !on && s !== L.u && arH("ask", 0, s, "ko")) {
       L.ko = s;
       return;
     }
@@ -2430,7 +2599,7 @@ function liveStep() {
       L.hkq = L.q;
       askC(
         "eoh",
-        m ? `${clk(L.c)} left, one snap later` : `${clk(L.c)} left. Time for one play.`,
+        m ? `${clk(L.c)} left, one snap later` : lineNew("eoh", [`${clk(L.c)} left. Time for one play.`, `One snap. ${clk(L.c)} on the clock`, `${clk(L.c)}. The kicker is up. So is ${sn(Q[o][0][0].n)}`, `Last call of the ${L.q === 2 ? "half" : "game"}, ${clk(L.c)} left`]),
         `Ball at ${yl(L.y)}, ${ordn(L.q)} quarter. ${L.s[L.u]}-${L.s[1 - L.u]}.`,
         [
           ["fg", `${117 - L.y}-yard field goal`, pc(f)],
@@ -2454,7 +2623,7 @@ function liveStep() {
       askC(
         "ice",
         `${sn(Q[o][9][0].n)} lines up from ${117 - L.y}`,
-        `${clk(L.c)} left. It is ${L.s[L.u]}-${L.s[1 - L.u]}, and this kick is the game. He makes it ${pc(f)} of the time.`,
+        `${clk(L.c)} left. It is ${L.s[L.u]}-${L.s[1 - L.u]}, and this kick is the game. ${lineNew("ice", ["He is very calm. You hate that.", "He is wiping his shoe, again.", "He just looked at you, and he should not have."])} He makes it ${pc(f)} of the time.`,
         [
           ...(L.to[L.u] > 0
             ? [["ice", "Call timeout and let him think", `Drops him to ${pc(f - 0.05)}. Costs a timeout you may want`]]
@@ -2471,7 +2640,7 @@ function liveStep() {
   }
   if (L.dn === 4) {
     const f = fgP(L.y, A.k);
-    if (mine && asks && !L.d4 && ask4(f)) return;
+    if (mine && asks && !L.d4 && !arH("own", 0, o) && ask4(f)) return; // ARC: own, the huddle has the punt and the kick on it
     let c = "pu";
     if (L.d4) {
       c = L.d4;
@@ -2484,7 +2653,7 @@ function liveStep() {
       if (L.ot && c === "pu") c = "go";
       if (L.ot && L.oi && diff < -3) c = "go";
     }
-    if (asks && arH("ask", 0, o, c)) return; // ARC
+    if (!L.auto && arH("ask", 0, o, c)) return; // ARC
     if (c === "fg") {
       L.np++;
       const kk = Q[o][9][0],
@@ -2492,7 +2661,7 @@ function liveStep() {
       L.icm = 0;
       let g = R() < arH("f", f, o) - (im === "ice" ? 0.05 : im === "rush" ? 0.08 : 0) + (o === L.u ? gq() : -gq()) * 0.6;
       tick(6);
-      if (!g && im === "rush" && R() < 0.03 / (1.08 - f)) {
+      if (!g && im === "rush" && !L.arz && R() < 0.03 / (1.08 - f)) {
         say(`Flag. ${T[L.t[d]].n} ran into the kicker.`, "b", d);
         L.y = Math.min(97, L.y + 10);
         g = R() < fgP(L.y, A.k);
@@ -2501,13 +2670,13 @@ function liveStep() {
       if (g) {
         score(o, 3);
         addMo(o, 6);
-        say(pb("fg", { k: sn(kk.n), n }), "s", null, "fg");
+        say(arH("kw", pb("fg", { k: sn(kk.n), n })), "s", null, "fg"); // ARC: kw, the words for a kick you saw
         banner("Field goal " + T[L.t[o]].n, "s", `${sn(kk.n)}, ${n} yards`);
         endDrive("FG");
         post(o);
       } else {
         addMo(d, 12);
-        say(pb("fm", { k: sn(kk.n), n }), "t", null, "fm");
+        say(arH("kw", pb("fm", { k: sn(kk.n), n })), "t", null, "fm"); // ARC
         banner("No good", "t", `${n} yards`);
         endDrive("Missed FG");
         turn(Math.max(20, 100 - L.y + 7));
@@ -2516,8 +2685,9 @@ function liveStep() {
     }
     if (c === "pu") {
       L.np++;
-      const n = ri(33, 52),
+      const n = L.pn || ri(33, 52), // ARC: pn, a punt already in the air
         y = L.y + n;
+      delete L.pn;
       tick(9);
       if (L.cd && L.cd[4] <= 3) addMo(d, 4);
       say(pb(n < 36 && y < 100 ? "u2" : "u", { n: Math.min(n, 100 - L.y) }), "", null, "pu");
@@ -2527,7 +2697,7 @@ function liveStep() {
       turn(y >= 100 ? 20 + b : Math.min(98, Math.max(3, 100 - y + b)));
       return;
     }
-    if (c === "fk" || c === "ffg") {
+    if ((c === "fk" || c === "ffg") && !(L.arz && L.arz.t)) {
       L.np++;
       L.seen.fk = 1;
       const ok = R() < arH("f", fakeP(), o) + gq() * 0.5,
@@ -2563,7 +2733,7 @@ function liveStep() {
     }
   }
   if (asks && !L.call && !L.ot && L.arn !== L.np && situations(o)) return; // ARC: arn
-  if (asks && !L.call && L.dn < 4 && arH("ask", 0, o)) return; // ARC
+  if (!L.auto && !L.call && L.dn < 4 && arH("ask", 0, o)) return; // ARC
   play(Q, o, d);
 }
 function stepAll() {
@@ -2575,7 +2745,9 @@ function stepAll() {
 function tally() {
   const L = G.live;
   if (!L || L.pre || !L.w || L.done) return;
+  if (typeof sideTell !== "undefined") sideTell(); // STORY: how an earlier call turned out
   if (L.over) L.done = 1;
+  arH("heat", 0); // ARC
   if ((L.np !== L.lw && !L.dec) || L.over) {
     const a = L.w[L.w.length - 1],
       b = wpNow();
@@ -2605,6 +2777,12 @@ function over() {
     g = myGame();
   L.over = 1;
   endDrive("End");
+  const bz = blz(L.t[1 - L.u]) ? blzPts(L.s[L.u] - L.s[1 - L.u]) : 0;
+  if (bz) {
+    score(1 - L.u, bz);
+    say(pick(BLZ), "s");
+    banner("The Blazer Rule", "t", "Nobody beats UAB. Not you, anyway.");
+  }
   say(`Final: ${T[L.t[0]].n} ${L.s[0]}, ${T[L.t[1]].n} ${L.s[1]}.`, "q");
   g.hs = L.s[0];
   g.as = L.s[1];
@@ -2725,6 +2903,17 @@ function decide(k, q) {
       say2(pick(["You keep the offense out there.", "You wave the punter back to the bench.", "You go for it."]));
       play(lineup(), L.p, 1 - L.p);
     }
+  }
+  if (D.sd != null && typeof sideGo !== "undefined") sideGo(D, k); // STORY
+  if (D.k === "k56") {
+    if (k !== "go") L.d4 = k;
+    say2({ fg: "You wave him out there. He was already out there.", go: "You tell the kicker maybe later. He says there is no later.", pu: "You send in the punter. The kicker walks a slow circle around you." }[k]);
+    if (k === "go") play(lineup(), L.p, 1 - L.p);
+  }
+  if (D.k === "dod") {
+    L.call = k;
+    say2(lineNew("dodd", ["Everybody up. Here it is.", "You say it once, and quietly.", "You call it, and hand the headset to somebody."]));
+    play(lineup(), L.p, 1 - L.p);
   }
   if (D.k === "eoh") {
     if (k === "fg") {
@@ -2974,15 +3163,9 @@ function decide(k, q) {
       E = (D.E || halfE(u))[k];
     if (E) {
       E.forEach((f) => fx(...f));
-      L.hk = k;
-      say2(
-        {
-          run: "You erase half the call sheet. The run half stays.",
-          air: "You tell the line to get ready to pass block.",
-          srd: "You bring an extra body down against the run.",
-          spd: "You take away the middle and make them run it.",
-        }[k],
-      );
+      L.hk = HW2[k][3];
+      L.hn = HW2[k][0];
+      say2(HW2[k][2]);
     }
     if (k === "off") {
       L.ob[u] += 2 + s;

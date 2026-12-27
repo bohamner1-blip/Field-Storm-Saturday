@@ -1,0 +1,148 @@
+/* pregame games and mini camps. Tickets and plates from the game-day program. All class names start with cp_. */
+.cp_pre {
+  --tk: #efe8d6;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 58px;
+  background: var(--tk);
+  color: #1b1a17;
+  color-scheme: only light;
+  border-top: 1px solid #1b1a1733;
+  grid-column: 1/-1;
+}
+.cp_pre.n2 {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 58px;
+}
+.cp_pre button,
+.cp_pre button:hover:not(:disabled) {
+  background: none;
+  color: inherit;
+  border: 0;
+  border-radius: 0;
+  white-space: normal;
+}
+.cp_pre .cp_t {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+  padding: 6px 8px 6px 6px;
+  text-align: left;
+  min-height: 84px;
+}
+.cp_pre .cp_t + .cp_t {
+  border-left: 1px dashed #1b1a1766;
+}
+.cp_pre .cp_t:hover:not(:disabled) b,
+.cp_pre .cp_no:hover:not(:disabled) {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.cp_pre img {
+  width: 84px;
+  height: 76px;
+  object-fit: cover;
+  background: #b9b09c;
+  outline: 1px solid #1b1a17;
+  outline-offset: -1px;
+}
+.cp_pre small {
+  display: block;
+  font-size: 13px;
+  font-weight: 500;
+  color: #5c574c;
+}
+.cp_pre .cp_t b {
+  display: block;
+  font-size: 23px;
+  line-height: 1.02;
+  font-stretch: 68%;
+  font-weight: 850;
+}
+.cp_pre .cp_no {
+  border-left: 1px dashed #1b1a1766;
+  font-size: 15px;
+  font-weight: 600;
+  padding: 0 4px;
+  min-height: 44px;
+}
+.cp_pre.done {
+  display: block;
+  padding: 9px max(20px, calc((100vw - 1200px) / 2));
+}
+.cp_pre.done p {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.35;
+}
+.cp_pre button:focus-visible {
+  outline: 3px solid var(--c1);
+  outline-offset: -4px;
+}
+@media (max-width: 619px) {
+  .cp_pre.n2 .cp_t {
+    grid-template-columns: 58px minmax(0, 1fr);
+    gap: 8px;
+  }
+  .cp_pre.n2 img {
+    width: 58px;
+  }
+  .cp_pre.n2 .cp_t b {
+    font-size: 19px;
+  }
+  .hub .cp_pre {
+    order: 2;
+  }
+}
+@media (min-width: 980px) {
+  .cp_pre {
+    padding-inline: max(20px, calc((100vw - 1200px) / 2));
+  }
+}
+/* the camp card: a page out of the drill book */
+.cp_camp {
+  background: light-dark(#fffdf6, #e9e3d3);
+  color: #1b1a17;
+  color-scheme: only light;
+  border-bottom: 0;
+  border-top: 5px solid #1b1a17;
+  border-radius: 0;
+}
+.cp_camp .ar_pic {
+  background: #b9b09c;
+  align-items: stretch;
+}
+.cp_camp .ar_pic img {
+  width: 100%;
+  height: 100%;
+  min-height: 150px;
+  object-fit: cover;
+  display: block;
+}
+.cp_camp button.p,
+.cp_camp button.p:hover:not(:disabled) {
+  background: #1b1a17;
+  color: #fbf8ef;
+}
+.cp_camp button.q {
+  color: #1b1a17;
+}
+/* what is said over a plate: set in type, not shouted */
+#arc:is([aria-label="Pregame"], [aria-label="Mini camp"]) .ar_fl b,
+#arc:is([aria-label="Pregame"], [aria-label="Mini camp"]) .ar_fl b.sm {
+  rotate: 0deg;
+  font-size: clamp(34px, 6vw, 58px);
+  line-height: 1;
+  -webkit-text-stroke: 0;
+  background: #efe6d2;
+  color: #211d1a;
+  padding: 7px 18px 9px;
+  max-width: 88%;
+  animation: cp_in 0.18s ease-out both;
+}
+@keyframes cp_in {
+  from {
+    opacity: 0;
+    translate: 0 10px;
+  }
+}
+#arc[aria-label="Mini camp"] .ar_bar u{background:#e8c46a}

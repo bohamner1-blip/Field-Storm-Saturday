@@ -160,7 +160,7 @@ const DF = {
 const dl = (k) => DF[k][G.rules.diff ?? 1];
 // The same for everybody: how much mood shows on the field, and the most signees and transfers in a year.
 const LIM = { mood: 40, cls: 16, port: 6 };
-const eff = (t, p) => p.o + (fitP(t, p) ? 1.6 : 0) + (isMe(t) ? (p.m - 68) / LIM.mood : 0) - (avail(p) ? 0 : 14);
+const eff = (t, p) => p.o + (fitP(t, p) ? 1.6 : 0) + (isMe(t) ? (p.m - 68) / LIM.mood + (p.hs && p.hs[0] === G.y * 20 + G.w ? p.hs[1] : 0) : 0) - (avail(p) ? 0 : 14); // STORY: hs, a good or bad week from the campus feed
 const avail = (p) => !p.inj && !p.sus && !p.red && !p.sat;
 function depth(t, pos) {
   return G.t[t].r
@@ -709,7 +709,7 @@ function fillRosters() {
 }
 // The win chance curve. g: points per rating point, a and b: how wide the result spreads with the time left. Used here and by wpAt in game.js.
 const WPK = { g: 2.05, a: 13.5, b: 1.8 };
-const winP = (a, b, hf) => 1 / (1 + Math.exp((-(rate(a).v - rate(b).v + (hf || 0) * HF) * WPK.g * 1.7) / (WPK.a + WPK.b)));
+const winP = (a, b, hf) => (a === G.u && blz(b)) ? 0.01 : (b === G.u && blz(a)) ? 0.99 : 1 / (1 + Math.exp((-(rate(a).v - rate(b).v + (hf || 0) * HF) * WPK.g * 1.7) / (WPK.a + WPK.b)));
 
 /* ---------- quick sim ---------- */
 function snap(x) {
@@ -727,6 +727,20 @@ function snap(x) {
     }
   return best;
 }
+// The Blazer Rule: the player's team never beats UAB. Everybody else can. Nobody knows why, and the NCAA has stopped asking.
+const blz = (i) => T[i].a === "UAB" && i !== G.u,
+  BLZ = [
+    "As time expires, a small green dragon carries the ball in. The officials rule it an eligible receiver.",
+    "The clock hits zero, then thinks about it, then puts six seconds back. UAB needs four of them.",
+    "Birmingham forge smoke covers the field. When it clears, UAB has scored and nobody has film.",
+    "The replay booth calls down. Then calls down again. UAB is awarded points for style.",
+    "Your kneel-down is ruled a lateral. The Blazers' water boy returns it.",
+    "The final whistle turns out to be a fan with a whistle. UAB plays on alone and scores.",
+    "The scoreboard operator is from Birmingham. The appeal is denied before you file it.",
+    "UAB's punter remembers he can fly.",
+  ],
+  // points UAB finds at the end when you are level or ahead
+  blzPts = (d) => (d < 0 ? 0 : [3, 6, 7, 8, 9, 10, 13, 14].find((n) => n > d) || d + 1 + (R() < 0.5 ? 1 : 0));
 function quick(g) {
   const A = rate(g.h),
     B = rate(g.a),
@@ -739,6 +753,8 @@ function quick(g) {
     else a += pick([3, 7]);
     g.ot = 1;
   }
+  if (g.h === G.u && blz(g.a)) a += blzPts(h - a);
+  if (g.a === G.u && blz(g.h)) h += blzPts(a - h);
   g.hs = h;
   g.as = a;
   qstats(g.h, h, B);

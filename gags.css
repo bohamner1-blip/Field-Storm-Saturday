@@ -1,0 +1,15 @@
+/* The Campus Daily, back page */
+.gg_c{margin:26px 0 0}.gg_c h2{font-size:26px;margin:0 0 8px;transform:rotate(-1.2deg)}
+.gg_c>div{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.gg_c figure{margin:0;border:3px solid var(--nib);border-radius:6px;background:var(--b);overflow:hidden;display:flex;flex-direction:column;justify-content:space-between;min-height:250px}
+.gg_c .n0{--b:#ffd23f}.gg_c .n1{--b:#5cc8f5}.gg_c .n2{--b:#ff7b54}
+.gg_c figure p{position:relative;margin:9px 9px 16px;z-index:1;background:#fff;color:#17131c;border:2.5px solid #17131c;border-radius:14px;padding:8px 10px;font-weight:700;font-size:15px;line-height:1.25}
+.gg_c figure p:after{content:"";position:absolute;left:34%;bottom:-10px;width:14px;height:14px;background:#fff;border:solid #17131c;border-width:0 2.5px 2.5px 0;transform:rotate(45deg) skew(12deg,12deg)}
+.gg_c .r p:after{left:58%}
+.gg_c figure>:last-child{width:100%!important;height:200px!important;object-fit:cover;object-position:50% 12%;margin:0;display:block;border:0!important;border-top:3px solid #17131c!important;border-radius:0!important;box-shadow:none!important}.gg_c .n1>:last-child{object-position:50% 30%}
+.gg_s{margin:26px 0;padding:16px 18px;border:3px solid var(--nib);background:#fff3c4;color:#17131c}.gg_s h2{margin:0;font-size:24px;color:inherit}.gg_s p{margin:8px 0;font-size:18px;line-height:1.45}.gg_s small{font-size:13px;font-weight:700}
+.dyb .gg_a:before{content:"Answer: ";font-weight:700}
+.gg_p div{display:grid;grid-template-columns:minmax(0,1.1fr) 1fr 42px;gap:8px;align-items:center;margin:6px 0;font-size:15px}.gg_p i{height:16px;background:linear-gradient(var(--c1),var(--c1)) 0/var(--w) 100% no-repeat;border:2px solid #17131c;border-radius:4px}.gg_p b{text-align:right}
+.gg_ads{display:grid;gap:12px;margin:22px 0}.gg_ad{border:3px solid #17131c;padding:14px;text-align:center;background:#ffd23f;color:#17131c;display:grid;gap:4px;align-content:center}.gg_ad.alt{background:#fff;border-style:dashed}.gg_ad b{font-family:var(--slab);font-weight:400;font-size:23px;line-height:1.05}.gg_ad span{font-size:16px}.gg_ad small{font-size:13px}
+@media(min-width:760px){.gg_ads{grid-template-columns:1fr 1fr}}
+@media(max-width:560px){.gg_c>div{grid-template-columns:1fr}.gg_c figure{min-height:0;flex-direction:row;align-items:stretch;height:136px}.gg_c figure.r{flex-direction:row-reverse}.gg_c figure p{flex:1;margin:auto 8px;font-size:16px}.gg_c figure p:after{display:none}.gg_c figure>:last-child{width:128px!important;height:100%!important;flex:none;border-top:0!important;border-right:3px solid #17131c!important}.gg_c figure.r>:last-child{border-right:0!important;border-left:3px solid #17131c!important}}

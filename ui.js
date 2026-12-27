@@ -146,7 +146,7 @@ function save(now) {
 }
 function doSave() {
   clearTimeout(sv);
-  if (!G) return Promise.resolve();
+  if (!G || G.tmp) return Promise.resolve();
   if (sp) {
     again = 1;
     return sp;
@@ -180,7 +180,7 @@ function doSave() {
 }
 // Leaving the page: write at once, uncompressed, because compression would finish too late.
 function flush() {
-  if (!G || U.ex || !(dirty || sp || (G.live && !G.live.over))) return;
+  if (!G || G.tmp || U.ex || !(dirty || sp || (G.live && !G.live.over))) return;
   const a = mts(),
     m = info();
   if (LS.s("cd_" + U.slot, "j" + JSON.stringify(G))) {
@@ -385,10 +385,16 @@ function next() {
             : G.w > 13
               ? "Your season is over. The playoff rolls on."
               : "Bye week. Your staff will recruit while you rest.",
-    b: G.w === 18 ? "To the offseason" : "Next week",
+    b: G.tmp ? "What now?" : G.w === 18 || seasonOut() ? "To the offseason" : "Next week",
     a: "adv",
   };
 }
+// no game this week, none coming: bowls and the playoff field are set in week 15
+const seasonOut = () => {
+  if (G.tmp || G.ph !== "season" || G.w < 15 || bye1()) return false;
+  const g = myGame();
+  return !g || (g.d && (!G.cfp || !G.cfp.includes(G.u) || (g.hs > g.as) !== (g.h === G.u)));
+};
 const bye1 = () => G.w === 15 && G.cfp && G.cfp.slice(0, 4).includes(G.u);
 // School colors live on the root, because the derived ones (--field, --ac) are worked out there.
 // The same color for dark mode: as strong as it can be with white text on it.
@@ -434,7 +440,12 @@ function dress(t) {
   for (let k = 0.04; onT(t.c1) === "#ffffff" && cr(f, "#ffffff") < 6 && k < 0.5; k += 0.04) f = mixC(t.c1, "#000000", k);
   de.setProperty("--fl", f);
 }
+// the screen, then anything the rebuild has to say
 function render(top) {
+  draw(top);
+  if (typeof rbTell === "function") rbTell();
+}
+function draw(top) {
   const y = scrollY,
     ae = document.activeElement,
     f = ae && ae.id,
@@ -452,7 +463,7 @@ function render(top) {
   const nb = (h) => h.replace(/No\. (?=\d)/g, "No.\u00a0");
   const n = next(),
     bg = {
-      home: (G.ev && !G.ev.done ? 1 : 0) + (G.ph === "season" && caseOpts().length ? 1 : 0),
+      home: (G.ev && !G.ev.done ? 1 : 0) + (G.wal && G.wal.o ? 1 : 0) + (G.ph === "season" && caseOpts().length ? 1 : 0),
       staff: G.ph === "off" && G.os > 1 ? (G.co[my().oc] ? 0 : 1) + (G.co[my().dc] ? 0 : 1) : 0,
     };
   const refocus = () => {
@@ -533,7 +544,7 @@ function title() {
       s
         ? `<div class="ofc" style="${s.cs ? `--t:${s.cs.c1};--o:${onT(s.cs.c1)}` : tc(s.t)}"><h2>${s.cs ? s.cs.n.replace(/[<>&"]/g, "") : T[s.t].n}</h2><p>${s.n}<br>${s.y}, ${s.w}, ${s.r}</p><div class="row"><button class="p" data-a="load|${i}">Continue</button><button class="q" data-a="del|${i}">${U.del === i ? "Tap again to erase" : "Delete"}</button></div></div>`
         : `<div class="ofc e"><h2>Empty office</h2><p>${["The nameplate is blank and the phone already rings.", "Somebody left a whistle in the desk drawer.", "Good light. Bad carpet. Nobody has won here lately."][i]}</p><div class="row"><button class="${none && !i ? "p" : ""}" data-a="new|${i}">New dynasty</button></div></div>`;
-  return `<div class="open"><div class="shot">${campus(th, lay(), 7, false)}</div><div class="wrap"><h1>Field Storm<br>Saturday</h1><div class="ofcs">${S.map(slot).join("")}</div><p class="fine">All 138 FBS schools and their 2026 conferences. School ratings are estimates made for this game, every player and coach is fictional, and no school is affiliated with it.</p></div></div>`;
+  return `<div class="open"><div class="shot">${campus(th, lay(), 7, false)}</div><div class="wrap"><h1>Field Storm<br>Saturday</h1>${typeof satHome === "function" ? satHome() : ""}<div class="ofcs">${S.map(slot).join("")}</div><p class="fine">All 138 FBS schools and their 2026 conferences. School ratings are estimates made for this game, every player and coach is fictional, and no school is affiliated with it.</p></div></div>`;
 }
 // Easy, Medium or Hard. One tap in the wizard, and again on Old Main between seasons. What each one changes is in DF, engine.js.
 const DFN = ["Easy", "Medium", "Hard"],
@@ -557,7 +568,7 @@ function wizard() {
       ["Conference", CONFS[t.c].n],
       ["Prestige", t.p + " of 100"],
     ],
-  )}<div class="gdnm"><label for="cn">Your name, coach</label><input type="text" id="cn" class="sig br" maxlength="28" value="${w.n}" autocomplete="off"></div>${dfPick(w.r.diff)}<p>Also set: ${gdSets()}.</p><div class="row"><button data-a="wo" aria-expanded="${!!w.o}" aria-controls="wset">${w.o ? "Hide settings" : "Change settings"}</button><button data-a="mkc">Edit your coach</button><button class="q" data-a="ws0">Another school</button></div></div><div class="map">${campus(w.t, lay(), cl(Math.round(t.p / 12.5), 2, 8), false)}</div></div>
+  )}<div class="gdnm"><label for="cn">Your name, coach</label><input type="text" id="cn" class="sig br" maxlength="28" value="${w.n}" autocomplete="off"></div>${rbPick(w)}${dfPick(w.r.diff)}<p>Also set: ${gdSets()}.</p><div class="row"><button data-a="wo" aria-expanded="${!!w.o}" aria-controls="wset">${w.o ? "Hide settings" : "Change settings"}</button><button data-a="mkc">Edit your coach</button><button class="q" data-a="ws0">Another school</button></div></div><div class="map">${campus(w.t, lay(), cl(Math.round(t.p / 12.5), 2, 8), false)}</div></div>
  ${w.o ? `<main><div class="wrap"><div class="deal" id="wset"><section><h2>Your background</h2><div class="chs">${BACK.map(
    (b, i) =>
      `<button class="ch" data-a="wb|${i}" aria-pressed="${w.b === i}">${b[0]}<small>${b[1]} ${Object.entries(b[2])
@@ -572,7 +583,7 @@ const VW = {};
 VW.home = () =>
   G.ph === "off"
     ? `<main class="home off">${offV()}</main>`
-    : `${hub()}<main class="home"><div class="wrap stk">${needsV()}${ARCADE.home()}${moreV()}</div></main>`;
+    : `${hub()}<main class="home"><div class="wrap stk">${walHome()}${nemHome()}${rbHome()}${heardV() /* STORY */}${needsV()}${ARCADE.home()}${moreV()}</div></main>`;
 const lockup = (t) => {
   const w = Math.max(...t.n.split(" ").map((x) => x.length)),
     z = Math.round(Math.min(96, 292 / (w * 0.485)));
@@ -621,6 +632,7 @@ function evCard() {
         : `<div class="row">${d.d.map(([n, v]) => `<span class="pill ${v > 0 ? "good" : "bad"}">${n} ${sgn(v)}</span>`).join("")}</div>`
       : `<div class="chs">${e.ch
           .map((c, i) => {
+            if (!evShow(e, i, p)) return ""; // STORY: an option only some people get
             const no = evCant(e, i, real),
               co = evCost(c);
             return `<button class="ch" data-a="ans|${i}" ${no ? "disabled" : ""}>${evText(c[0], p)}<small>${no ? no + " " : ""}${evText(c[1], p)}${co ? ` (${co})` : ""}</small></button>`;
@@ -1253,7 +1265,7 @@ const LG = {
               .join("")}</div>`
           : ""
       }`,
-    )}<div class="wrap low" style="padding-top:28px">${card("Season by season", G.hist.length ? `<div class="scroll"><table><thead><tr><th>Year</th><th>School</th><th class="n">Record</th><th class="n">Rank</th></tr></thead><tbody>${G.hist.map((h) => `<tr><td>${h.y}</td><td>${tmb(h.t, `${T[h.t].n}<br><span class="m">${h.note}</span>`)}</td><td class="n b">${h.w}-${h.l}</td><td class="n">${h.rk}</td></tr>`).join("")}</tbody></table></div>` : "<p>Your first season is still being written.</p>")}${card("National champions", G.champs.length ? G.champs.map((c) => `<div class="mvr">${helm(c.t, 46)}<span><span class="nm">${T[c.t].n}</span>, ${c.y}<br><span class="m">${c.s} over ${T[c.r].n}. Coach ${c.c}</span></span></div>`).join("") : "<p>Crowned after week 18.</p>")}</div>`;
+    )}<div class="wrap low" style="padding-top:28px">${card("Season by season", G.hist.length ? `<div class="scroll"><table><thead><tr><th>Year</th><th>School</th><th class="n">Record</th><th class="n">Rank</th></tr></thead><tbody>${G.hist.map((h) => `<tr><td>${h.y}</td><td>${tmb(h.t, `${T[h.t].n}<br><span class="m">${h.note}</span>`)}</td><td class="n b">${h.w}-${h.l}</td><td class="n">${h.rk}</td></tr>`).join("")}</tbody></table></div>` : "<p>Your first season is still being written.</p>")}${(G.tales || []).length ? card("Stories they still tell", talesV()) : "" /* STORY */}${card("National champions", G.champs.length ? G.champs.map((c) => `<div class="mvr">${helm(c.t, 46)}<span><span class="nm">${T[c.t].n}</span>, ${c.y}<br><span class="m">${c.s} over ${T[c.r].n}. Coach ${c.c}</span></span></div>`).join("") : "<p>Crowned after week 18.</p>")}</div>`;
   },
 };
 function teamM(i) {
@@ -1301,7 +1313,7 @@ VW.program = () => {
   const x = my(),
     L = G.cf.map((c, i) => i).filter((i) => i !== x.c && i !== INDY() && mem(i).length && cval(i) > cval(x.c));
   return `<main class="home">${band(`<div class="warh">${bigN(`${G.cash < 0 ? "-" : ""}$${Math.abs(G.cash).toFixed(1)}M`, "in the department account")}<p>Every level costs more to keep up than the last: <span class="b">${M1(upkeep())}</span> a year right now.</p></div><div class="facs">${FAC.map(facCard).join("")}</div>`)}
- <div class="wrap low" style="padding-top:32px"><div class="stk">${G.dir ? dirCard() : ""}${caseCard()}${pulse()}${card("Lobby a conference", G.rules.re ? `${L.length ? `<p>${T[G.u].n} is in the ${G.cf[x.c].n}. Lobbying makes an invitation more likely this offseason. Winning helps more.</p>` : ""}<div class="row">${L.map((i) => `<button data-a="lob|${i}" class="${G.lobby === i ? "p" : ""}" aria-pressed="${G.lobby === i}">${G.cf[i].n}</button>`).join("") || "<p>You are already in the strongest conference.</p>"}</div>${termsTx()}` : "<p>Realignment is frozen in this world.</p>")}</div><div class="stk">${bookCard()}<section class="papr"><p class="ps">Contract</p><h2>${me().n}</h2><p><span class="big">$${G.con.s}M</span> a year, ${plural(G.con.y, "year")} left.</p><p class="m">Below 18 job security at season's end, you are out. When a contract expires, the bar is 36. Each spring, 40% of anything above 62 wears off, because athletic directors have short memories.</p><p class="sig br">${me().n}</p></section>${card("House rules", `<div class="pl"><span class="b">Difficulty</span>${G.ph === "off" ? seg("rule|diff", G.rules.diff ?? 1, DFN) : `<span class="big">${DFN[G.rules.diff ?? 1]}</span>`}<p class="m">${DFX[G.rules.diff ?? 1]} ${G.ph === "off" ? "It covers everything, starting now." : "You can change it after the season."}</p><span class="b">NIL money</span>${seg("rule|nil", G.rules.nil, ["Off", "On"])}<span class="b">Portal</span>${seg("rule|portal", G.rules.portal, ["Closed", "Open"])}<span class="b">Staff help</span>${seg("gdhelp", G.gd_off ? 0 : 1, ["Off", "On"])}<p class="m">On: your staff covers whatever you skip. Off: what you skip stays undone.</p><span class="b">Realign</span>${seg("rule|re", G.rules.re, ["Frozen", "Realistic", "Chaos"])}${ARCADE.row()}${typeof showOpt === "function" ? showOpt() : ""}</div><div><button data-a="exit">Save and go to the main menu</button></div><p class="m">${!cloud ? "Saved in this browser." : U.cl === "conflict" ? 'Saved in this browser only. Your account holds a different copy, saved from another device. <button data-a="keep">Keep this copy</button> <button data-a="other">Use the other copy</button>' : U.cl === "late" ? "Saved in this browser. The account copy is behind and will retry." : "Saved to this browser and your account."}</p>`)}</div></div></main>`;
+ <div class="wrap low" style="padding-top:32px"><div class="stk">${bgShelf()}${G.dir ? dirCard() : ""}${caseCard()}${pulse()}${card("Lobby a conference", G.rules.re ? `${L.length ? `<p>${T[G.u].n} is in the ${G.cf[x.c].n}. Lobbying makes an invitation more likely this offseason. Winning helps more.</p>` : ""}<div class="row">${L.map((i) => `<button data-a="lob|${i}" class="${G.lobby === i ? "p" : ""}" aria-pressed="${G.lobby === i}">${G.cf[i].n}</button>`).join("") || "<p>You are already in the strongest conference.</p>"}</div>${termsTx()}` : "<p>Realignment is frozen in this world.</p>")}</div><div class="stk">${bookCard()}<section class="papr"><p class="ps">Contract</p><h2>${me().n}</h2><p><span class="big">$${G.con.s}M</span> a year, ${plural(G.con.y, "year")} left.</p><p class="m">Below 18 job security at season's end, you are out. When a contract expires, the bar is 36. Each spring, 40% of anything above 62 wears off, because athletic directors have short memories.</p><p class="sig br">${me().n}</p></section>${card("House rules", `<div class="pl"><span class="b">Difficulty</span>${G.ph === "off" ? seg("rule|diff", G.rules.diff ?? 1, DFN) : `<span class="big">${DFN[G.rules.diff ?? 1]}</span>`}<p class="m">${DFX[G.rules.diff ?? 1]} ${G.ph === "off" ? "It covers everything, starting now." : "You can change it after the season."}</p><span class="b">NIL money</span>${seg("rule|nil", G.rules.nil, ["Off", "On"])}<span class="b">Portal</span>${seg("rule|portal", G.rules.portal, ["Closed", "Open"])}<span class="b">Staff help</span>${seg("gdhelp", G.gd_off ? 0 : 1, ["Off", "On"])}<p class="m">On: your staff covers whatever you skip. Off: what you skip stays undone.</p><span class="b">Realign</span>${seg("rule|re", G.rules.re, ["Frozen", "Realistic", "Chaos"])}${ARCADE.row()}${typeof showOpt === "function" ? showOpt() : ""}</div><div><button data-a="exit">Save and go to the main menu</button></div><p class="m">${!cloud ? "Saved in this browser." : U.cl === "conflict" ? 'Saved in this browser only. Your account holds a different copy, saved from another device. <button data-a="keep">Keep this copy</button> <button data-a="other">Use the other copy</button>' : U.cl === "late" ? "Saved in this browser. The account copy is behind and will retry." : "Saved to this browser and your account."}</p>`)}</div></div></main>`;
 };
 
 /* ---------- offseason ---------- */
@@ -1411,7 +1423,7 @@ const o3 = () =>
                   .map((p) => `${p.n} (${POS[p.p]})`)
                   .join(", ")}</p>`
               : ""
-          }`
+          }${talesV((t) => t.y === G.y && G.gone.some((p) => p.i != null && p.i === t.p)) /* STORY */}`
         : "<p>Nobody left.</p>",
     )}${card("Draft", `<table class="nh"><tbody>${G.dr.map((d) => `<tr class="${d.t === G.u ? "me" : ""}"><td class="b">${d.k}</td><td>${tag(d.t)} ${d.n}, ${POS[d.p]}</td><td class="n">Round ${d.rd}</td></tr>`).join("")}</tbody></table>`, { r: plural(my().df, "pick") + " from here" })}</div>`,
   );
@@ -1735,7 +1747,7 @@ function sinceV(L) {
       .filter((d) => d[6])
       .slice(-4);
   if (L.pg && !ds.length && L.pg.w !== "x") return "";
-  return `<div class="rc"><p><span class="b">You: ${e.c}.</span> ${e.r || ""}${df != null && e.w0 !== e.w1 ? ` <span class="b sw">${e.w0}% to ${e.w1}% to win</span>` : ""}</p>${ds.length ? `<p class="m">${df != null || e.r ? "Then: " : "Since: "}${ds.map((d) => `${T[L.t[d[0]]].n} ${{ TD: "touchdown", FG: "field goal", Punt: "punt", INT: "interception", "INT TD": "interception returned for a touchdown", Fumble: "lost fumble", Downs: "stopped on downs", "Missed FG": "missed field goal", Safety: "gave up a safety", Half: "ran out the half", "Return TD": "ran the kick back for a touchdown" }[d[6]] || "drive over"}${d[4] ? ` (${plural(d[4], "play")}, ${plural(d[5], "yard")})` : ""}`).join(". ")}.</p>` : ""}</div>`;
+  return `<div class="rc"><p><span class="b">You: ${e.c}.</span> ${e.r || ""}${df != null && e.w0 !== e.w1 ? ` <span class="b sw">${e.w0}% to ${e.w1}% to win</span>` : ""}</p>${ds.length ? `<details><summary>What happened since</summary><p class="m">${ds.map((d) => `${T[L.t[d[0]]].n} ${{ TD: "touchdown", FG: "field goal", Punt: "punt", INT: "interception", "INT TD": "interception returned for a touchdown", Fumble: "lost fumble", Downs: "stopped on downs", "Missed FG": "missed field goal", Safety: "gave up a safety", Half: "ran out the half", "Return TD": "ran the kick back for a touchdown" }[d[6]] || "drive over"}${d[4] ? ` (${plural(d[4], "play")}, ${plural(d[5], "yard")})` : ""}`).join(". ")}.</p></details>` : ""}</div>`;
 }
 // The call card is the star of game day: the question in headline type on the school's color, the man it concerns, and every choice with its odds.
 function callCard() {
@@ -1743,7 +1755,7 @@ function callCard() {
     D = L.dec,
     p = D.pid != null && my().r.find((p) => p.i === D.pid),
     n = (L.nd || 0) + 1;
-  return `<section class="fld onf call" id="call"><div class="wrap">${sinceV(L)}<div class="ask ${p ? "" : "np"}">${p ? ph(p, G.u, 240) : ""}<div><p class="ps">${D.k === "half" ? "Halftime" : `Your call, coach. Number ${n} today`}</p><h1>${D.h}</h1><p class="lede">${D.x}</p></div></div>${
+  return `<section class="fld onf call" id="call"><div class="wrap">${sinceV(L)}${sideTold(L) /* STORY */}<div class="ask ${p ? "" : "np"}">${p ? ph(p, G.u, 240) : ""}<div><p class="ps">${D.k === "half" ? "Halftime" : `Your call, coach. Number ${n} today`}</p><h1>${D.h}</h1><p class="lede">${D.x}</p></div></div>${
     D.f
       ? `<div class="wk">${[
           ["Working", D.f.w],
@@ -1812,7 +1824,7 @@ function sinceCard() {
     X = L.xs,
     o = 1 - u,
     f = (a, b) => (b > 0 ? (a / b).toFixed(1) : "-"),
-    hn = {
+    hn = L.hn /* STORY */ || {
       run: "Lean on the ground game",
       air: "Open up the passing game",
       srd: "Load up against the run",
@@ -1984,10 +1996,10 @@ function overCard() {
   )
     .filter((x) => x[1])
     .map(([k, v]) => `<div><b>${sgn(v)}</b>${MN[k]}</div>`)
-    .join("")}</div><button class="p" data-a="done">Back to campus</button>${ARCADE.post()}</div></section>
- <div class="wrap"><article class="paper"><header><span>Week ${G.w}, ${G.y}</span><p class="mast">The Campus Daily</p><span>Sports</span></header><h1>${hd}</h1>
- <div class="fp">${S ? `<figure>${ph(S.p, S.t, 420)}<figcaption><b>${S.p.n}</b>, ${POSN[S.p.p].toLowerCase()}, ${T[S.t].n}. Player of the game: ${S.l}.</figcaption></figure>` : ""}<div class="story"><p class="ld">${lead}</p>${kd ? `<h2>The call that mattered most</h2><p>${kd.q < 5 ? `${ordn(kd.q)} quarter, ${clk(kd.t)} left.` : "Overtime."} ${kd.h.replace(/([^.?!])$/, "$1.")} The answer was: ${kd.c.toLowerCase()}. ${kd.r || ""}</p><p class="b ${d > 0 ? "good" : "bad"}">${kd.w0}% to win before, ${kd.w1}% after.</p>${kd.ev ? `<p>${kd.ev[0] >= kd.ev[1] - 1 ? "By the numbers it was the right call, however it felt." : `By the numbers another choice was ${plural(kd.ev[1] - kd.ev[0], "point")} better.`}</p>` : ""}` : ""}</div>${boxCard()}</div>
- <div class="fp2">${wpCard(kd)}${F ? card("Leaders", `<div class="g2 ldr">${F.ld.map((r, t) => `<div><h3>${T[L.t[t]].n}</h3>${r.map((x) => (x ? `<p><span class="b">${x[0]}</span>, ${x[1]}</p>` : "")).join("")}</div>`).join("")}</div>`) : ""}</div>
+    .join("")}</div><button class="p" data-a="done">Back to campus</button>${ARCADE.post()}</div></section>${scPost()}
+ <div class="wrap"><article class="paper"><header><span>Week ${G.w}, ${G.y}</span><p class="mast">The Campus Daily</p><span>Sports</span></header><h1>${dyHead(hd)}</h1>
+ <div class="fp">${S ? `<figure>${ph(S.p, S.t, 420)}<figcaption><b>${S.p.n}</b>, ${POSN[S.p.p].toLowerCase()}, ${T[S.t].n}. Player of the game: ${S.l}.</figcaption></figure>` : ""}<div class="story"><p class="ld">${lead}</p>${kd ? `<h2>The call that mattered most</h2><p>${kd.q < 5 ? `${ordn(kd.q)} quarter, ${clk(kd.t)} left.` : "Overtime."} ${kd.h.replace(/([^.?!])$/, "$1.")} The answer was: ${kd.c.toLowerCase()}. ${kd.r || ""}</p><p class="b ${d > 0 ? "good" : "bad"}">${kd.w0}% to win before, ${kd.w1}% after.</p>${kd.ev ? `<p>${kd.ev[0] >= kd.ev[1] - 1 ? "By the numbers it was the right call, however it felt." : `By the numbers another choice was ${plural(kd.ev[1] - kd.ev[0], "point")} better.`}</p>` : ""}` : ""}${dyStory()}</div>${boxCard()}</div>
+ ${dyBack()} <div class="fp2">${wpCard(kd)}${F ? card("Leaders", `<div class="g2 ldr">${F.ld.map((r, t) => `<div><h3>${T[L.t[t]].n}</h3>${r.map((x) => (x ? `<p><span class="b">${x[0]}</span>, ${x[1]}</p>` : "")).join("")}</div>`).join("")}</div>`) : ""}</div>
  ${
    L.dl.length
      ? card(
@@ -2439,6 +2451,7 @@ const A = {
       cs: w.cs,
       look: w.look,
     });
+    if (w.rb) rbStart(w.rb);
     U.wz = null;
     U.v = "home";
     U.rt = "board";
@@ -2553,8 +2566,14 @@ const A = {
   adv() {
     const g0 = myGame();
     if (!g0 || g0.d) gdKeep(autoWeek());
-    const r = advance();
+    const out = seasonOut();
+    let r = advance();
     if (r) return A.play();
+    // your year is over and nothing is left to decide: one tap plays out the bracket
+    for (let i = 0; out && i < 5 && G.ph === "season" && seasonOut(); i++) {
+      gdKeep(autoWeek());
+      if (advance()) break;
+    }
     G.live = null;
     U.v = "home";
     render(1);
@@ -3056,7 +3075,7 @@ function gdGame() {
   if (L.over)
     return {
       t: `Final: ${L.s[u] > L.s[1 - u] ? "won" : "lost"} ${Math.max(...L.s)}-${Math.min(...L.s)}.`,
-      b: G.w === 18 ? "To the offseason" : "Next week",
+      b: G.tmp ? "What now?" : G.w === 18 || seasonOut() ? "To the offseason" : "Next week",
       a: "adv",
     };
   if (L.pre) return { t: onPlan(recPlan()) ? "Your staff's plan is set." : "Your own plan is set.", b: "Play", a: "skip" };
