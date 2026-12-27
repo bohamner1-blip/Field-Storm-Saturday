@@ -745,7 +745,7 @@ function quick(g) {
   const A = rate(g.h),
     B = rate(g.a),
     hf = g.n ? 0 : HF,
-    sc = (o, d) => snap(24.5 + 16.5 * Math.tanh((o - d) / 20) + gs() * 8.8); // matched to the played games
+    sc = (o, d) => snap(21.8 + 14.5 * Math.tanh((o - d) / 20) + gs() * 7); // matched to the played games
   let h = sc(A.o + hf, B.d),
     a = sc(B.o, A.d + hf);
   if (h === a) {

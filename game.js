@@ -584,7 +584,7 @@ function roll(X, call, dn, ds, y, r) {
     };
   if (!pas) {
     const f = X.run + (call === "run" && dn === 3 ? -1 : 0);
-    let g = Math.round(4.1 + f * 0.062 - rz * 1.4 + ga() * 3.1);
+    let g = Math.round(4.1 + f * 0.062 - rz * 2.1 + ga() * 3.1);
     if (r() < 0.053 + f * 0.0014 + X.bz * 0.02) g += Math.round(6 - Math.log(1 - r()) * 13.5);
     g = cl(g, -6, goal);
     return { t: r() < X.fu ? "F" : "R", g };
@@ -595,7 +595,7 @@ function roll(X, call, dn, ds, y, r) {
     short = call === "short" || (!call && !deep && r() < X.sh);
   if (r() < cl(0.062 - D * 0.0013 + bz * 0.03 * X.pf + (deep && goal > 24 ? 0.02 : 0) - (short ? 0.035 : 0), 0.012, 0.18))
     return { t: "S", g: -(4 + Math.floor(r() * 7)), deep };
-  const cp = cl(0.688 + D * 0.0048 - rz * 0.135 - (deep ? 0.27 - X.wd + (goal < 25 ? 0.02 : 0) : 0) + (short ? 0.12 : 0) - bz * 0.03 * X.pf + X.cp, 0.12, 0.86);
+  const cp = cl(0.688 + D * 0.0048 - rz * 0.2 - (deep ? 0.27 - X.wd + (goal < 25 ? 0.02 : 0) : 0) + (short ? 0.12 : 0) - bz * 0.03 * X.pf + X.cp, 0.12, 0.86);
   if (r() < cl(0.024 - D * 0.0005 + (deep ? (goal < 25 ? 0.016 : 0.028) : 0) + bz * 0.006, 0.006, 0.09))
     return { t: "I", g: deep ? 18 + Math.floor(r() * 19) : 3 + Math.floor(r() * 12), deep, six: r() < 0.1 };
   if (r() > cp) return { t: "N", g: 0, deep };
@@ -992,6 +992,8 @@ function tickP(n, o) {
     use(o);
     return tick(Math.min(n, Math.max(1, L.c - 3)));
   }
+  // fewer drives, so scores stay in the teens and twenties. Late in a half every second is real and nothing is added.
+  if (n > 14 && L.c > ((L.q & 1) ? 0 : 180)) n += 5;
   if (n > 14 && L.c > 8) {
     if (L.q === 4 && df > 0 && df <= 8 && L.c <= 165 && L.to[d] > 0 && (d === L.u && L.tm != null ? L.tm === 1 : true)) use(d);
     else if (
@@ -1423,6 +1425,8 @@ function can(k, v = lvg()) {
     a = askLv(),
     n = L.nd || 0;
   if (!a || L.auto) return false;
+  // just play a Saturday: football first, questions after three snaps of it
+  if (G.tmp && (L.ac || 0) < 3) return false;
   if (arH("own", 0, L.p) && /^(play|rz|def)$/.test(k)) return false; // ARC: you are playing that snap anyway
   // STORY: a kind of question comes once a game. Fourth down may come back once (see ask4).
   if ((L.seen["k_" + k] || 0) >= (k === "4th" ? 2 : 1)) return false;
@@ -2484,6 +2488,7 @@ function liveStep() {
   if (!L || L.over || L.dec) return;
   fixL(L);
   if (L.pre) return kickoff();
+  if (typeof SLG !== "undefined" && SLG.ask()) return; // SIDE: a mini game at a natural break
   const Q = lineup(),
     o = L.p,
     d = 1 - o,
@@ -2871,6 +2876,7 @@ function decide(k, q) {
   if (!D) return;
   fixL(L);
   if (D.k === "arc" && typeof ARCADE !== "undefined") return ARCADE.pass(); // ARC: a snap nobody played
+  if (D.k === "sl") return typeof SLG !== "undefined" ? SLG.pass() : void (L.dec = null); // SIDE
   if (!L.auto && !D.o.some((o) => o[0] === k)) return;
   L.dec = null;
   if (q != null && isFinite(q)) L.gq = [L.np, cl(+q, 0, 1) - 0.5];

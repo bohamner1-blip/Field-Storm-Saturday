@@ -755,226 +755,12 @@ const bgShelf = () =>
   `<section class="card"><header><h2>Your history here</h2></header><div class="bd shelf">${G.nem ? `<button data-a="nemf"><b>${G.nem.k.n}</b><span>${G.nem.w}-${G.nem.l} against your nemesis</span></button>` : ""}<button data-a="wall"><b>The wall</b><span>${plural(G.wal ? G.wal.l.length : 0, "choice")} you cannot take back</span></button><button data-a="scrap"><b>The scrapbook</b><span>${plural((G.scr || []).length, "picture")}</span></button></div></section>`;
 
 /* ---------- the crowd ---------- */
-// Thousands of people made of single voices added together. It follows the game: loud on their third down, a groan
+// Real stadium recordings (sound.js, crowd.js) that follow the game: loud on their third down, a groan
 // when you lose yards at home, near silence when you score on the road, and thinner every minute of a blowout.
-let CW = null,
-  cwK = "",
+let cwK = "",
   cwT = 0,
   cwL = "",
   cwN = -1;
-const cwOn = () => !!(G && G.ar_snd && typeof AudioContext !== "undefined");
-// A crowd is people. Each buffer is a hundred and some single voices, every one with its own pitch, size of mouth and moment.
-const CWV = { a: [780, 1220, 2550], o: [520, 880, 2450], u: [340, 760, 2300], e: [560, 1750, 2500], y: [330, 2100, 2800] };
-// kind: murmur (talk), cheer (a rising yeah), groan (a falling oh), boo
-function cwVoices(sr, kind, secs, n, into) {
-  const N = Math.floor(sr * secs),
-    out = into || new Float32Array(N),
-    rn = Math.random;
-  for (let v = 0; v < n; v++) {
-    const hi = rn() < 0.4,
-      base = (hi ? 195 : 112) * (0.85 + rn() * 0.45) * (kind === "cheer" ? 1.5 : 1),
-      size = (hi ? 1.14 : 0.98) * (0.94 + rn() * 0.12),
-      far = 0.25 + rn() * rn() * 1.6,
-      word = kind === "murmur" ? 0.12 + rn() * 0.2 : kind === "cheer" ? 0.7 + rn() * 1.8 : 0.9 + rn() * 1.2,
-      len = Math.floor(sr * word),
-      st0 = kind === "groan" ? rn() * 0.35 : kind === "murmur" || kind === "boo" ? rn() * secs : rn() * rn() * (secs - 1),
-      k = { murmur: "aoeuy"[Math.floor(rn() * 5)], cheer: "yaaea"[Math.floor(rn() * 5)], groan: "oao"[Math.floor(rn() * 3)], boo: "u" }[kind],
-      k2 = kind === "murmur" ? "aoeuy"[Math.floor(rn() * 5)] : kind === "cheer" ? "a" : kind === "groan" ? "o" : "u",
-      vib = 4.5 + rn() * 2,
-      st = [0, 0, 0, 0, 0, 0];
-    let ph = rn(), c = [0, 0, 0, 0, 0, 0];
-    for (let i = 0; i < len; i++) {
-      const x = i / len;
-      if (i % 64 === 0)
-        for (let f = 0; f < 3; f++) {
-          const fr = (CWV[k][f] + (CWV[k2][f] - CWV[k][f]) * Math.min(1, x * 2.5)) * size,
-            r = Math.exp((-Math.PI * (70 + f * 45)) / sr);
-          c[f * 2] = 2 * r * Math.cos((2 * Math.PI * Math.min(fr, sr * 0.45)) / sr);
-          c[f * 2 + 1] = r * r;
-        }
-      const g = kind === "cheer" ? 0.85 + 0.5 * Math.sin(Math.PI * Math.min(1, x * 1.25)) : kind === "groan" ? 1.25 - 0.55 * x : kind === "boo" ? 1.04 - 0.1 * x : 1.1 - 0.2 * x;
-      ph += (base * g * (1 + 0.018 * Math.sin((2 * Math.PI * vib * i) / sr))) / sr;
-      ph -= Math.floor(ph);
-      // a rough throat: a soft pulse and some breath
-      let q = (ph < 0.55 ? ph / 0.55 : (1 - ph) / 0.45) * 2 - 1;
-      q = q * q * q + (rn() - 0.5) * (kind === "cheer" ? 0.5 : 0.25);
-      let y = 0;
-      for (let f = 0; f < 3; f++) {
-        const z = q * (1 - c[f * 2 + 1]) + c[f * 2] * st[f * 2] - c[f * 2 + 1] * st[f * 2 + 1];
-        st[f * 2 + 1] = st[f * 2];
-        st[f * 2] = z;
-        y += z * [1, 0.75, 0.3][f];
-      }
-      const e = Math.min(1, x / (kind === "murmur" ? 0.15 : 0.1)) * Math.min(1, (1 - x) / 0.35);
-      out[(Math.floor(st0 * sr) + i) % N] += y * e * far;
-    }
-  }
-  return out;
-}
-const cwNorm = (d) => {
-  let m = 0;
-  for (const x of d) m = Math.max(m, Math.abs(x));
-  return d.map((x) => (x * 0.9) / (m || 1));
-};
-function cwBuild(ac) {
-  const out = ac.createGain(),
-    bed = ac.createGain(),
-    comp = ac.createDynamicsCompressor(),
-    air = ac.createConvolver(),
-    wet = ac.createGain(),
-    sr = 22050,
-    // the bowl: two seconds of open-air echo
-    ir = ac.createBuffer(2, Math.floor(ac.sampleRate * 1.7), ac.sampleRate),
-    lib = {};
-  for (let ch = 0; ch < 2; ch++) {
-    const d = ir.getChannelData(ch);
-    let lp = 0;
-    for (let i = 0; i < d.length; i++) {
-      lp += (Math.random() * 2 - 1 - lp) * 0.35;
-      d[i] = lp * Math.pow(1 - i / d.length, 2.6);
-    }
-  }
-  air.buffer = ir;
-  wet.gain.value = 0.55;
-  out.gain.value = 0.78;
-  comp.threshold.value = -9;
-  comp.ratio.value = 6;
-  out.connect(comp);
-  out.connect(air).connect(wet).connect(comp);
-  comp.connect(ac.destination);
-  bed.gain.value = 0;
-  bed.connect(out);
-  const live = !(typeof OfflineAudioContext !== "undefined" && ac instanceof OfflineAudioContext),
-    put = (k, d) => {
-      const b = lib[k] || ac.createBuffer(1, d.length, sr);
-      b.copyToChannel(cwNorm(d), 0);
-      return (lib[k] = b);
-    };
-  const nz = (lib.nz = ac.createBuffer(1, sr * 2, sr)).getChannelData(0);
-  for (let i = 0; i < nz.length; i++) nz[i] = Math.random() * 2 - 1;
-  const me = { ac, out, bed, lib, v: 0 };
-  // talk, twice, at different speeds and on different sides, so it never lines up with itself
-  lib.murmur = ac.createBuffer(1, sr * 5, sr);
-  const talk = () => [[0.93, -0.6, 0], [1.06, 0.6, 1.9], [0.8, 0, 3.1]].forEach(([r, pan, at]) => {
-    const s = ac.createBufferSource(),
-      p = ac.createStereoPanner(),
-      g = ac.createGain(),
-      l = ac.createOscillator(),
-      a = ac.createGain();
-    s.buffer = lib.murmur;
-    s.loop = true;
-    s.playbackRate.value = r;
-    p.pan.value = pan;
-    g.gain.value = 0.5;
-    l.frequency.value = 0.09 + Math.random() * 0.1;
-    a.gain.value = 0.14;
-    l.connect(a).connect(g.gain);
-    l.start();
-    s.connect(g).connect(p).connect(bed);
-    s.start(0, at);
-  });
-  // a few voices at a time, so the game never stutters while people take their seats
-  const todo = [["murmur", 5, 420, 12], ["cheer", 4, 170, 2], ["groan", 2.6, 100, 2], ["boo", 3.4, 100, 2]].map((x) => [...x, new Float32Array(Math.floor(sr * x[1]))]);
-  const step = () => {
-    const x = todo[0];
-    if (!x) return;
-    cwVoices(sr, x[0], x[1], x[3], x[4]);
-    x[2] -= x[3];
-    if (x[2] <= 0) {
-      put(x[0], x[4]);
-      if (x[0] === "murmur" && live) me.talk();
-      todo.shift();
-    }
-    if (live) setTimeout(step, 30);
-    else step();
-  };
-  me.talk = talk;
-  step();
-  if (!live) talk();
-  return me;
-}
-const cwTo = (p, v, s) => {
-  const t = CW.ac.currentTime;
-  p.cancelScheduledValues(t);
-  p.setTargetAtTime(v, t, s);
-};
-function cwStart() {
-  if (!CW) {
-    const AC = new AudioContext();
-    CW = cwBuild(AC);
-  }
-  if (CW.ac.state === "suspended") CW.ac.resume().catch(() => {});
-}
-// where the noise settles, 0 to 1
-function cwBed(v, s = 0.7) {
-  if (!CW) return;
-  CW.v = v;
-  cwTo(CW.bed.gain, v * 0.8, s);
-}
-// one reaction over the bed. k: roar, groan, boo, hush; v 0 to 1 how many people are doing it
-function cwHit(k, v) {
-  if (!CW) return;
-  const a = CW,
-    t = a.ac.currentTime,
-    b = a.v * 0.8,
-    env = (L) => {
-      const p = a.bed.gain;
-      p.cancelScheduledValues(t);
-      p.setValueAtTime(p.value, t);
-      L.forEach(([x, d]) => p.linearRampToValueAtTime(x, t + d));
-    },
-    play = (n, amp, rate, at, pan, hold) => {
-      if (!a.lib[n]) return;
-      const s = a.ac.createBufferSource(),
-        g = a.ac.createGain(),
-        p = a.ac.createStereoPanner();
-      s.buffer = a.lib[n];
-      s.playbackRate.value = rate;
-      p.pan.value = pan;
-      g.gain.setValueAtTime(0, t + at);
-      g.gain.linearRampToValueAtTime(amp, t + at + 0.09);
-      g.gain.setValueAtTime(amp, t + at + hold * 0.45);
-      g.gain.linearRampToValueAtTime(0, t + at + hold);
-      s.connect(g).connect(p).connect(a.out);
-      s.start(t + at);
-      s.stop(t + at + hold + 0.05);
-    };
-  if (k === "roar") {
-    play("cheer", 0.95 * v, 1, 0, -0.45, 3.9);
-    play("cheer", 0.95 * v, 0.88, 0.12, 0.45, 4.4);
-    play("cheer", 0.6 * v, 1.12, 1.5, 0, 3.4);
-    env([[Math.min(1.1, b + 0.5), 0.3], [b + 0.25, 3], [b, 6]]);
-  } else if (k === "groan") {
-    play("groan", 0.9 * v, 1, 0, -0.35, 2.5);
-    play("groan", 0.8 * v, 0.9, 0.07, 0.4, 2.7);
-    env([[b * 0.25, 1.4], [b * 0.35, 2.6], [b, 6]]);
-  } else if (k === "boo") {
-    play("boo", 0.8 * v, 1, 0, -0.4, 3.3);
-    play("boo", 0.8 * v, 0.93, 0.2, 0.4, 3.5);
-  } else if (k === "hush") env([[0.03, 0.4], [0.03, 3], [b, 7]]);
-}
-// Stomp, stomp, clap. Only a full house bothers.
-function cwStomp(v) {
-  if (!CW) return;
-  const a = CW,
-    t0 = a.ac.currentTime + 0.1;
-  for (let r = 0; r < 4; r++)
-    [0, 0.34, 0.68].forEach((d, i) => {
-      const s = a.ac.createBufferSource(),
-        f = a.ac.createBiquadFilter(),
-        g = a.ac.createGain(),
-        t = t0 + r * 1.36 + d;
-      s.buffer = a.lib.nz;
-      f.type = i < 2 ? "lowpass" : "bandpass";
-      f.frequency.value = i < 2 ? 130 : 1500;
-      g.gain.setValueAtTime(0, t);
-      g.gain.linearRampToValueAtTime((i < 2 ? 1.5 : 0.5) * v, t + 0.012);
-      g.gain.exponentialRampToValueAtTime(0.001, t + (i < 2 ? 0.2 : 0.13));
-      s.connect(f).connect(g).connect(a.out);
-      s.start(t, (r + i) * 0.3);
-      s.stop(t + 0.25);
-    });
-}
 const CWX = {
   leave: ["The upper deck is leaving. It is orderly, and that hurts more.", "Somebody in row twelve is doing a crossword. It is a hard one.", "The parking lot is winning.", "You can hear one man. He is asking for his hat back.", "A family of five has stood up at the same time. They are not cheering."],
   empty: ["You can hear the hot dog man. He sounds sorry.", "The band is playing to the other band.", "There are more birds than people in the north stands, and the birds look disappointed."],
@@ -1004,7 +790,7 @@ function cwTick() {
   const L = G && G.live,
     game = !!L && U.v === "game";
   if (!game) {
-    if (CW && CW.v) cwBed(0, 0.5);
+    SND.bed(0, 0.5);
     cwN = -1;
     cwK = cwL = "";
     return;
@@ -1032,26 +818,11 @@ function cwTick() {
   }
   const e = document.querySelector(".game .bc > p");
   if (e && cwL && !document.querySelector(".cwl")) e.insertAdjacentHTML("beforeend", `<span class="cwl">${cwL}</span>`);
-  if (!cwOn()) {
-    if (CW && CW.v) cwBed(0, 0.1);
-    return;
-  }
-  try {
-    cwStart();
-    const n = cl(r.v / 0.5, 0.25, 1);
-    if (!hit) cwBed(r.v, r.third ? 1.4 : 0.8);
-    else {
-      CW.v = r.v;
-      cwHit(hit, n);
-    }
-    if (r.third && r.v > 0.6 && !hit && cwT !== -L.ln && R() < 0.4) cwStomp(0.7);
-  } catch (e) {
-    CW = null;
-  }
+  SND.bed(hit === "hush" ? 0.12 : r.v, hit ? 0.3 : 0.9);
+  if (hit === "roar") SND.play("cheer", cl(r.v / 0.5, 0.35, 1));
+  else if (hit === "groan" || hit === "boo") SND.play("groan", cl(r.v / 0.5, 0.35, 1));
+  else if (r.third && r.v > 0.6 && R() < 0.35) SND.play("stomp", 0.8);
 }
-document.addEventListener("visibilitychange", () => {
-  if (CW) document.hidden ? CW.ac.suspend() : cwOn() && U.v === "game" && CW.ac.resume();
-});
 
 /* ---------- just play a Saturday ---------- */
 // One fourth quarter, no career, nothing saved. G.tmp marks it, and doSave() leaves it alone.
@@ -1107,6 +878,8 @@ function satGo() {
   newDrive();
   L.w = [wpNow()];
   L.lw = 0;
+  // straight to your own snap
+  for (let i = 0; i < 6 && !L.dec && !L.over; i++) stepAll();
   U.v = "game";
   render(1);
 }

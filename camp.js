@@ -3,14 +3,14 @@
 // {x, y} a tap, {x, y, hold: 1} a thumb kept down there, {up: 1} letting go, {k} a key, {kh} a key held ("" lets go). Tests drive the real page with it.
 // Saved: G.pg = {w week, k games on offer, d game taken or "no", r what came of it, f effects for Saturday}, G.pgs games already offered,
 // G.cp = {b: {camp: best score}, s: camps seen, g: {player: points gained}, y: season of g, f: Saturday effects, w: their week, sp: spring days used}.
-// The look: plates in a printed game-day program. Real proportions, a fine line, muted inks, school colors on top.
+// The look: one loud cartoon. Fat ink, flat bright color, big heads. The older scenes are written in the first kit (guy, head, wall) and drawn by the newer one (tguy, tface).
 const CAMP = (() => {
-  const { man, lv, hsh, ease, sfx, saveNow } = ARCADE.kit,
+  const { lv, hsh, ease, sfx, saveNow } = ARCADE.kit,
     { pig, font, uni } = ARCADE.more,
     TAU = Math.PI * 2,
-    INK = "#211d1a",
+    INK = "#17131c",
     PAPER = "#efe6d2",
-    SKN = ["#5b3a26", "#7a4f34", "#9c6b48", "#4c3022", "#6a4530", "#87593b", "#d6a884", "#c08e69"],
+    SKN = ["#8c5b3b", "#a06c48", "#b98459", "#835436", "#94623f", "#ab774f", "#e0b48f", "#cb9871"],
     PRE = {},
     CMP = {};
   let c = null; // the canvas being drawn on
@@ -40,7 +40,52 @@ const CAMP = (() => {
     lt = (q, k = 0.25) => mix(q, "#fbf1da", k),
     // a school color the way it comes off a press: a little less of everything
     pr = (q) => q;
+  // the first kit was drawn with a thin pen: everything it inks gets the fat one
+  let fatk = 1.7;
+  const fl = (v) => (v && v <= 2.6 ? v * fatk : v);
+  // dull paint turned up: tans go gold, grays go violet, skin and school colors are left alone
+  const VV = new Map(),
+    KEEP = new Set();
+  const viv = (v) => {
+    if (typeof v !== "string" || !/^#.{6}$/.test(v) || KEEP.has(v)) return v;
+    let q = VV.get(v);
+    if (q) return q;
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(v.slice(i, i + 2), 16)),
+      mx = Math.max(r, g, b),
+      mn = Math.min(r, g, b),
+      C = mx - mn,
+      l = r * 0.3 + g * 0.59 + b * 0.11,
+      hue = !C ? 0 : mx === r ? (60 * (g - b)) / C : mx === g ? 120 + (60 * (b - r)) / C : 240 + (60 * (r - g)) / C,
+      H = (o) =>
+        "#" +
+        o
+          .map((x) =>
+            Math.round(cl(x, 0, 255))
+              .toString(16)
+              .padStart(2, "0"),
+          )
+          .join("");
+    if (l > 236 || l < 34 || C > 105) q = v;
+    else if (C < 24) q = H([l * 0.93, l * 0.94, l * 1.16 + 10]);
+    else if (hue > 6 && hue < 33) q = H([r, g, b].map((x) => l + (x - l) * 1.25));
+    else if (hue >= 33 && hue < 66) q = H([l + (r - l) * 1.9 + 18, l + (g - l) * 1.5 + 4, l + (b - l) * 2.5]);
+    else q = H([r, g, b].map((x) => (l + (x - l) * 1.9) * 1.08));
+    if (VV.size > 900) VV.clear();
+    VV.set(v, q);
+    return q;
+  };
+  // from here on this canvas mixes its own paint
+  const CP = typeof CanvasRenderingContext2D === "undefined" ? null : CanvasRenderingContext2D.prototype;
+  const vivid = (x, on) => {
+    if (!CP || !x) return;
+    ["fillStyle", "strokeStyle"].forEach((k) => {
+      if (!on) return delete x[k];
+      const d = Object.getOwnPropertyDescriptor(CP, k);
+      if (d && d.set) Object.defineProperty(x, k, { configurable: true, get: () => d.get.call(x), set: (v) => d.set.call(x, viv(v)) });
+    });
+  };
   const pen = (f, lw = 2, col = INK) => {
+    if (col === INK) lw = fl(lw);
     if (f) {
       c.fillStyle = f;
       c.fill();
@@ -96,7 +141,7 @@ const CAMP = (() => {
       c.quadraticCurveTo(p[i], p[i + 1], p[i + 2], p[i + 3]);
     } else for (let i = 2; i < p.length; i += 2) c.lineTo(p[i], p[i + 1]);
     if (ink) {
-      c.lineWidth = w + ink;
+      c.lineWidth = w + fl(ink);
       c.strokeStyle = INK;
       c.stroke();
     }
@@ -130,6 +175,7 @@ const CAMP = (() => {
   };
   // Fine shading lines, the way an engraver would. Only for painted backgrounds.
   const hatch = (x, y, w, h, col, gap = 5, sl = 0.6) => {
+    if (fatk > 1) return; // flat color has no engraving in it
     c.save();
     c.beginPath();
     c.rect(x, y, w, h);
@@ -157,31 +203,19 @@ const CAMP = (() => {
       const o = c;
       c = v.getContext("2d");
       c.scale(S.dpr, S.dpr);
+      if (!bare) vivid(c, 1);
       if (!bare) {
         c.fillStyle = PAPER;
         c.fillRect(0, 0, w, h);
       }
       f(w, h);
-      if (!bare) {
-        c.fillStyle = "rgba(240,226,190,.10)";
-        c.fillRect(0, 0, w, h);
-        for (let i = 0; i < (w * h) / 420; i++) {
-          c.fillStyle = i % 2 ? "rgba(255,248,226,.10)" : "rgba(40,30,18,.08)";
-          c.fillRect(hsh(i, 3) * w, hsh(i, 4) * h, 1.4, 1.4);
-        }
-        const g = c.createRadialGradient(w / 2, h * 0.45, Math.min(w, h) * 0.4, w / 2, h / 2, Math.max(w, h) * 0.75);
-        g.addColorStop(0, "rgba(40,28,14,0)");
-        g.addColorStop(1, "rgba(40,28,14,.26)");
-        c.fillStyle = g;
-        c.fillRect(0, 0, w, h);
-      }
       c = o;
     }
     return v;
   };
   const wall = (S, id, f) => c.drawImage(back(S, id, f), 0, 0, S.W, S.H);
   const txt = (t, x, y, px, col = "#fff", al = "center", w = 800) => {
-    c.font = font(px, w);
+    c.font = w >= 800 ? tf(px * 0.95) : font(px, w);
     c.textAlign = al;
     c.textBaseline = "middle";
     c.fillStyle = col;
@@ -203,7 +237,7 @@ const CAMP = (() => {
   };
   // a set of type on a strip of paper
   const label = (t, x, y, px, bg = PAPER, col = INK, al = "center") => {
-    c.font = font(px, 800);
+    c.font = tf(px * 0.95);
     const w = c.measureText(t).width + px * 0.8,
       l = al === "center" ? x - w / 2 : al === "left" ? x : x - w;
     c.fillStyle = "rgba(20,14,8,.35)";
@@ -214,6 +248,8 @@ const CAMP = (() => {
   };
   // one plain line that says what just happened, where it happened
   const note = (S, t, x, y, ok = 1) => {
+    // a new line takes the place of an old one in the same spot
+    S.nt = S.nt.filter((n) => Math.abs(n.x - x) > 150 * S.u || Math.abs(n.y - n.l * 22 - y) > 34 * S.u);
     S.nt.push({ t, x, y, ok, l: 0 });
     if (S.nt.length > 4) S.nt.shift();
   };
@@ -221,10 +257,19 @@ const CAMP = (() => {
     S.nt = S.nt.filter((b) => (b.l += S.dt || 0) < 0.95);
     S.nt.forEach((b) => {
       c.globalAlpha = b.l > 0.7 ? (0.95 - b.l) / 0.25 : 1;
-      const px = Math.max(17, 20 * S.u);
-      c.font = font(px, 800);
-      const w = c.measureText(b.t).width / 2 + px * 0.6;
-      label(b.t, cl(b.x, w, S.W - w), b.y - (S.calm ? 0 : b.l * 22), px, b.ok ? PAPER : "#8f2f22", b.ok ? INK : "#fff");
+      let px = Math.max(20, 27 * S.u);
+      c.font = tf(px);
+      const w0 = c.measureText(b.t).width,
+        w = Math.min(w0 / 2 + 8, S.W / 2 - 6);
+      if (w0 > S.W - 20) px *= (S.W - 20) / w0;
+      slab(
+        b.t,
+        cl(b.x, w, S.W - w),
+        b.y - (S.calm ? 0 : b.l * 22),
+        px * (S.calm ? 1 : 1 + Math.max(0, 0.22 - b.l * 1.6)),
+        b.ok ? GLD : "#fff",
+        b.ok ? NK : "#b3160d",
+      );
       c.globalAlpha = 1;
     });
   };
@@ -283,320 +328,163 @@ const CAMP = (() => {
   };
   // A head, in units of half its own width: eyes at 0, chin at 1.25, crown at -1.3. Features fill in as it gets bigger on the page.
   // o: sk, hr hair, hc its color, hat, lids [l, r] 0 open to 1 shut, look -1..1, brow -1 worried to 1 stern, mo mouth -1 down to 1 up, op open 0..1, teeth, brd, gl
+  const FHR = { twist: "short", band: "fade", braid: "braids", long: "wig", visor: "cap", brim: "cap" },
+    face = (o) => {
+      const l = o.lids || [0, 0],
+        mo = o.mo == null ? 0.15 : o.mo,
+        op = o.op || 0;
+      return {
+        sk: o.sk,
+        hr: FHR[o.hr] || o.hr || "fade",
+        hc: o.hc || (o.hr === "gray" ? "#d9d5e2" : undefined),
+        hat: o.hat,
+        pl: o.pl,
+        lid: l,
+        eye: l[0] > 0.88 && l[1] > 0.88 ? "shut" : op > 0.75 && !(o.brow > 0.5) ? "wide" : 0,
+        look: [(o.look || 0) * 1.1, 0],
+        br: o.brow || 0,
+        mo: o.teeth ? "teeth" : op > 0.08 ? "open" : mo > 0.6 ? "grin" : mo > 0.05 ? "smile" : mo < -0.12 ? "frown" : "flat",
+        op,
+        brd: o.brd === "stub" ? "" : o.brd,
+        gl: o.gl,
+        back: o.back,
+      };
+    };
   function head(x, y, r, o = {}) {
-    const sk = o.sk || SKN[1],
-      hc = o.hc || "#1b1512",
-      hat = o.hat || "#7a2a22",
-      h = o.hr || "fade",
-      L = Math.max(0.035, 1.3 / r),
-      D = dk(sk, 0.24),
-      DD = dk(sk, 0.5),
-      fine = r > 13,
-      lk = o.look || 0;
-    c.save();
-    c.translate(x, y);
-    if (o.rot) c.rotate(o.rot);
-    c.scale(r, r);
-    // hair behind the head
-    if (h === "afro") ball(0, -0.45, 1.36, 1.18, hc, L);
-    if (h === "long") blob([-1.05, -0.9, 0, -1.6, 1.05, -0.9, 1.2, 0.8, 0.95, 1.9, 0.4, 1.7, -0.4, 1.7, -0.95, 1.9, -1.2, 0.8], hc, L);
-    if (h === "locs")
-      for (let i = -5; i < 6; i++)
-        line([i * 0.17, -0.8, i * 0.23, 0.3, i * 0.225, 1.5 - Math.abs(i % 3) * 0.12], 0.19, i % 2 ? hc : lt(hc, 0.1), L, 1);
-    if (h === "bun") ball(0, -1.5, 0.42, 0.36, hc, L);
-    if (h === "braid") [-1, 1].forEach((d) => line([d * 0.8, 0, d * 0.98, 1, d * 0.85, 2], 0.24, hc, L, 1));
-    if (o.back) {
-      blob([-1, -0.9, 0, -1.6, 1, -0.9, 1.04, 0.3, 0.7, 1.1, -0.7, 1.1, -1.04, 0.3], h === "bald" ? sk : hc, L);
-      hats();
-      c.restore();
-      return;
-    }
-    [-1, 1].forEach((d) => (oval(d * 1, 0.12, 0.14, 0.3, d > 0 ? D : sk, L), fine && oval(d * 1.01, 0.12, 0.06, 0.17, DD, 0)));
-    const skull = () => {
-      c.beginPath();
-      c.moveTo(-0.98, -0.3);
-      c.bezierCurveTo(-0.98, -1.62, 0.98, -1.62, 0.98, -0.3);
-      c.bezierCurveTo(0.99, 0.4, 0.84, 0.78, 0.5, 1.12);
-      c.quadraticCurveTo(0.24, 1.3, 0, 1.3);
-      c.quadraticCurveTo(-0.24, 1.3, -0.5, 1.12);
-      c.bezierCurveTo(-0.84, 0.78, -0.99, 0.4, -0.98, -0.3);
-      c.closePath();
-    };
-    skull();
-    pen(sk, L);
-    // the shaded side of the face
-    c.beginPath();
-    c.moveTo(0.5, -1.1);
-    c.bezierCurveTo(0.95, -0.9, 0.98, -0.5, 0.97, -0.25);
-    c.bezierCurveTo(0.98, 0.4, 0.83, 0.78, 0.5, 1.11);
-    c.quadraticCurveTo(0.24, 1.28, 0.02, 1.28);
-    c.bezierCurveTo(0.5, 1.02, 0.72, 0.5, 0.62, 0.12);
-    c.bezierCurveTo(0.74, -0.3, 0.7, -0.8, 0.5, -1.1);
-    c.fillStyle = D;
-    c.fill();
-    if (o.brd === "full" || o.brd === "stub") {
-      c.globalAlpha = o.brd === "stub" ? 0.35 : 1;
-      c.beginPath();
-      c.moveTo(-0.97, 0.05);
-      c.quadraticCurveTo(-0.8, 0.52, -0.36, 0.58);
-      c.quadraticCurveTo(0, 0.5, 0.36, 0.58);
-      c.quadraticCurveTo(0.8, 0.52, 0.97, 0.05);
-      c.bezierCurveTo(0.96, 0.7, 0.8, 1.34, 0, 1.42);
-      c.bezierCurveTo(-0.8, 1.34, -0.96, 0.7, -0.97, 0.05);
-      c.fillStyle = hc;
-      c.fill();
-      c.globalAlpha = 1;
-    }
-    const ld = o.lids || [0, 0],
-      br = o.brow || 0;
-    [-1, 1].forEach((d, i) => {
-      const ex = d * 0.42,
-        l = ld[i],
-        eh = 0.17 * (1 - l) + 0.001;
-      if (fine) {
-        // the socket, the white, the iris, then the lid over all of it
-        oval(ex, -0.04, 0.32, 0.24, dk(sk, 0.13), 0);
-        c.save();
-        c.beginPath();
-        c.moveTo(ex - 0.25, 0.02);
-        c.quadraticCurveTo(ex, -eh * 1.5, ex + 0.25, 0);
-        c.quadraticCurveTo(ex, eh * 1.25, ex - 0.25, 0.02);
-        c.closePath();
-        c.fillStyle = "#ece4d6";
-        c.fill();
-        c.clip();
-        oval(ex + lk * 0.1, 0, 0.115, 0.125, "#3a2417", 0);
-        oval(ex + lk * 0.1, 0, 0.055, 0.06, "#0e0a08", 0);
-        oval(ex + lk * 0.1 - 0.04, -0.045, 0.026, 0.026, "#fff", 0);
-        c.restore();
-        line([ex - 0.27, 0.03, ex, -eh * 0.86 + (l > 0.9 ? 0.07 : 0), ex + 0.27, 0.0], L * 1.5, "#1a120e", 0, 1);
-        line([ex - 0.2, -0.14 - (1 - l) * 0.06, ex, -0.2 - (1 - l) * 0.05, ex + 0.22, -0.13 - (1 - l) * 0.06], L * 0.7, DD, 0, 1);
-      } else if (l > 0.6) line([ex - 0.22, 0.02, ex + 0.22, 0.02], L * 1.2, "#1a120e");
-      else {
-        oval(ex, 0, 0.2, 0.11, "#e4dac8", 0);
-        oval(ex + lk * 0.09, 0, 0.1, 0.12, "#1a120e", 0);
-      }
-      line(
-        [ex - d * 0.24, -0.3 + br * 0.09 - Math.max(0, -br) * 0.12, ex + d * 0.04, -0.4 - br * 0.0, ex + d * 0.32, -0.3 - br * 0.02],
-        fine ? 0.1 : 0.13,
-        hc === "#1b1512" ? "#19120f" : dk(hc, 0.15),
-        0,
-        1,
-      );
-    });
-    // nose
-    if (fine) {
-      c.beginPath();
-      c.moveTo(0.08, -0.12);
-      c.quadraticCurveTo(0.12, 0.25, 0.27, 0.42);
-      c.quadraticCurveTo(0.2, 0.56, 0, 0.55);
-      c.quadraticCurveTo(0.1, 0.3, 0.08, -0.12);
-      c.fillStyle = D;
-      c.fill();
-      line([-0.25, 0.42, -0.19, 0.53, 0, 0.55, 0.19, 0.53, 0.25, 0.42], L * 0.9, DD, 0, 1);
-      [-0.11, 0.11].forEach((q) => oval(q, 0.51, 0.055, 0.03, dk(sk, 0.7), 0));
-    } else line([-0.12, 0.44, 0.05, 0.52, 0.18, 0.44], L * 0.9, DD, 0, 1);
-    // mouth
-    const mo = o.mo == null ? 0.15 : o.mo,
-      op = o.op || 0,
-      lip = dk(mix(sk, "#8a3d36", 0.4), 0.12),
-      yy = 0.82;
-    if (op > 0.08) {
-      c.beginPath();
-      c.moveTo(-0.36, yy - mo * 0.12);
-      c.quadraticCurveTo(0, yy - 0.12, 0.36, yy - mo * 0.12);
-      c.quadraticCurveTo(0.24, yy + 0.12 + op * 0.36, 0, yy + 0.12 + op * 0.36);
-      c.quadraticCurveTo(-0.24, yy + 0.12 + op * 0.36, -0.36, yy - mo * 0.12);
-      pen(o.teeth ? "#ece4d6" : "#35120f", fine ? 0.07 : L, lip);
-      if (!o.teeth && fine) {
-        c.fillStyle = "#ece4d6";
-        c.fillRect(-0.22, yy - 0.06, 0.44, 0.08);
-      }
-    } else {
-      if (fine) blob([-0.34, yy - mo * 0.13, 0, yy - 0.12, 0.34, yy - mo * 0.13, 0.2, yy + 0.18, -0.2, yy + 0.18], lip, 0);
-      line([-0.35, yy - mo * 0.13, 0, yy + mo * 0.12 + 0.02, 0.35, yy - mo * 0.13], L, "#2a1210", 0, 1);
-    }
-    if (o.brd === "stache" || o.brd === "goat") line([-0.33, 0.68, 0, 0.6, 0.33, 0.68], 0.11, hc, 0, 1);
-    if (o.brd === "goat") blob([-0.24, 1.02, 0.24, 1.02, 0.18, 1.42, -0.18, 1.42], hc, 0);
-    // hair on top
-    const cut = (y0, up) => {
-      c.beginPath();
-      c.moveTo(-1, y0 + 0.42);
-      c.bezierCurveTo(-1.08, -0.7 - up, -0.7, -1.42 - up, 0, -1.44 - up);
-      c.bezierCurveTo(0.7, -1.42 - up, 1.08, -0.7 - up, 1, y0 + 0.42);
-      c.quadraticCurveTo(0.88, y0 + 0.1, 0.72, y0);
-      c.quadraticCurveTo(0, y0 - 0.14, -0.72, y0);
-      c.quadraticCurveTo(-0.88, y0 + 0.1, -1, y0 + 0.42);
-      c.closePath();
-      pen(hc, L);
-    };
-    if (/fade|bun|locs|braid|afro|long/.test(h)) cut(-0.74, h === "fade" ? 0 : 0.06);
-    if (h === "flat") cut(-0.74, 0.36);
-    if (h === "gray") (cut(-0.8, 0.04), 0);
-    if (h === "twist") {
-      cut(-0.74, 0);
-      for (let i = 0; i < 9; i++) {
-        const a = Math.PI * (1.08 + i * 0.105);
-        line([Math.cos(a) * 0.78, Math.sin(a) * 0.86 - 0.4, Math.cos(a) * 1.02, Math.sin(a) * 1.14 - 0.44], 0.15, i % 2 ? hc : lt(hc, 0.09), L * 0.8);
-      }
-    }
-    if (h === "short")
-      blob([-1.02, 0, -1.08, -0.9, -0.5, -1.55, 0.5, -1.55, 1.08, -0.9, 1.02, 0, 0.84, -0.62, 0.3, -0.86, -0.5, -0.7, -0.84, -0.5], hc, L);
-    if (h === "band") (cut(-0.74, 0), box(-1.01, -0.74, 2.02, 0.22, hat, L));
-    hats();
-    if (o.gl === "sun") {
-      [-1, 1].forEach((d) => box(d * 0.42 - 0.3, -0.17, 0.6, 0.38, "#16181b", L, 0.12));
-      line([-0.14, -0.06, 0.14, -0.06], L * 1.4, "#16181b");
-    }
-    if (o.gl === "geek") [-1, 1].forEach((d) => oval(d * 0.42, 0, 0.32, 0.29, "", L * 1.2));
-    c.restore();
-    function hats() {
-      if (h === "cap" || h === "visor") {
-        if (h === "cap") {
-          c.beginPath();
-          c.moveTo(-1.03, -0.52);
-          c.bezierCurveTo(-1.06, -1.72, 1.06, -1.72, 1.03, -0.52);
-          c.closePath();
-          pen(hat, L);
-          blob([0.45, -1.2, 0.95, -0.9, 1, -0.52, 0.5, -0.52], dk(hat), 0);
-        } else box(-1.03, -0.86, 2.06, 0.3, hat, L);
-        if (!o.back) blob([-0.98, -0.62, 0, -0.78, 0.98, -0.62, 1.02, -0.34, 0, -0.48, -1.02, -0.34], dk(hat, 0.2), L);
-      }
-      if (h === "bean") {
-        c.beginPath();
-        c.moveTo(-1.03, -0.42);
-        c.bezierCurveTo(-1.1, -1.85, 1.1, -1.85, 1.03, -0.42);
-        c.closePath();
-        pen(hat, L);
-        box(-1.05, -0.72, 2.1, 0.34, dk(hat, 0.2), L, 0.06);
-      }
-      if (h === "shako") {
-        line([0, -2.35, 0.02, -2.9, 0.16, -3.15], 0.32, o.pl || "#efe9da", L, 1);
-        poly([-0.96, -0.6, -0.86, -2.3, 0.86, -2.3, 0.96, -0.6], hat, L);
-        poly([0.4, -0.6, 0.36, -2.3, 0.86, -2.3, 0.96, -0.6], dk(hat, 0.3), 0);
-        box(-0.97, -0.84, 1.94, 0.16, "#c9a548", L * 0.7);
-        oval(0, -1.5, 0.3, 0.36, "#c9a548", L * 0.8);
-        blob([-0.95, -0.66, 0, -0.74, 0.95, -0.66, 0.85, -0.42, 0, -0.5, -0.85, -0.42], "#1a1a1c", L);
-      }
-      if (h === "brim") {
-        blob([-0.8, -0.72, -0.72, -1.66, 0, -1.5, 0.72, -1.66, 0.8, -0.72], hat, L);
-        oval(0, -0.68, 1.7, 0.24, dk(hat, 0.12), L);
-        box(-0.78, -0.98, 1.56, 0.16, dk(hat, 0.55), 0);
-      }
-    }
+    tface(x, y + r * 0.1, r * 1.2, { ...face(o), rot: o.rot, k: o.k || 1 });
   }
   // A person 100 units tall, feet at 0,0, about seven heads. Give the hands and feet; elbows and knees find themselves.
   // o: hands [[x, y], [x, y]], feet [[x, y], [x, y]], eb and kn (which way they bend), top, sh its color, pt trousers, shorts, w width,
   // fat, sit, back, flip, rot, up, num, body(w) extra drawing on the chest, held() drawn last, and everything head() takes.
+  const HY = (y) => (y > -50 ? y * 0.62 : y > -80 ? -31 + (y + 50) * 0.8 : y > -106 ? -55 + (y + 80) * 1.6 : y + 9.4),
+    HX = (x) => x * 1.42;
   function guy(x, y, h, o = {}) {
     const s = h / 100,
-      sk = o.sk || SKN[1],
-      top = o.top || "tee",
-      sh = o.sh || "#d8d0bd",
-      pt = o.pt || "#3b4250",
-      w = 11.2 * (o.w || 1),
-      dr = o.sit ? 24 : 0,
-      hy = -50 + dr,
-      sy = -80 + dr + (o.sy || 0),
-      ox = o.sx || 0,
-      H = o.hands || [
-        [-w - 3, -49 + dr],
-        [w + 3, -49 + dr],
+      w = o.w || 1,
+      h0 = o.hands || [
+        [-11.2 * w - 3, -49],
+        [11.2 * w + 3, -49],
       ],
-      F = o.feet || [
-        [-6, 0],
-        [6, 0],
-      ],
-      eb = o.eb || [1, -1],
-      kn = o.kn || [1, -1],
-      bare = top === "bare",
-      LW = Math.max(1.1, 1.1 / s);
-    c.save();
-    c.translate(x, y);
-    if (!o.ns) {
-      c.fillStyle = "rgba(24,18,10,.26)";
-      c.beginPath();
-      c.ellipse(3 * s, 0, (w + 6) * s, 3.4 * s, 0, 0, TAU);
-      c.fill();
-    }
-    c.translate(0, -(o.up || 0) * s);
-    c.scale(s * (o.flip ? -1 : 1), s);
-    if (o.rot) c.rotate(o.rot);
-    if (o.behind) o.behind();
-    const arm = (i) => {
-      const d = i ? 1 : -1,
-        a = bend(ox + d * (w - 1.6), sy + 3, H[i][0], H[i][1], 16.5, 15.5, eb[i]);
-      limb(a[0], a[1], a[2], a[3], 2.7, 2, top === "tee" || bare || top === "polo" || top === "jersey" ? sk : sh, LW);
-      limb(ox + d * (w - 1.6), sy + 3, a[0], a[1], 3.9, 3, bare ? sk : top === "jersey" || top === "tee" || top === "polo" ? sk : sh, LW);
-      if (!bare && /tee|polo|jersey/.test(top))
-        limb(ox + d * (w - 1.6), sy + 3, ox + d * (w - 1.6) + (a[0] - ox - d * (w - 1.6)) * 0.6, sy + 3 + (a[1] - sy - 3) * 0.6, 4.7, 4.4, sh, LW);
-      const t = Math.atan2(a[3] - a[1], a[2] - a[0]);
-      oval(a[2] + Math.cos(t) * 2.2, a[3] + Math.sin(t) * 2.2, 3.1, 2.4, o.glv || sk, LW, t);
-    };
-    const far = o.far || [0, 0];
-    [0, 1].forEach((i) => far[i] && arm(i));
-    if (!o.nolegs)
-      [0, 1].forEach((i) => {
-        const d = i ? 1 : -1,
-          a = bend(d * 4.6 + ox * 0.4, hy, F[i][0], F[i][1] - 4, 24, 23.5, kn[i]),
-          q = i ? dk(pt, 0.14) : pt;
-        limb(a[0], a[1], a[2], a[3], 4, 2.9, o.shorts ? sk : q, LW);
-        limb(d * 4.6 + ox * 0.4, hy, a[0], a[1], 5.8, 4.3, q, LW);
-        blob([a[2] - 3.6, a[3] - 1, a[2] + 3 + d, a[3] - 1, a[2] + 4 + d * 3, a[3] + 4.4, a[2] - 4 + d * 3, a[3] + 4.4], o.shoe || "#e6dfd0", LW);
-      });
-    // trunk
-    const wa = (o.fat ? 1.18 : 0.72) * w,
-      Q = bare ? sk : sh;
-    c.beginPath();
-    c.moveTo(ox - w, sy + 2);
-    c.quadraticCurveTo(ox - w * 0.5, sy - 2.4, ox - 2.6, sy - 3.4);
-    c.lineTo(ox + 2.6, sy - 3.4);
-    c.quadraticCurveTo(ox + w * 0.5, sy - 2.4, ox + w, sy + 2);
-    c.bezierCurveTo(ox + w * (o.fat ? 1.25 : 0.98), sy + 14, wa + ox * 0.5, hy - 8, wa * 0.98 + ox * 0.4, hy + 3);
-    c.lineTo(-wa * 0.98 + ox * 0.4, hy + 3);
-    c.bezierCurveTo(-wa + ox * 0.5, hy - 8, ox - w * (o.fat ? 1.25 : 0.98), sy + 14, ox - w, sy + 2);
-    c.closePath();
-    pen(Q, LW);
-    c.save();
-    c.clip();
-    c.fillStyle = dk(Q, 0.24);
-    c.beginPath();
-    c.moveTo(ox + w * 0.42, sy - 6);
-    c.quadraticCurveTo(ox + w * 0.72, sy + 14, w * 0.25, hy + 6);
-    c.lineTo(w * 2, hy + 6);
-    c.lineTo(w * 2, sy - 6);
-    c.fill();
-    c.restore();
-    if (bare && !o.back)
-      line(
-        [ox - w * 0.7, sy + 10, ox - w * 0.35, sy + 12, ox - 0.5, sy + 10, ox + w * 0.35, sy + 12, ox + w * 0.7, sy + 10],
-        0.8,
-        dk(sk, 0.42),
-        0,
-        1,
-      );
-    if (top === "polo" && !o.back)
-      (line([ox - 3, sy - 3, ox, sy + 1, ox + 3, sy - 3], 1.3, lt(sh, 0.5)), line([ox, sy + 1, ox, sy + 7], 0.8, dk(sh, 0.5)));
-    if (top === "jacket" && !o.back)
-      (line([ox, sy - 2, ox * 0.6, hy + 2], 0.9, dk(sh, 0.6)),
-        line([ox - 4, sy - 3, ox - 1, sy + 4], 1.2, dk(sh, 0.5)),
-        line([ox + 4, sy - 3, ox + 1, sy + 4], 1.2, dk(sh, 0.5)));
-    if (top === "hoodie" && !o.back)
-      (line([ox - 5, sy - 1, ox, sy + 4, ox + 5, sy - 1], 1.6, dk(sh, 0.35), 0, 1),
-        line([-6, hy - 4, -4, hy - 11, 4, hy - 11, 6, hy - 4], 0.8, dk(sh, 0.5)));
-    if (top === "zebra") for (let i = -3; i < 4; i++) line([ox + i * 3, sy - 1 + Math.abs(i) * 0.7, i * 2.4, hy + 2], 1.5, "#1c1a19");
-    if (top === "band" && !o.back)
-      (line([ox - w * 0.7, sy + 1, wa * 0.6, hy], 2.4, "#e9e2d1", 0.8), line([ox + w * 0.7, sy + 1, -wa * 0.6, hy], 2.4, "#e9e2d1", 0.8));
-    if (o.body) o.body(w, sy, hy, ox);
-    if (o.num != null && !o.flip) txt(String(o.num), ox, sy + 12, 13, o.nc || "#fff");
-    if (!o.nohead) {
-      const nx = ox + (o.hx || 0) * 0.5;
-      limb(nx, sy - 1, ox + (o.hx || 0), sy - 6, 3, 2.8, o.back && /long|locs/.test(o.hr) ? o.hc || "#1b1512" : sk, LW);
-      head(ox + (o.hx || 0), sy - 13.4 + (o.hy || 0), 5.5, { ...o, rot: o.tilt });
-    }
-    [0, 1].forEach((i) => !far[i] && arm(i));
-    if (o.held) o.held(H);
-    c.restore();
+      H = h0.map((q) => [HX(q[0]), HY(q[1])]),
+      m = [(h0[0][0] + h0[1][0]) / 2, (h0[0][1] + h0[1][1]) / 2],
+      M = [(H[0][0] + H[1][0]) / 2, (H[0][1] + H[1][1]) / 2],
+      K = 1.36,
+      at_ = (X, Y, a, b, k, f) => {
+        c.save();
+        c.translate(X, Y);
+        c.scale(k, k);
+        c.translate(-a, -b);
+        f();
+        c.restore();
+      };
+    tguy(x, y - (o.up || 0) * s + (o.sit ? 10 * s : 0), h, {
+      f: face(o),
+      hands: H,
+      feet: o.feet && o.feet.map((q) => [q[0] * 1.6, q[1] * 0.8 - 2]),
+      top: o.top === "polo" ? "tee" : o.top || "tee",
+      bk: o.back,
+      sh: o.sh || "#ffffff",
+      pt: o.pt || "#3d4fb0",
+      shoe: o.shoe,
+      w: Math.min(1.5, w * (o.fat ? 1.2 : 1)),
+      num: o.flip ? null : o.num,
+      nc: o.nc,
+      flip: o.flip,
+      rot: o.rot,
+      ns: o.ns,
+      nolegs: o.nolegs,
+      nohead: o.nohead,
+      lean: (o.sx || 0) * 0.02,
+      hx: (o.hx || 0) * 1.4,
+      hy: (o.hy || 0) * 1.4,
+      tilt: o.tilt,
+      gl: o.glv,
+      armb: o.far && o.far[0] && o.far[1],
+      behind: o.behind && (() => at_(0, -41, 0, -65, K, o.behind)),
+      body: o.body && (() => at_(0, -41, 0, -65, K, () => o.body(11.2 * w, -80, -50, 0))),
+      held: o.held && (() => at_(M[0], M[1], m[0], m[1], K, () => o.held(h0))),
+    });
+  }
+  // a player in his helmet, asked for the way the main game asks: k kit, n number, p what he is doing, a phase, b seen from behind
+  const MANP = {
+    stand: [
+      [-27, -34],
+      [27, -34],
+    ],
+    cheer: [
+      [-29, -92],
+      [29, -92],
+    ],
+    block: [
+      [-25, -56],
+      [25, -56],
+    ],
+    set: [
+      [-20, -26],
+      [20, -26],
+    ],
+    reach: [
+      [-10, -104],
+      [14, -106],
+    ],
+    hold: [
+      [-8, -48],
+      [10, -48],
+    ],
+    dive: [
+      [-16, -108],
+      [16, -108],
+    ],
+    down: [
+      [-32, -72],
+      [32, -72],
+    ],
+  };
+  function man(_, x, y, h, o) {
+    const K = o.k,
+      p = o.p,
+      go = p === "run" || p === "carry",
+      ball = o.ball || p === "carry",
+      j = p === "cheer" && !(o.a == null) ? Math.abs(Math.sin(o.a)) * h * 0.06 : 0,
+      ha =
+        MANP[p] ||
+        (ball
+          ? [
+              [-29, -46],
+              [17, -40],
+            ]
+          : null);
+    tguy(x, y - j, h * 0.95, {
+      top: "jersey",
+      sh: K.j,
+      pt: K.p,
+      num: o.n,
+      nc: K.num,
+      bk: o.b,
+      w: 1 + (o.bd || 0) * 0.3,
+      run: go ? o.a || 0 : null,
+      hands: ha,
+      feet:
+        p === "set" || p === "block"
+          ? [
+              [-17, -2],
+              [15, -2],
+            ]
+          : null,
+      q: p === "set" ? 0.1 : 0,
+      rot: (o.lean || 0) + (p === "down" ? 1.35 : p === "dive" ? 0.35 : 0),
+      f: {
+        sk: o.sk,
+        hr: "helm",
+        hat: K.h,
+        st: K.st,
+        back: o.b,
+        look: [(o.look || 0) * 1.1, 0],
+        br: p === "block" || p === "set" ? 1 : p === "down" ? -1 : 0.3,
+        mo: p === "cheer" ? "grin" : p === "down" ? "wob" : p === "block" ? "teeth" : "flat",
+      },
+      held: ball ? (H) => pig(c, H[1][0], H[1][1] - 1, 9, 0.9) : null,
+    });
   }
   // feet that walk; a is the phase
   const walk = (a, k = 1) => {
@@ -751,11 +639,11 @@ const CAMP = (() => {
       line(
         [ex - ew * 1.15, ey + 0.02, ex - ew * 0.3, ey - ew * 0.6, ex + ew * 0.7, ey - ew * 0.48, ex + ew * 1.15, ey + 0.03],
         0.06,
-        dk(f, 0.45),
+        dk(k === "old" ? "#b88a63" : f, 0.45),
         0,
         1,
       );
-      line([ex - d * 0.2, ey - 0.16, ex + d * 0.04, ey - 0.25, ex + d * 0.26, ey - 0.18], 0.07, D, 0, 1);
+      line([ex - d * 0.2, ey - 0.16, ex + d * 0.04, ey - 0.25, ex + d * 0.26, ey - 0.18], 0.07, k === "old" ? "#6b4a30" : D, 0, 1);
     });
     // the mouth is black mesh
     const mesh = (y0, w, h) => {
@@ -851,54 +739,118 @@ const CAMP = (() => {
 
   /* ---------- places ---------- */
   // a stand full of people, for painted backgrounds
-  const crowd = (x, y, w, h, cols, st, seed = 1) => {
-    let r = 0;
-    for (let q = y; q < y + h; q += st * 0.95, r++) {
-      for (let p = x + (r % 2 ? st * 0.5 : 0), i = 0; p < x + w; p += st, i++) {
-        const v = hsh(i * 31 + r * 7 + seed, 5),
-          b = pr(cols[Math.floor(hsh(i + r * 57 + seed, 9) * cols.length)]),
-          j = (v - 0.5) * st * 0.35,
-          sk = SKN[Math.floor(v * 97) % 8];
-        if (v > 0.8) line([p + st * 0.26 + j, q + st * 0.2, p + st * 0.3 + j, q - st * 0.34], st * 0.1, sk);
-        blob(
-          [p - st * 0.38 + j, q + st * 0.8, p - st * 0.3 + j, q + st * 0.12, p + st * 0.3 + j, q + st * 0.12, p + st * 0.38 + j, q + st * 0.8],
-          v > 0.5 ? b : dk(b, 0.14),
-          0,
-        );
-        oval(p + j, q - st * 0.05, st * 0.15, st * 0.2, sk, 0);
+  // One small person in a crowd, from a number. Lines are a deep shade of their own skin and the eyes are brown dots:
+  // at this size white eyes or a red mouth on a dark face turn people into something ugly. Never do that.
+  const HAIR = ["#2a1c16", "#3a241a", "#2a1c16", "#5a3a28", "#2a1c16", "#8d8794"];
+  const pip = (x, y, r, i, col, up) => {
+    const v = hsh(i, 5),
+      sk = SKN[Math.floor(v * 97) % SKN.length],
+      ink = dk(sk, 0.55),
+      hc = HAIR[Math.floor(v * 613) % 6],
+      st = Math.floor(v * 1511) % 7,
+      L = Math.max(0.8, r * 0.13),
+      disc = (a, b, q, f) => {
         c.beginPath();
-        c.arc(p + j, q - st * 0.1, st * 0.16, Math.PI, 0);
-        c.fillStyle = v < 0.3 ? dk(b, 0.1) : v < 0.86 ? "#1d1613" : "#76583a";
-        c.fill();
+        c.arc(a, b, q, 0, TAU);
+        pen(f, L, dk(f, 0.45));
+      };
+    if (st === 1) disc(x, y - r * 0.32, r * 1.28, hc);
+    if (st === 2) disc(x, y - r * 1.15, r * 0.42, hc);
+    if (st === 3) [-1, 1].forEach((d) => line([x + d * r * 0.86, y - r * 0.3, x + d * r * 0.98, y + r * 0.95], r * 0.42, hc, 0));
+    disc(x, y, r, sk);
+    if (st !== 4) {
+      c.beginPath();
+      c.arc(x, y, r * 1.02, Math.PI * 1.13, -Math.PI * 0.13);
+      c.quadraticCurveTo(x, y - r * 0.62, x - r * 0.94, y - r * 0.4);
+      c.closePath();
+      c.fillStyle = st > 4 ? col : hc;
+      c.fill();
+      if (st > 4) line([x - r * 0.6, y - r * 0.42, x + r * 0.95, y - r * 0.38], r * 0.26, dk(col, 0.25), 0);
+    }
+    if (r < 3.4) return;
+    [-1, 1].forEach((d) => oval(x + d * r * 0.36, y + r * 0.12, r * 0.12, r * 0.15, "#3a2216", 0));
+    if (up) oval(x, y + r * 0.56, r * 0.26, r * 0.18, "#fff6ea", 0);
+    else line([x - r * 0.28, y + r * 0.5, x, y + r * 0.64, x + r * 0.28, y + r * 0.5], r * 0.11, ink, 0, 1);
+  };
+  const crowd = (x, y, w, h, cols, st, seed = 1) => {
+    st *= 1.6;
+    const rh = st * 0.95;
+    for (let q = y + st * 0.55, r = 0; q < y + h + rh * 0.4; q += rh, r++) {
+      c.fillStyle = r % 2 ? "#7a62dc" : "#8b74ea";
+      c.fillRect(x, q - st * 0.1, w, rh + 1);
+      for (let p = x + (r % 2 ? st * 0.5 : 0), i = 0; p < x + w; p += st, i++) {
+        const id = i * 31 + r * 7 + seed,
+          b = cols[Math.floor(hsh(i + r * 57 + seed, 9) * cols.length)],
+          sk = SKN[Math.floor(hsh(id, 5) * 97) % SKN.length],
+          up = hsh(id, 8) > 0.78;
+        if (up) [-1, 1].forEach((d) => line([p + d * st * 0.3, q + st * 0.3, p + d * st * 0.42, q - st * 0.32], st * 0.14, sk, st * 0.09));
+        c.beginPath();
+        c.arc(p, q + st * 0.64, st * 0.42, Math.PI, 0);
+        pen(b, Math.max(1, st * 0.06), dk(b, 0.5));
+        pip(p, q, st * 0.32, id, b, up);
       }
-      c.fillStyle = "rgba(30,24,18,.10)";
-      c.fillRect(x, q + st * 0.62, w, st * 0.2);
     }
   };
+  // On a wide screen the picture is as tall as on a phone but three times as wide, so people get lost in it: draw them bigger.
+  const BIG = {
+    sign: 1.6,
+    senr: 1.4,
+    hide: 1.55,
+    stack: 1.15,
+    flag: 1.2,
+    tee: 1.25,
+    auto: 1.05,
+    spri: 1.45,
+    snow: 1.45,
+    masc: 1.12,
+    photo: 1.15,
+    goat: 1.2,
+    gran: 1.12,
+    chkn: 1.35,
+    wher: 1.12,
+    tkl: 1.35,
+    tip: 1.35,
+    zone: 1.35,
+    goal: 1.25,
+    six: 1.4,
+    grd: 1.3,
+    rush: 1.12,
+    band: 1.4,
+    roof: 1.15,
+    wndw: 1.12,
+    chug: 1.15,
+  };
   // Mown grass seen flat. n stripes; vertical when v is set.
-  const lawn = (x, y, w, h, n, v, a = "#469d32", b = "#3d902a") => {
+  const lawn = (x, y, w, h, n, v, a = "#43cf5b", b = "#35bd4f") => {
     c.fillStyle = a;
     c.fillRect(x, y, w, h);
     c.fillStyle = b;
     for (let i = 0; i < n; i += 2) v ? c.fillRect(x + (i * w) / n, y, w / n, h) : c.fillRect(x, y + (i * h) / n, w, h / n);
   };
   const shade = (y0, y1, a, b, w = 4000) => {
-    const g = c.createLinearGradient(0, y0, 0, y1);
-    g.addColorStop(0, a);
-    g.addColorStop(1, b);
-    c.fillStyle = g;
-    c.fillRect(0, y0, w, y1 - y0);
+    // no gray skies: day is blue and night is purple
+    const C = (v) =>
+      Math.max(...[1, 3, 5].map((i) => parseInt(v.slice(i, i + 2), 16))) - Math.min(...[1, 3, 5].map((i) => parseInt(v.slice(i, i + 2), 16)));
+    if (C(a) < 60) [a, b] = lum(a) > 0.17 ? ["#38b6ff", "#9be3ff"] : ["#2b2f9e", "#6a4cd8"];
+    // three flat bands, not a fade
+    [
+      [0, 0],
+      [0.5, 0.5],
+      [0.78, 1],
+    ].forEach(([q, k]) => {
+      c.fillStyle = k === 0 ? a : k === 1 ? b : mix(a, b, 0.5);
+      c.fillRect(0, y0 + (y1 - y0) * q, w, (y1 - y0) * (1 - q) + 0.5);
+    });
   };
   // a line of trees far off
   const trees = (y, w, h, col, seed = 1) => {
     c.beginPath();
-    c.moveTo(0, y);
-    for (let x = 0, i = 0; x < w + h; x += h * 0.55, i++)
-      c.arc(x, y - h * (0.35 + hsh(i, seed) * 0.4), h * (0.34 + hsh(i, seed + 1) * 0.2), Math.PI, 0);
-    c.lineTo(w, y);
+    c.moveTo(-20, y + 3);
+    for (let x = -20, i = 0; x < w + h; x += h * 0.72, i++)
+      c.arc(x + h * 0.4, y - h * (0.2 + hsh(i, seed) * 0.3), h * (0.4 + hsh(i, seed + 1) * 0.16), Math.PI, 0);
+    c.lineTo(w + 60, y + 3);
     c.closePath();
-    c.fillStyle = col;
-    c.fill();
+    pen("#1fae55", Math.max(2.4, h * 0.075), NK);
   };
   // A man in a helmet seen from the side, moving right. p: run, jump, duck, push, down. a is the stride.
   function side(x, y, h, o) {
@@ -946,22 +898,36 @@ const CAMP = (() => {
       LW,
     );
     if (o.n != null && !o.flip) txt(String(o.n), sh[0] - 2, sh[1] + 9, 13, k.num);
-    const hx = sh[0] + 5,
-      hy = sh[1] - 11;
-    blob([hx + 2, hy - 5, hx + 8, hy - 2, hx + 8, hy + 6, hx + 1, hy + 6], sk, LW * 0.7);
-    ball(hx - 1, hy, 8.6, 8.4, k.h, LW);
+    // a big round helmet with somebody worried in it
+    c.save();
+    c.translate(sh[0] + 6, sh[1] - 13);
+    blob([0, -10, 13, -8, 15, 4, 11, 13, 1, 13], sk, LW);
+    [6.5, 12.5].forEach((x) => {
+      c.beginPath();
+      c.ellipse(x, -0.6, 2.3, 2.7, 0, 0, TAU);
+      pen("#fffaf2", LW * 0.3, dk(sk, 0.58));
+      oval(x + 0.6, 0, 1.5, 1.9, "#4a2a18", 0);
+      line([x - 2.2, -2.6, x + 2.2, -2.6], 1.2, dk(sk, 0.58), 0);
+    });
     c.beginPath();
-    c.arc(hx - 1, hy, 8.2, -2.3, -0.9);
-    c.lineWidth = 2;
-    c.strokeStyle = k.st;
-    c.stroke();
-    line([hx + 6, hy + 0.5, hx + 11, hy + 1.5, hx + 10, hy + 7, hx + 3, hy + 7.4], 1.3, k.st === k.h ? "#c9ccd0" : k.st, 1);
+    c.moveTo(4, 14);
+    c.bezierCurveTo(-24, 16, -24, -20, -1, -20);
+    c.bezierCurveTo(8, -20, 15, -15, 16, -7);
+    c.bezierCurveTo(8, -9, 3, -4, 4, 14);
+    c.closePath();
+    pen(k.h, LW, NK);
+    line([-13, -12, -4, -17, 7, -16], 3.4, k.st, 0, 1);
+    line([3, 6, 17, 6], 2.2, "#e8ecfa", LW * 1.5);
+    line([4, 12, 16, 12, 17, 5], 2.2, "#e8ecfa", LW * 1.5);
+    c.restore();
     arm(S1, 1);
     c.restore();
   }
   // an arrow that says which way, in a flat round of paper
   const way = (x, y, r, a, on, t) => {
-    oval(x, y, r, r, on ? PAPER : "rgba(239,230,210,.82)", 2);
+    r *= on ? 1.24 : 0.94;
+    oval(x, y + 4, r, r, NK, 0);
+    oval(x, y, r, r, on ? GLD : "#ffffff", 3.4);
     if (t) return txt(t, x, y + 1, r * 0.9, INK);
     put(x, y, r, a, () => {
       line([-0.42, 0, 0.42, 0], 0.17, INK);
@@ -1044,18 +1010,23 @@ const CAMP = (() => {
       if (S.nb["e" + id] == null) S.nb["e" + id] = R();
       return S.nb["e" + id] < p;
     };
+  // games whose clue is an order, not a score: those speak up from the first second
+  const CUE = "hide bus coin drum goat snor brk masc tkl goal shed senr pant".split(" ");
   function scn(k, m, M, camp) {
     const init = M.init,
       draw = M.draw,
-      fit = (S) => (S.u = cl(Math.min(S.W / 390, S.H / 720), 0.5, 1.35));
+      fit = (S) => (S.u = cl(Math.min(S.W / 390, S.H / 720), 0.5, 1.35) * (S.W > S.H * 1.25 ? BIG[k] || 1 : 1));
     Object.assign(M, {
       flat: 1,
       h: m.n,
       how: m.how,
-      keys: m.keys,
+      pc: m.pc && (/arrow|left|\bup\b/i.test(m.pc) && !/WASD/.test(m.pc) ? m.pc + " WASD works too." : m.pc),
       tap: M.tap || (() => {}),
       key: M.key || (() => {}),
       fin: M.fin || (() => 0.8),
+      // the clue strip above the picture: what to do, then whatever the game has to say
+      own: 1,
+      tell: (S) => (S.phase === "ready" || !S.hint || (S.t < 2.2 && !CUE.includes(k)) ? (S.keys && m.pcgo) || m.go || "" : S.hint),
       init(S) {
         const o = opp();
         S.me = G.u;
@@ -1069,15 +1040,32 @@ const CAMP = (() => {
         S.pf = [];
         S.nb = {};
         S.hint = "";
+        KEEP.clear();
+        [
+          ...SKN,
+          ...SKN.flatMap((q) => [0.08, 0.26, 0.55, 0.58].map((k) => dk(q, k))),
+          "#3d1f1a",
+          "#8f5548",
+          "#4a2a18",
+          ...S.mc.flat(),
+          ...S.kt.flatMap((k) => Object.values(k)),
+          "#ffffff",
+          "#17131c",
+        ].forEach((q) => KEEP.add(q));
         fit(S);
         init.call(M, S);
       },
       draw(S, q) {
         c = q;
         fit(S);
+        tu = S.u;
+        fatk = M.toon ? 1 : 1.7;
+        if (!M.toon) vivid(c, 1);
         c.save();
         draw.call(M, S);
         c.restore();
+        vivid(c, 0);
+        if (!M.toon) pops(S);
         puffs(S);
         notes(S);
       },
@@ -1096,7 +1084,15 @@ const CAMP = (() => {
         .sort((x, y) => y.o - x.o);
       return a[i % Math.max(1, a.length)] || { n: "The new kid", i: 0, o: 60, p: p[0] };
     },
-    skn = (p) => (typeof fskinOf === "function" && p.i ? [].concat(fskinOf(frace(p), fseed(p)))[0] : SKN[(p.i || 0) % 6]);
+    // his own skin, brought up a little when it is so deep that a drawn face would be lost in it
+    skn = (p) => {
+      let k = typeof fskinOf === "function" && p.i ? [].concat(fskinOf(frace(p), fseed(p)))[0] : SKN[(p.i || 0) % 6];
+      if (!/^#.{6}$/.test(k)) return k;
+      for (let i = 0; i < 9 && lum(k) < 0.105; i++) k = mix(k, "#b9794f", 0.18);
+      KEEP.add(k);
+      [0.08, 0.26, 0.58].forEach((q) => KEEP.add(dk(k, q)));
+      return k;
+    };
   const HR = ["fade", "twist", "locs", "fade", "afro", "band", "bald", "flat", "fade", "braid"],
     // somebody in a crowd, the same one every time for the same number
     body = (i, o) => ({
@@ -1113,9 +1109,9 @@ const CAMP = (() => {
     "grill",
     {
       n: "Feed the line",
+      go: "Tap a burger when it steams",
       on: (x) => (x.home ? 1.5 : 1),
       how: "Tap a burger when it steams to flip it, and again to serve it. Too soon is raw, too late is charcoal.",
-      keys: "Keys 1 to 6 pick a burger",
       win: { f: [["ry", 3, "h"]], room: 1 },
       ok: { f: [["ry", 1.5, "h"]] },
       tx: [
@@ -1132,7 +1128,7 @@ const CAMP = (() => {
         S.need = lv(S, 7, 9, 10);
         S.good = S.bad = 0;
         S.nx = 0;
-        S.p = [0, 1, 2, 3, 4, 5].map((i) => this.raw(S, i, i * 0.55));
+        S.p = [0, 1, 2, 3, 4, 5].map((i) => this.raw(S, i, i < 2 ? i * 0.7 - 1.1 : i * 0.55));
         S.men = [0, 1, 2, 3].map((i) => guyAt([4, 5], i));
       },
       raw(S, i, d = 0.35) {
@@ -1195,9 +1191,6 @@ const CAMP = (() => {
           const [x, y, r] = this.cell(S, i);
           if (Math.hypot(X - x, (Y - y) * 1.2) < r * 1.35) return this.go(S, i);
         }
-      },
-      key(S, k) {
-        if (k >= "1" && k <= "6") this.go(S, k - 1);
       },
       draw(S) {
         const { W, H, u } = S,
@@ -1333,7 +1326,6 @@ const CAMP = (() => {
             c.stroke();
           }
           if (p.dead && R() < 0.2) puff(S, x, Y - r * 0.4, 1, "#6d655c", 24, 6);
-          if (S.keys) label(String(i + 1), x - r * 0.95, Y - r * 0.55, 15);
         });
       },
       bot(S, p) {
@@ -1356,14 +1348,15 @@ const CAMP = (() => {
     },
   );
 
-  // ---- letters on chests: the school's own name, one letter at a time
+  // ---- one chest, one enormous letter, one thumb
   scn(
     "paint",
     {
       n: "Paint the front row",
+      go: "Rub the letter until it is solid",
       on: (x) => (x.home ? 2 : 0),
-      how: "Put each letter on the chest where it belongs. If it is not ours, send it back.",
-      keys: "Arrows and space choose a chest, 0 sends a letter back",
+      how: "Each fan gets one letter. Rub your finger over the white letter on his chest until it is solid.",
+      pc: "Each fan gets one letter. Hold the mouse button and rub the white letter on his chest until it is solid.",
       win: { fans: 3, mo: 10 },
       ok: { fans: 2 },
       tx: [
@@ -1377,191 +1370,278 @@ const CAMP = (() => {
     {
       init(S) {
         const t = T[S.me],
-          fit = (a) => a.map((w) => w.toUpperCase().replace(/[^A-Z]/g, "")).filter((w) => w.length > 2 && w.length < 9),
-          a = fit([t.n.replace(/\W/g, "")])[0] || fit(t.n.split(" ")).sort((p, q) => q.length - p.length)[0] || t.a.replace(/\W/g, ""),
-          b = fit([t.k.replace(/\W/g, "")])[0] || fit(t.k.split(" ")).sort((p, q) => q.length - p.length)[0] || "GO" + t.a.replace(/\W/g, "");
-        S.rw = [a, b];
-        S.mn_ = [...a].map((l) => ({ l, r: 0 })).concat([...b].map((l) => ({ l, r: 1 })));
-        let q = S.mn_.map((x, i) => [x.l, hsh(S.seed, i + 5)]);
-        q = q.sort((x, y) => x[1] - y[1]).slice(0, 12);
-        const bad = [..."ZQXJVWFKPYUGB"].filter((l) => !(a + b).includes(l)),
-          n = lv(S, 1, 2, 3);
-        for (let i = 0; i < n; i++)
-          q.splice(2 + Math.floor(hsh(S.seed, 40 + i) * (q.length - 2)), 0, [bad[Math.floor(hsh(S.seed, 50 + i) * bad.length)], 0]);
-        S.qu = q.map((x) => x[0]);
+          fit = (a) => a.map((w) => w.toUpperCase().replace(/[^A-Z]/g, "")).filter((w) => w.length > 2 && w.length < 8);
+        S.wd_ = fit([t.n])[0] || fit([t.k])[0] || fit(t.k.split(" "))[0] || t.a.toUpperCase().replace(/[^A-Z]/g, "");
         S.i = 0;
-        S.ok = 0;
-        S.cur = 0;
-        S.per = lv(S, 2.7, 1.5, 1.28) / deep(S);
-        S.t1 = 0.5;
+        S.T = S.wd_.length * lv(S, 4.4, 3.4, 2.8) + 2;
+        S.slop = S.rub = 0;
+        S.kd = [0, 0];
+        S.b_ = null;
+        S.fc_ = [];
+        // the paint has to show on white
+        const [A, B] = S.mc[0];
+        S.col = cr(A, "#ffffff") > 2.4 ? A : cr(B, "#ffffff") > 2.4 ? B : "#17131c";
+        S.dun = -9;
+        this.cut(S);
       },
-      spot(S, i) {
-        const p = S.mn_[i],
-          row = S.mn_.filter((x) => x.r === p.r).length,
-          j = p.r ? i - S.rw[0].length : i,
-          w = Math.min((S.W - 16) / row, 92 * S.u);
-        return [S.W / 2 + (j - (row - 1) / 2) * w, S.H * (p.r ? 0.72 : 0.42), Math.min(w, 60 * S.u)];
+      // where the letter goes: as big as the chest allows
+      box_: (S) => ({ x: S.W / 2, y: S.H * 0.68, w: Math.min(S.W * 0.74, 330 * S.u, S.H * 0.62), h: S.H * 0.5 }),
+      cut(S) {
+        const b = this.box_(S),
+          l = S.wd_[S.i];
+        S.cel = [];
+        S.need = 0;
+        S.sl_ = S.t;
+        S.mk_ = null;
+        S.bk_ = [S.W, S.H].join();
+        if (typeof document === "undefined") {
+          for (let i = 0; i < 40; i++) S.cel.push({ x: b.x + (i % 2 ? 60 : -60) * S.u, y: b.y - b.h * 0.4 + (i >> 1) * b.h * 0.04, on: 0 });
+          return;
+        }
+        const v = document.createElement("canvas"),
+          q = S.dpr || 1;
+        v.width = Math.ceil(b.w * q);
+        v.height = Math.ceil(b.h * q);
+        const g = v.getContext("2d", { willReadFrequently: true });
+        g.scale(q, q);
+        g.font = tf(200);
+        const m = g.measureText(l),
+          tw = m.actualBoundingBoxLeft + m.actualBoundingBoxRight,
+          th = m.actualBoundingBoxAscent + m.actualBoundingBoxDescent,
+          k = Math.min((b.w - 34 * S.u) / tw, (b.h - 30 * S.u) / th),
+          kx = Math.min((b.w - 34 * S.u) / tw, k * 1.25);
+        g.translate(b.w / 2, b.h / 2);
+        g.scale(kx, k);
+        S.lt_ = {
+          l,
+          kx,
+          k,
+          x: (m.actualBoundingBoxLeft - m.actualBoundingBoxRight) / 2,
+          y: (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2,
+        };
+        g.fillStyle = "#fff";
+        g.fillText(l, S.lt_.x, S.lt_.y);
+        const d = g.getImageData(0, 0, v.width, v.height).data,
+          st = 13 * S.u;
+        for (let y = st / 2; y < b.h; y += st)
+          for (let x = st / 2; x < b.w; x += st)
+            if (d[(Math.floor(y * q) * v.width + Math.floor(x * q)) * 4 + 3] > 128) S.cel.push({ x: b.x - b.w / 2 + x, y: b.y - b.h / 2 + y, on: 0 });
+        g.setTransform(q, 0, 0, q, 0, 0);
+        g.globalCompositeOperation = "source-atop";
+        S.mk_ = v;
+        S.mg = g;
       },
-      // whichever school color shows up on him
-      pt_(A, B, i, S) {
-        const k = body(i * 3 + (S.seed % 40), {}).sk,
-          [a, b] = [cr(A, k), cr(B, k)];
-        return Math.max(a, b) < 2 ? "#f3ead8" : a > b ? A : B;
-      },
-      bin: (S) => [S.W / 2, S.H - 82 * S.u, Math.min(S.W - 60, 250 * S.u), 48],
-      put(S, i) {
-        if (S.q != null || S.t < S.t1) return;
-        const l = S.qu[S.i],
-          p = S.mn_[i],
-          ours_ = S.mn_.some((x) => x.l === l && !x.d);
-        let ok = 0,
-          [x, y] = i < 0 ? this.bin(S) : this.spot(S, i);
-        if (i < 0) ok = !ours_;
-        else if (p.d) return;
-        else if (p.l === l) {
-          ok = 1;
-          p.d = 1;
-          p.dt = S.ct;
-        } else p.smr = S.ct;
-        S.ok += ok;
-        note(S, ok ? (i < 0 ? "Sent back" : "Good") : i < 0 ? "That was ours" : "Not him", x, y - 40 * S.u, ok);
-        sfx(ok ? "tick" : "cut");
-        this.next(S);
-      },
-      next(S) {
-        S.i++;
-        S.t1 = S.t + 0.12;
-        if (S.i >= S.qu.length)
-          end(S, (S.ok / S.qu.length - 0.25) / 0.72, ["Spells trouble", "Close enough", "Front row ready", "Made the broadcast"]);
-      },
-      step(S) {
-        if (S.q != null) return;
-        S.hint = `Letter ${S.i + 1} of ${S.qu.length}`;
-        if (S.t - S.t1 > S.per * (S.keys ? 1.45 : 1)) {
-          note(S, "Paint dried", S.W / 2, S.H * 0.2, 0);
-          this.next(S);
+      R_: (S) => 68 * S.u,
+      // everything between the last point and this one gets wet
+      wet(S, X, Y) {
+        if (S.q != null || S.i >= S.wd_.length) return;
+        const r = this.R_(S),
+          o = S.b_ || [X, Y],
+          b = this.box_(S),
+          n = Math.max(1, Math.ceil(Math.hypot(X - o[0], Y - o[1]) / (r * 0.5)));
+        for (let j = 1; j <= n; j++) {
+          const x = o[0] + ((X - o[0]) * j) / n,
+            y = o[1] + ((Y - o[1]) * j) / n;
+          let any = 0;
+          S.cel.forEach((q) => {
+            const d = Math.hypot(q.x - x, q.y - y);
+            if (d < r + 8 * S.u) any = 1;
+            if (d < r && !q.on) q.on = 1;
+          });
+          S.rub++;
+          if (!any) S.slop++;
+          if (S.mg) {
+            S.mg.fillStyle = S.col;
+            S.mg.beginPath();
+            S.mg.arc(x - b.x + b.w / 2, y - b.y + b.h / 2, r, 0, TAU);
+            S.mg.fill();
+          }
+        }
+        S.b_ = [X, Y];
+        S.done_ = S.cel.filter((q) => q.on).length / Math.max(1, S.cel.length);
+        if (S.done_ >= 0.8) {
+          S.i++;
+          S.dun = S.ct;
+          S.done_ = 0;
+          sfx("tick");
+          puff(S, b.x, b.y, 14, S.col, 260, 9, 500);
+          if (S.i >= S.wd_.length) {
+            if (S.mg) (S.mg.fillRect(0, 0, 999, 999), 0);
+            end(S, 0.68 + 0.36 * cl(((S.T - S.t) / S.T) * 2.6, 0, 1) - Math.min(0.08, (S.slop / Math.max(1, S.rub)) * 0.2), [
+              "",
+              "",
+              "Front row ready",
+              "Made the broadcast",
+            ]);
+          } else this.cut(S);
         }
       },
-      bar: (S) => ["Wet paint", 1 - (S.t - S.t1) / (S.per * (S.keys ? 1.45 : 1))],
-      tap(S, X, Y) {
-        const b = this.bin(S);
-        if (Math.abs(X - b[0]) < b[2] / 2 + 8 && Math.abs(Y - b[1]) < b[3] / 2 + 8) return this.put(S, -1);
-        let m = -1,
-          d = 1e9;
-        S.mn_.forEach((p, i) => {
-          const [x, y, w] = this.spot(S, i),
-            q = Math.abs(X - x) + Math.abs(Y - (y - 10)) * 0.35;
-          if (q < d && Math.abs(X - x) < Math.max(24, w * 0.65) && Math.abs(Y - y) < S.H * 0.14) ((d = q), (m = i));
-        });
-        if (m >= 0) this.put(S, m);
+      step(S, dt) {
+        if (S.q != null) return;
+        if (S.bk_ !== [S.W, S.H].join()) this.cut(S);
+        if (S.kd[0] || S.kd[1]) {
+          const b = this.box_(S),
+            o = S.b_ || [b.x - b.w * 0.36, b.y - b.h * 0.4],
+            v = 560 * S.u * dt;
+          this.wet(S, cl(o[0] + S.kd[0] * v, b.x - b.w / 2, b.x + b.w / 2), cl(o[1] + S.kd[1] * v, b.y - b.h / 2, b.y + b.h / 2));
+        }
+        if (S.t > S.T) end(S, 0.58 * ((S.i + (S.done_ || 0)) / S.wd_.length), ["Spells trouble", "Close enough", "", ""]);
       },
-      key(S, k) {
-        const n = S.mn_.length,
-          a = S.rw[0].length;
-        if (k === "0" || k === "Backspace") return this.put(S, -1);
-        if (k === "ArrowRight") S.cur = (S.cur + 1) % n;
-        if (k === "ArrowLeft") S.cur = (S.cur + n - 1) % n;
-        if (k === "ArrowDown" && S.cur < a) S.cur = Math.min(n - 1, a + S.cur);
-        if (k === "ArrowUp" && S.cur >= a) S.cur = Math.min(a - 1, S.cur - a);
-        if (k === " " || k === "Enter") this.put(S, S.cur);
+      bar: (S) => ["Doors open", 1 - S.t / S.T],
+      tap(S, X, Y) {
+        S.b_ = null;
+        this.wet(S, X, Y);
+      },
+      drag(S, X, Y) {
+        this.wet(S, X, Y);
+      },
+      up(S) {
+        S.b_ = null;
+      },
+      // the letter itself: ink edge, white tape, wet paint
+      glyph(S) {
+        const b = this.box_(S),
+          g = S.lt_;
+        if (!g || !S.mk_) return;
+        c.save();
+        c.translate(b.x, b.y);
+        c.scale(g.kx, g.k);
+        c.font = tf(200);
+        c.textAlign = "left";
+        c.textBaseline = "alphabetic";
+        c.lineJoin = "round";
+        c.strokeStyle = NK;
+        c.lineWidth = (24 * S.u) / g.k;
+        c.strokeText(g.l, g.x, g.y);
+        c.restore();
+        c.drawImage(S.mk_, b.x - b.w / 2, b.y - b.h / 2, b.w, b.h);
       },
       draw(S) {
         const { W, H, u } = S,
-          [A, B] = S.mc[0];
-        wall(S, "std", () => {
-          c.fillStyle = "#6b6259";
+          X = W / 2,
+          [A, B] = S.mc[0],
+          n = S.wd_.length,
+          i = Math.min(S.i, n - 1),
+          won = S.q != null && S.q >= 0.6;
+        tu = u;
+        flat(S, "pnt", () => {
+          c.fillStyle = "#38b6ff";
           c.fillRect(0, 0, W, H);
-          crowd(0, 6, W, H * 0.86, [A, B, A, "#cfc5b0"], 25 * u, S.seed % 50);
-          c.fillStyle = "rgba(38,28,20,.32)";
+          for (let r = 0; r < 7; r++)
+            for (let x = -20 * u + (r % 2) * 22 * u, k = 0; x < W + 20 * u; x += 44 * u, k++) {
+              const y = H * 0.2 + r * 50 * u;
+              blob(
+                [x - 18 * u, y + 44 * u, x - 15 * u, y + 15 * u, x + 15 * u, y + 15 * u, x + 18 * u, y + 44 * u],
+                [A, B, "#ffffff"][k % 3],
+                2.8 * u,
+              );
+              pip(x, y, 14 * u, k + r * 50, [A, B, "#ffffff"][k % 3], 0);
+            }
+          c.fillStyle = "rgba(56,120,220,.35)";
           c.fillRect(0, 0, W, H);
         });
-        const rail = (y) => {
-          c.fillStyle = dk(A, 0.12);
-          c.fillRect(0, y, W, 30 * u);
-          c.fillStyle = "rgba(0,0,0,.16)";
-          c.fillRect(0, y + 20 * u, W, 10 * u);
-          line([0, y, W, y], 5 * u, "#b8b0a2", 1.6);
-        };
-        [0, 1].forEach((r) => {
-          S.mn_.forEach((p, i) => {
-            if (p.r !== r) return;
-            const [x, y, w] = this.spot(S, i),
-              h = Math.min(w * 4.1, 218 * u),
-              cheer = p.d && !S.calm ? Math.sin(S.ct * 9 + i) : 0,
-              up = p.d && S.ct - p.dt < 1.4;
-            guy(x, y + h * 0.47, h, {
-              ...body(i * 3 + (S.seed % 40), {}),
-              top: "bare",
-              nolegs: 1,
-              ns: 1,
-              w: 1.08 + hsh(i, 71) * 0.2,
-              fat: hsh(i, 72) < 0.35,
-              hands: up
-                ? [
-                    [-13, -108 + cheer * 2],
-                    [13, -108 - cheer * 2],
-                  ]
-                : [
-                    [-(w < 56 * u ? 10 : 14 + hsh(i, 5) * 3), -50],
-                    [w < 56 * u ? 10 : 14, -50],
-                  ],
-              op: up ? 0.6 : 0,
-              look: hsh(i, 9) - 0.5,
-              mo: p.smr && S.ct - p.smr < 0.8 ? -0.8 : 0.4,
-              brow: p.smr && S.ct - p.smr < 0.8 ? 0.8 : 0,
-              body(ww, sy) {
-                if (!p.d && p.smr && S.ct - p.smr < 1) line([-6, sy + 10, 0, sy + 15, 6, sy + 9], 4, A, 0, 1);
-              },
-            });
-            if (S.keys && S.cur === i) poly([x - 9, y - h * 0.5 - 14, x + 9, y - h * 0.5 - 14, x, y - h * 0.5 - 2], "#e8c46a", 1.6);
-          });
-          // letters last, so nobody's elbow is in the way
-          S.mn_.forEach((p, i) => {
-            if (p.r !== r || !p.d) return;
-            const [x, y, w] = this.spot(S, i),
-              h = Math.min(w * 4.1, 218 * u);
-            txt(p.l, x, y - h * 0.19, h * 0.2, this.pt_(A, B, i, S), "center", 900);
-          });
-          rail(H * (r ? 0.72 : 0.42) + 26 * u);
-          const w = S.rw[r];
-          txt(w, W / 2, H * (r ? 0.72 : 0.42) + 41 * u, 21 * u, on(A) === "#ffffff" ? "#f3ead8" : INK);
+        // the man himself, straight out of a cold parking lot
+        const sk = SKN[(i * 5 + 1) % 6],
+          in_ = S.calm ? 1 : cl((S.ct - S.dun) / 0.16, 0, 1),
+          b = this.box_(S),
+          sw = Math.min(W * 0.49, 215 * u),
+          tick = S.hold != null && S.b_ && !S.calm ? Math.sin(S.ct * 30) * 2 * u : 0,
+          hop = won && !S.calm ? -Math.abs(Math.sin(S.ct * 11)) * 14 * u : 0;
+        c.save();
+        c.translate((1 - in_) * W * 0.5 + tick, hop);
+        [-1, 1].forEach((d) => line([X + d * sw * 0.86, H * 0.46, X + d * sw * 1.12, H * 0.72, X + d * sw * 1.02, H + 30], 62 * u, sk, 8 * u, 1));
+        c.beginPath();
+        c.moveTo(X - sw * 0.36, H * 0.375);
+        c.bezierCurveTo(X - sw * 1.1, H * 0.385, X - sw * 1.12, H * 0.6, X - sw * 0.96, H + 30);
+        c.lineTo(X + sw * 0.96, H + 30);
+        c.bezierCurveTo(X + sw * 1.12, H * 0.6, X + sw * 1.1, H * 0.385, X + sw * 0.36, H * 0.375);
+        c.closePath();
+        pen(sk, 4 * u, NK);
+        tface(X, H * 0.27, Math.min(56 * u, H * 0.088), {
+          sk,
+          hr: [...HR2, "bean"][(i * 3 + 1) % 7],
+          hat: A,
+          brd: ["", "goat", "stache", ""][i % 4],
+          look: [0, 1],
+          eye: won ? "joy" : S.b_ && S.rub % 40 < 20 ? "wide" : 0,
+          mo: won ? "grin" : S.b_ ? "teeth" : "smile",
+          br: S.b_ ? -0.8 : 0,
         });
-        // the stencil in your hand
-        const l = S.qu[Math.min(S.i, S.qu.length - 1)],
-          y = H * 0.155;
-        if (S.q == null) {
-          box(W / 2 - 39 * u, y - 42 * u, 78 * u, 84 * u, PAPER, 2);
-          txt(l, W / 2, y + 3, 74 * u, A === PAPER ? INK : dk(A, 0.1), "center", 900);
+        this.glyph(S);
+        c.restore();
+        // the word along the top, with the one you are on lit up
+        const lw = Math.min((W - 20 * u) / n, 54 * u),
+          ty = 34 * u;
+        [...S.wd_].forEach((l, j) => {
+          const x = X + (j - (n - 1) / 2) * lw,
+            cur = j === S.i,
+            s = cur ? 1.16 : 1;
+          if (cur) box(x - (lw * s) / 2, ty - 28 * u, lw * s, 56 * u, GLD, 4 * u, 8 * u);
+          else box(x - lw / 2 + 3 * u, ty - 22 * u, lw - 6 * u, 44 * u, j < S.i ? S.col : "#ffffff", 3 * u, 7 * u);
+          slab(
+            l,
+            x,
+            ty + 2 * u,
+            Math.min(34 * u, lw * 0.8) * s,
+            cur ? NK : j < S.i ? (inky(S.col) || cr(S.col, "#ffffff") > 2.4 ? "#ffffff" : NK) : "#a39bb8",
+            0,
+          );
+        });
+        if (S.q != null) return;
+        // a hand shows the move until yours turns up
+        if (!S.rub) {
+          const t = S.calm ? 0.35 : (S.ct * 0.62) % 1,
+            z = t * 5,
+            k = Math.floor(z),
+            f = z - k,
+            x = b.x + (k % 2 ? 1 - 2 * f : 2 * f - 1) * b.w * 0.27,
+            y = b.y - b.h * 0.34 + t * b.h * 0.68;
+          c.globalAlpha = 0.9;
+          const pts = [];
+          for (let j = 0; j <= 5; j++) pts.push(b.x + (j % 2 ? 1 : -1) * b.w * 0.27, b.y - b.h * 0.34 + (j / 5) * b.h * 0.68);
+          c.setLineDash([2, 15 * u]);
+          c.lineCap = "round";
+          c.beginPath();
+          for (let j = 0; j < pts.length; j += 2) c.lineTo(pts[j], pts[j + 1]);
+          c.lineWidth = 8 * u;
+          c.strokeStyle = RED;
+          c.stroke();
+          c.setLineDash([]);
+          c.globalAlpha = 1;
+          put(x, y, 1.25 * u, -0.25, () => {
+            blob([-9, 2, -8, -10, 0, -16, 8, -10, 9, 24, 24, 26, 32, 40, 28, 70, -4, 74, -20, 52, -24, 34, -10, 38], "#ffffff", 4);
+          });
+        } else if (S.b_) {
+          const [x, y] = S.b_;
+          c.beginPath();
+          c.arc(x, y, this.R_(S), 0, TAU);
+          c.lineWidth = 5 * u;
+          c.strokeStyle = GLD;
+          c.stroke();
         }
-        const b = this.bin(S);
-        box(b[0] - b[2] / 2, b[1] - b[3] / 2, b[2], b[3], "#2b2622", 1.6, 3);
-        txt(S.keys ? "Not ours (0)" : "Not ours", b[0], b[1] + 1, 21, PAPER);
       },
       bot(S, p) {
-        if (S.t < S.t1 + p.rt * 2.1 + Math.abs(nz(S, S.i, p.sd * 5))) return;
-        const l = S.qu[S.i],
-          bad = slip(S, S.i, p.er);
-        let i = S.mn_.findIndex((x) => x.l === l && !x.d);
-        if (bad) i = S.mn_.findIndex((x) => x.l !== l && !x.d);
-        if (i < 0) {
-          const b = this.bin(S);
-          return { x: b[0], y: b[1], k: "0" };
+        if (S.t < p.rt || S.t < (S.bz || 0)) return;
+        S.bz = S.t + 0.03;
+        if (S.bi !== S.i) {
+          S.bi = S.i;
+          S.bz = S.t + p.rt * 0.8;
+          return;
         }
-        const [x, y] = this.spot(S, i);
-        if (p.keys)
-          return S.cur === i
-            ? { k: " " }
-            : {
-                k:
-                  S.cur < S.rw[0].length && i >= S.rw[0].length
-                    ? "ArrowDown"
-                    : S.cur >= S.rw[0].length && i < S.rw[0].length
-                      ? "ArrowUp"
-                      : i > S.cur
-                        ? "ArrowRight"
-                        : "ArrowLeft",
-              };
-        return { x, y };
+        const o = S.b_ || [S.W / 2, S.H * 0.4],
+          L = S.cel.filter((q) => !q.on).sort((a, b) => Math.hypot(a.x - o[0], a.y - o[1]) - Math.hypot(b.x - o[0], b.y - o[1]));
+        if (!L[0]) return;
+        const v = (30 - p.sd * 170) * S.u,
+          dx = L[0].x - o[0],
+          dy = L[0].y - o[1],
+          d = Math.hypot(dx, dy) || 1,
+          k = Math.min(1, v / d);
+        return {
+          x: o[0] + dx * k + (R() - 0.5) * p.sd * 200,
+          y: o[1] + dy * k + (R() - 0.5) * p.sd * 200,
+          hold: 1,
+          kh: Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? "ArrowLeft" : "ArrowRight") : dy < 0 ? "ArrowUp" : "ArrowDown",
+        };
       },
     },
   );
@@ -1571,9 +1651,11 @@ const CAMP = (() => {
     "band",
     {
       n: "Wrong side of the band",
+      go: "Tap above you to step up",
       on: (x) => (x.home ? 1.6 : 1),
       how: "You forgot the kicking tee. Tap above you to step up, or beside you to step over. Do not touch the band.",
-      keys: "Arrow keys step",
+      pc: "You forgot the kicking tee. Up steps you up, left and right step you over. Do not touch the band.",
+      pcgo: "Arrows or WASD step",
       win: { f: [["px", 3, "h"]], mo: 6 },
       ok: { f: [["px", 1.5, "h"]] },
       tx: [
@@ -1592,8 +1674,9 @@ const CAMP = (() => {
         S.T = 15;
         S.stun = 0;
         S.rows = [];
-        const k = lv(S, 0.8, 1, 1.18) * deep(S);
-        for (let r = 1; r < 8; r++)
+        const k = lv(S, 0.8, 1, 1.18) * deep(S) * (S.W > S.H * 1.25 ? 1.3 : 1);
+        S.nr = S.W > S.H * 1.25 ? 5 : 8; // rows to cross: fewer and bigger people on a wide screen
+        for (let r = 1; r < S.nr; r++)
           S.rows.push({
             d: (r + (S.seed % 2)) % 2 ? 1 : -1,
             v: (58 + hsh(S.seed, r) * 44) * k,
@@ -1602,7 +1685,7 @@ const CAMP = (() => {
             k: (r + S.seed) % 5,
           });
       },
-      gy: (S, r) => S.H - 104 * S.u - r * ((S.H - 254 * S.u) / 8),
+      gy: (S, r) => (S.nr < 8 ? S.H * 0.92 - (r * S.H * 0.68) / S.nr : S.H - 104 * S.u - r * ((S.H - 254 * S.u) / 8)),
       // the nearest band member in row r at x, in units
       near(S, r, x) {
         const L = S.rows[r - 1];
@@ -1619,13 +1702,13 @@ const CAMP = (() => {
         S.mt = S.ct;
         const w = S.W / S.u / 2 - 26;
         S.x = cl(S.x + dx * 46, -w, w);
-        S.r = cl(S.r + dr, 0, 8);
+        S.r = cl(S.r + dr, 0, S.nr);
         sfx("cut");
       },
       step(S) {
         if (S.q != null) return;
-        S.hint = S.r ? "" : "Far sideline, the man with one bare foot";
-        if (S.stun < S.t && S.r > 0 && S.r < 8 && this.near(S, S.r, S.x) < 25) {
+        S.hint = "";
+        if (S.stun < S.t && S.r > 0 && S.r < S.nr && this.near(S, S.r, S.x) < 25) {
           S.hits++;
           S.stun = S.t + 0.55;
           note(S, ["That was a clarinet", "Trombone", "Excuse me", "Sorry, sorry"][S.hits % 4], S.W / 2 + S.x * S.u, this.gy(S, S.r) - 90 * S.u, 0);
@@ -1636,14 +1719,14 @@ const CAMP = (() => {
           S.mt = S.ct;
           S.r--;
         }
-        if (S.r >= 8)
+        if (S.r >= S.nr)
           end(S, 1 - S.hits * 0.12 - Math.max(0, S.t - 6.5) * 0.035, [
             "Lost in the brass",
             "Bruised, but there",
             "Tee delivered",
             "Not a wrong step",
           ]);
-        else if (S.t > S.T) end(S, (S.r / 8) * 0.5, ["Lost in the brass", "Still out there", "", ""]);
+        else if (S.t > S.T) end(S, (S.r / S.nr) * 0.5, ["Lost in the brass", "Still out there", "", ""]);
       },
       bar: (S) => ["Kickoff", 1 - S.t / S.T],
       tap(S, X, Y) {
@@ -1678,7 +1761,7 @@ const CAMP = (() => {
       draw(S) {
         const { W, H, u } = S,
           [A, B] = S.mc[0],
-          fy = this.gy(S, 8);
+          fy = this.gy(S, S.nr);
         wall(S, "fld", () => {
           lawn(0, 0, W, H, 9);
           c.fillStyle = "#e6dfcf";
@@ -1690,7 +1773,12 @@ const CAMP = (() => {
             c.fillRect(x, fy + 14 * u, 2.4 * u, this.gy(S, 0) - fy);
             for (let y = fy + 50 * u; y < this.gy(S, 0); y += 24 * u) c.fillRect(x + 62 * u, y, 8 * u, 2);
           }
-          c.fillStyle = "#8d8474";
+          [10, 20, 30, 40, 50].forEach((n, i) =>
+            [-1, 1].forEach((d) =>
+              slab(String(n), W / 2 + d * (W * 0.5 - 36 * u), this.gy(S, 0) - ((this.gy(S, 0) - fy) * (i + 0.5)) / 5, 32 * u, "#fff", NK, -d * 0.0),
+            ),
+          );
+          c.fillStyle = "#6a4cd8";
           c.fillRect(0, 0, W, fy - 40 * u);
           crowd(0, -4, W, fy - 60 * u, [A, B, A], 19 * u);
           c.fillStyle = dk(A, 0.1);
@@ -1708,9 +1796,9 @@ const CAMP = (() => {
             ns: 0,
             bd: 0.2,
           });
-        for (let r = 7; r >= 0; r--) {
+        for (let r = S.nr - 1; r >= 0; r--) {
           const y = this.gy(S, r);
-          if (S.r === r || (S.r === 8 && r === 7)) {
+          if (S.r === r || (S.r === S.nr && r === S.nr - 1)) {
             const k = cl((S.ct - (S.mt || -9)) / 0.13, 0, 1),
               px = S.px == null ? S.x : S.px + (S.x - S.px) * k,
               y0 = S.pr_ == null ? this.gy(S, S.r) : this.gy(S, S.pr_ + (S.r - S.pr_) * k);
@@ -1718,10 +1806,10 @@ const CAMP = (() => {
               back: 1,
               sk: SKN[0],
               hr: "cap",
-              hat: B,
+              hat: "#f0402c",
               top: "polo",
-              sh: A,
-              pt: "#8a7b5f",
+              sh: "#ffffff",
+              pt: "#2f6bff",
               ...walk(k < 1 ? S.ct * 26 : 0, k < 1 ? 1 : 0),
               rot: S.stun > S.t && !S.calm ? Math.sin(S.ct * 30) * 0.07 : 0,
               hands: [
@@ -1771,6 +1859,20 @@ const CAMP = (() => {
             );
           }
         }
+        // which one is you, in a field full of yellow
+        if (S.q == null) {
+          const k = cl((S.ct - (S.mt || -9)) / 0.13, 0, 1),
+            x = W / 2 + (S.px == null ? S.x : S.px + (S.x - S.px) * k) * u,
+            y = S.pr_ == null ? this.gy(S, S.r) : this.gy(S, S.pr_ + (S.r - S.pr_) * k),
+            b = S.calm ? 0 : Math.sin(S.ct * 8) * 4 * u;
+          poly([x - 15 * u, y - 122 * u + b, x + 15 * u, y - 122 * u + b, x, y - 101 * u + b], GLD, 4 * u);
+          slab("YOU", x, y - 137 * u + b, 24 * u, "#ffffff");
+          if (!S.r)
+            (way(x, y - 190 * u, 23 * u, -Math.PI / 2, 1),
+              way(x - 88 * u, y - 38 * u, 21 * u, Math.PI, 0),
+              way(x + 88 * u, y - 38 * u, 21 * u, 0, 0));
+          slab("BRING IT HERE", W / 2, fy - 88 * u, 24 * u, GLD);
+        }
       },
       bot(S, p) {
         if (S.stun > S.t || S.t < (S.bz || 0)) return;
@@ -1803,24 +1905,24 @@ const CAMP = (() => {
   );
 
   // ---- the equipment truck: stack what it hands you
+  // eight things, and something is the matter with all but the first: how it hangs and how it lands is in sw, drop and step
   const CRATES = [
-    ["GAME BALLS", 150, 46, "#8a6a42"],
-    ["ICE", 138, 44, "#5d7f92"],
-    ["TAPE, 900 ROLLS", 128, 40, "#a48255"],
-    ["CHIN STRAPS", 112, 38, "#7b5a3a"],
-    ["LOST AND FOUND", 104, 40, "#598440"],
-    ["DO NOT STACK", 94, 36, "#9b4a35"],
-    ["COACH'S SNACKS", 84, 36, "#8a6a42"],
-    ["FRAGILE", 74, 34, "#b0a184"],
-    ["PYLON", 34, 58, "#cf6d2c"],
+    ["GAME BALLS", 156, 48, "#ff8a2a", "Easy one"],
+    ["ICE", 138, 46, "#5fd0ff", "Ice slides"],
+    ["ONE CAT", 126, 46, "#b04be0", "The cat is driving"],
+    ["BALLOONS", 118, 50, "#ff5fa8", "Balloons float"],
+    ["MASCOT", 108, 52, "#2fae4e", "He is still in there"],
+    ["DO NOT STACK", 104, 40, "#f0402c", "Stack it"],
+    ["COACH'S SNACKS", 112, 40, "#ffc91f", "Coach is eating it. Hurry"],
+    ["ONE EGG", 44, 50, "#ffffff", "It is one egg"],
   ];
   scn(
     "stack",
     {
       n: "Unload the truck",
+      go: "Tap to drop it",
       on: () => 1,
-      how: "The crane swings, you tap to let go. Nine pieces, and the box that says do not stack is one of them.",
-      keys: "Space lets go",
+      how: "The crane swings, you tap to let go. Eight pieces, and every one has a problem. One of them is an egg.",
       win: {
         f: [
           ["ry", 2, "h"],
@@ -1832,7 +1934,7 @@ const CAMP = (() => {
         "The chin straps are in the lake. Do not ask how. New ones cost $3K.",
         "It stands if nobody breathes near it.",
         "A clean stack. The equipment manager took off his cap.",
-        "Nine high and straight as a goalpost. He asked if you want his job.",
+        "Eight high and straight as a goalpost. He asked if you want his job.",
       ],
       cost: { cash: -0.003 },
     },
@@ -1846,17 +1948,30 @@ const CAMP = (() => {
         S.w = lv(S, 2, 3.2, 3.7) * deep(S);
         S.t0 = 0;
         S.cy = 0;
+        S.th = 0;
       },
+      // how wide the piece on the hook is right now: coach does not wait
+      wd: (S) => CRATES[S.i][1] * (S.i === 6 ? 1 - 0.5 * cl((S.t - S.t0 - 0.3) / 1.7, 0, 1) : 1),
       top: (S) => S.tw.reduce((a, b) => a + b.h, 0),
       sw(S) {
         const t = S.t - S.t0,
-          A = Math.min(S.W / S.u / 2 - 40, 150);
-        return Math.sin(t * S.w * (1 + S.i * 0.035) + (S.i % 2 ? 0 : Math.PI) + 1.2) * A + Math.sin(t * 5.1) * 8 * S.dep;
+          A = Math.min(S.W / S.u / 2 - 40, 150),
+          w = S.w * 1.12,
+          sd = S.i % 2 ? 0 : Math.PI;
+        // the cat stops to look at things, the mascot fights the box, the red one only comes from one side
+        if (S.i === 2) {
+          const q = (t * w) / 1.05,
+            f = Math.floor(q);
+          return Math.sin((f + ease(cl((q - f) * 2.2, 0, 1))) * 1.05 + sd + 1.2) * A;
+        }
+        if (S.i === 4) return Math.sin(t * w * 0.85 + sd + 1.2) * A + Math.sin(t * 17) * 15;
+        if (S.i === 5) return A * 1.25 * (((t * w * 0.26) % 1) * 2 - 1);
+        return Math.sin(t * w * (S.i === 7 ? 0.8 : 1 + S.i * 0.03) + sd + 1.2) * A;
       },
       drop(S) {
-        if (S.q != null || S.dr || S.i > 8 || S.t - S.t0 < 0.15) return;
-        const [n, w, h, col] = CRATES[S.i];
-        S.dr = { n, w, h, col, x: this.sw(S), y: 330, v: 0 };
+        if (S.q != null || S.dr || S.i > 7 || S.t - S.t0 < 0.15) return;
+        const [n, , h, col] = CRATES[S.i];
+        S.dr = { n, w: this.wd(S), h, col, x: this.sw(S), y: 330, v: 260 };
         sfx("cut");
       },
       step(S, dt) {
@@ -1865,13 +1980,17 @@ const CAMP = (() => {
         const h = this.top(S);
         S.cy += (Math.max(0, h - 170) - S.cy) * Math.min(1, dt * 5);
         if (S.q != null) return;
-        S.hint = S.i < 9 ? CRATES[S.i][0].charAt(0) + CRATES[S.i][0].slice(1).toLowerCase() : "";
+        S.hint = "";
         if (!S.dr) {
-          if (S.t - S.t0 > 3.6) this.drop(S);
+          if (S.th === S.i && S.phase !== "ready") (pop(S, CRATES[S.i][4], S.W / 2, S.H * 0.1, 1, 0.8), S.th++);
+          if (S.t - S.t0 > 1.9) this.drop(S);
           return;
         }
         const d = S.dr;
-        d.v += 1900 * dt;
+        if (d.n === "BALLOONS") {
+          d.v = 430;
+          d.r = S.calm ? 0 : Math.sin(S.t * 9) * 0.1;
+        } else d.v += 3000 * dt;
         d.y -= d.v * dt;
         const base = h - S.cy;
         if (d.y <= base) {
@@ -1884,46 +2003,80 @@ const CAMP = (() => {
           if (Math.abs(off) < tw / 2 - 2) {
             const e = Math.abs(off) / (tw / 2);
             S.pt += t ? 0.42 + 0.58 * cl(1.12 - e * 1.5, 0, 1) : 0.7;
-            S.tw.push({ ...d, y: 0 });
+            // ice keeps going a little after it lands
+            if (d.n === "ICE") d.x = tx + cl(off * 1.4, -tw / 2 + 4, tw / 2 - 4);
+            S.tw.push({ ...d, y: 0, r: 0 });
             puff(S, X, Y, 6, "#cbbfa6", 60, 6);
             if (t && e < 0.1) note(S, "Square", X, Y - 40 * S.u);
             sfx("hit");
           } else {
             S.fall.push({ ...d, y: base, vy: -120, vx: Math.sign(off) * 110, r: 0, vr: Math.sign(off) * 3 });
-            note(S, "In the gravel", X, Y - 30 * S.u, 0);
+            pop(
+              S,
+              {
+                ICE: "Now it is water",
+                "ONE CAT": "The cat landed fine",
+                BALLOONS: "There they go",
+                MASCOT: "Ow",
+                "DO NOT STACK": "Technically correct",
+                "COACH'S SNACKS": "Coach is crying",
+                "ONE EGG": "Breakfast",
+              }[d.n] || "In the gravel",
+              S.W / 2,
+              Y - 60 * S.u,
+              0,
+              0.8,
+            );
             sfx("groan");
           }
           S.dr = null;
           S.i++;
           S.t0 = S.t;
-          if (S.i > 8) end(S, S.pt / 8.7, ["Mostly gravel", "It stands, sort of", "Good stack", "Straight as a goalpost"]);
+          if (S.i > 7) end(S, S.pt / 7.7, ["Mostly gravel", "It stands, sort of", "Good stack", "Straight as a goalpost"]);
         }
       },
       fl: (S) => S.H - 96 * S.u,
       tap(S) {
         this.drop(S);
       },
-      key(S, k) {
-        if (k === " " || k === "Enter" || k === "ArrowDown") this.drop(S);
-      },
       crate(x, y, u, b, r = 0) {
         // x, y is the middle of its underside
         put(x, y, u, r, () => {
           const { w, h, col } = b;
-          if (b.n === "PYLON") {
-            poly([-w / 2, 0, w / 2, 0, w / 2 - 5, -h, -w / 2 + 5, -h], col, 1.6);
-            poly([w * 0.12, 0, w / 2, 0, w / 2 - 5, -h, w * 0.08, -h], dk(col), 0);
-            box(-w / 2 + 3, -h * 0.72, w - 6, 9, PAPER, 0);
+          const L = 3.4;
+          if (b.n === "ONE EGG") {
+            blob([-w * 0.36, -h * 0.3, -w * 0.2, -h * 0.86, 0, -h, w * 0.2, -h * 0.86, w * 0.36, -h * 0.3, 0, 0], "#fff6dd", L);
+            [-6, 6].forEach((q) => oval(q, -h * 0.5, 2.6, 3.6, NK, 0));
+            line([-4, -h * 0.28, 0, -h * 0.34, 4, -h * 0.28], 2.2, NK, 0, 1);
             return;
           }
-          box(-w / 2, -h, w, h, col, 1.6, 2);
+          if (b.n === "ONE CAT") {
+            // riding on top, in charge
+            line([w * 0.3, -h, w * 0.42, -h - 18, w * 0.34, -h - 32], 7, "#ff9a1f", 5, 1);
+            blob([-20, -h + 2, -17, -h - 24, 0, -h - 30, 17, -h - 24, 22, -h + 2], "#ff9a1f", L);
+            [-1, 1].forEach(
+              (d) => (
+                poly([d * 5, -h - 28, d * 17, -h - 44, d * 19, -h - 24], "#ff9a1f", L),
+                oval(d * 7, -h - 19, 4.4, 5.4, "#fff", 2),
+                oval(d * 7, -h - 18, 1.8, 3.2, NK, 0)
+              ),
+            );
+            line([-4, -h - 9, 0, -h - 12, 4, -h - 9], 2.2, NK, 0, 1);
+          }
+          if (b.n === "BALLOONS")
+            [
+              [-34, -30, RED],
+              [0, -44, GLD],
+              [34, -30, "#5fd0ff"],
+            ].forEach(([x, y, f]) => (line([x, -h, x, -h + y + 14], 2.4, NK), oval(x, -h + y, 14, 17, f, L)));
+          if (b.n === "MASCOT") [-1, 1].forEach((d) => line([d * w * 0.3, -h, d * w * 0.4, -h - 20], 13, "#ffe88a", 6));
+          box(-w / 2, -h, w, h, col, L, 5);
           c.fillStyle = dk(col, 0.2);
           c.fillRect(-w / 2 + 1, -h * 0.24, w - 2, h * 0.24 - 1);
-          line([-w / 2 + 1, -h * 0.66, w / 2 - 1, -h * 0.66], 0.8, dk(col, 0.42));
           [-1, 1].forEach((d) => box(d * (w / 2 - 6) - 3, -h, 6, h, dk(col, 0.34), 0));
-          c.font = font(14, 800);
+          c.font = tf(13.3);
           const q = Math.min(1, (w - 20) / c.measureText(b.n).width);
-          put(0, -h * 0.48, q, 0, () => txt(b.n, 0, 0, 14, "#f3ead8"));
+          put(0, -h * 0.55, q * 1.25 > 1.25 ? 1.25 : q, 0, () => slab(b.n, 0, 0, 14, "#fff"));
         });
       },
       draw(S) {
@@ -1935,7 +2088,7 @@ const CAMP = (() => {
           // the truck, tailgate open
           const x = W / 2 + Math.min(110 * u, W * 0.2),
             w = 520 * u;
-          box(x, fy - 330 * u, w, 300 * u, "#c9c1b0", 2);
+          box(x, fy - 330 * u, w, 300 * u, "#ffffff", 2);
           box(x, fy - 330 * u, 26 * u, 300 * u, "#2c2926", 1.6);
           c.fillStyle = S.mc[0][0];
           c.fillRect(x + 27 * u, fy - 214 * u, w, 64 * u);
@@ -1944,16 +2097,10 @@ const CAMP = (() => {
           [90, 200].forEach(
             (q) => (oval(x + q * u, fy - 10 * u, 32 * u, 32 * u, "#24211f", 1.6), oval(x + q * u, fy - 10 * u, 14 * u, 14 * u, "#9a948a", 1)),
           );
-          c.fillStyle = "#77706a";
+          c.fillStyle = "#4a3fae";
           c.fillRect(0, fy, W, H);
           hatch(0, fy, W, H - fy, "rgba(30,24,18,.25)", 6);
           box(W / 2 - 122 * u, fy - 4 * u, 244 * u, 12 * u, "#7c5f3f", 1.6);
-          // one flood light
-          const g = c.createRadialGradient(W * 0.2, H * 0.08, 6, W * 0.2, H * 0.08, H * 0.55);
-          g.addColorStop(0, "rgba(255,236,186,.55)");
-          g.addColorStop(1, "rgba(255,236,186,0)");
-          c.fillStyle = g;
-          c.fillRect(0, 0, W, H);
           line([W * 0.2, H * 0.08, W * 0.2, fy], 4 * u, "#3b3936", 1);
           box(W * 0.2 - 16 * u, H * 0.07, 32 * u, 13 * u, "#f4e7bd", 1.4);
         });
@@ -1974,10 +2121,10 @@ const CAMP = (() => {
           sk: SKN[2],
           hr: "cap",
           hat: S.mc[0][1],
-          hc: "#8d8a84",
-          brd: "full",
+          hc: "#fff",
+          brd: "stache",
           top: "jacket",
-          sh: "#4d6f42",
+          sh: "#2fae4e",
           pt: "#5b5347",
           hands: [
             [-5, -62],
@@ -1989,10 +2136,11 @@ const CAMP = (() => {
           mo: S.fall.length ? -0.8 : 0,
           held: () => (box(6, -72, 15, 18, "#8f7550", 1.1), box(8, -70, 11, 14, PAPER, 0)),
         });
-        if (S.q == null && S.i < 9) {
+        if (S.q == null && S.i < 8) {
           const d = S.dr,
             x = d ? d.x : this.sw(S),
-            [n, w, h, col] = CRATES[S.i],
+            [n, , h, col] = CRATES[S.i],
+            w = d ? d.w : this.wd(S),
             X = W / 2 + x * u,
             Y = fy - (d ? d.y : 330) * u,
             hy = fy - 330 * u - h * u,
@@ -2005,11 +2153,23 @@ const CAMP = (() => {
             line([X, Y + 4, X, fy - (this.top(S) - S.cy) * u], 1.3, "rgba(240,228,196,.5)");
             c.setLineDash([]);
           }
-          this.crate(X, Y, u, { n, w, h, col });
+          this.crate(X, Y, u, { n, w, h, col }, d ? d.r || 0 : S.i === 4 && !S.calm ? Math.sin(S.ct * 30) * 0.05 : 0);
+          // coach, helping himself
+          if (S.i === 6 && !d) {
+            tface(X + (w / 2 + 34) * u, Y - 20 * u, 29 * u, {
+              sk: SKN[3],
+              hr: "cap",
+              hat: S.mc[0][0],
+              brd: "stache",
+              hc: "#e6e2ee",
+              mo: Math.sin(S.ct * 22) > 0 ? "chew" : "grin",
+              look: [-1, 0],
+            });
+          }
         }
       },
       bot(S, p) {
-        if (S.dr || S.i > 8) return;
+        if (S.dr || S.i > 7) return;
         const t = S.tw[S.tw.length - 1],
           tx = t ? t.x : 0,
           e = nz(S, S.i, p.sd),
@@ -2032,9 +2192,9 @@ const CAMP = (() => {
     "coin",
     {
       n: "The coin flip, sort of",
+      go: "Follow the coin",
       on: () => 1,
       how: "This referee does not flip coins. He puts it under a cap. Watch it, then tap the cap.",
-      keys: "Keys 1 to 4 pick a cap",
       win: { ball: 1, mo: 6 },
       ok: { ball: 1 },
       tx: [
@@ -2076,7 +2236,7 @@ const CAMP = (() => {
       step(S) {
         if (S.q != null) return;
         const t = S.t - S.p0;
-        if (S.ph === "show" && t > 1.1) {
+        if (S.ph === "show" && t > 0.8) {
           S.ph = "mix";
           S.p0 = S.t;
         } else if (S.ph === "mix" && t > S.du) {
@@ -2089,7 +2249,7 @@ const CAMP = (() => {
             S.hint = "Which cap?";
           } else this.pair(S);
         } else if (S.ph === "ask" && t > 3) this.go(S, -1);
-        else if (S.ph === "tell" && t > 0.95) {
+        else if (S.ph === "tell" && t > 0.6) {
           if (++S.rd > 2) end(S, S.sc, ["He keeps the coin", "One of three", "You take the ball", "You take the ball"]);
           else this.next(S);
         }
@@ -2110,9 +2270,6 @@ const CAMP = (() => {
           const [x, y, g] = this.spot(S, i);
           if (Math.abs(X - x) < g * 0.5 && Math.abs(Y - y) < 90 * S.u) return this.go(S, i);
         }
-      },
-      key(S, k) {
-        if (k >= "1" && k <= "4") this.go(S, k - 1);
       },
       cap(x, y, s, a = 0) {
         put(x, y, s, a, () => {
@@ -2213,7 +2370,6 @@ const CAMP = (() => {
               oval(x, y + 2.5 * u, 16 * u, 7 * u, "#d8b85e", 1.2);
             }
             this.cap(x, y + 2 * u - up * 62 * u, u * 1.02, up * -0.16);
-            if (S.keys && S.ph === "ask") label(String(sl + 1), x, y + 56 * u, 18);
           });
       },
       bot(S, p) {
@@ -2228,14 +2384,25 @@ const CAMP = (() => {
     },
   );
 
+  // the guard's visits: what you hear, how much warning, how long he looks, is he only scratching, what you tell him, back again at once
+  const GRD = [
+    ["Hm?", 1.1, 0.8, 0, "Laundry. Just laundry"],
+    ["Itchy", 1, 0, 1, ""],
+    ["SQUIRREL", 0.95, 0.5, 0, "He is looking at it, not you", 1],
+    ["BAAAA", 0.8, 0.9, 0, "The laundry did not say that"],
+    ["RING RING", 1, 1.25, 0, "It is his mom. Wait"],
+    ["BEEP BEEP", 0.9, 1.15, 0, "There are two of them"],
+  ];
   // ---- the live mascot has to be somewhere else by morning
   scn(
     "hide",
     {
       n: "Move the live mascot",
+      go: "Hold to pull. Let go if he turns",
       on: (x) => (x.riv ? 3 : 0.9),
       how: "Hold to pull the wagon. Let go before the guard turns around. He gives a little warning.",
-      keys: "Hold space to pull",
+      pc: "Hold the right arrow to pull the wagon. Let go before the guard turns around. He gives a little warning.",
+      pcgo: "Hold right to pull. Let go if he turns",
       win: { mo: 14, fans: 1 },
       ok: { mo: 8 },
       tx: [
@@ -2249,7 +2416,8 @@ const CAMP = (() => {
     {
       init(S) {
         S.d = 0;
-        S.T = 17;
+        S.T = 14;
+        S.cy = -1; // which visit this is: every one is different
         S.g = 0; // 0 back turned, 1 about to turn, 2 looking
         S.gt = 1.3;
         S.k = 0;
@@ -2259,14 +2427,17 @@ const CAMP = (() => {
       },
       step(S, dt) {
         if (S.q != null) return;
-        S.hint = S.g === 2 ? "Laundry. Just laundry" : S.g ? "He heard something" : S.d < 0.02 ? "Hold to pull" : "";
+        const V = GRD[Math.max(0, S.cy) % GRD.length];
+        S.hint = S.g === 2 ? V[4] : S.g ? "Freeze" : S.d < 0.02 ? (S.keys ? "Hold the right arrow" : "Hold to pull") : "";
         S.gt -= dt;
         if (S.gt <= 0) {
           S.g = (S.g + 1) % 3;
           S.k++;
           const h = hsh(S.seed, S.k);
-          S.gt = S.g === 0 ? (0.75 + h * 1.5) / deep(S) : S.g === 1 ? lv(S, 0.7, 0.61, 0.54) / deep(S) : 0.65 + h * 0.75;
-          if (S.g === 1 && hsh(S.seed, S.k + 90) < lv(S, 0, 0.16, 0.25)) S.fake = 1;
+          if (S.g === 1) (S.cy++, (S.fake = 0));
+          const v = GRD[Math.max(0, S.cy) % GRD.length];
+          S.gt = S.g === 0 ? (S.cy >= 0 && v[5] ? 0.55 : 0.8 + h * 0.9) / deep(S) : S.g === 1 ? (lv(S, 0.7, 0.61, 0.54) * v[1]) / deep(S) : v[2];
+          if (S.g === 1) S.fake = v[3];
           if (S.g === 2 && S.fake) {
             // he only scratched his neck
             S.g = 0;
@@ -2274,35 +2445,35 @@ const CAMP = (() => {
             S.gt = 0.6 + h;
           }
         }
-        S.v += ((S.pull ? 1 : 0) - S.v) * Math.min(1, dt * 11);
-        S.d += S.v * dt * lv(S, 0.14, 0.136, 0.124);
+        // still holding after he was caught: he goes again by himself
+        S.pull = S.wnt && !(S.safe - 0.8 > S.t) ? 1 : 0;
+        S.v += (S.pull - S.v) * Math.min(1, dt * 11);
+        S.d += S.v * dt * lv(S, 0.19, 0.185, 0.17);
         if (S.g === 2 && S.v > 0.32 && !(S.safe > S.t)) {
           S.got++;
           S.d = Math.max(0, S.d - 0.14);
           S.safe = S.t + 1.3;
           S.v = 0;
-          S.pull = 0;
-          S.hold = null;
           S.shake = 0.12;
           note(S, ["What is in the wagon?", "Does laundry have hooves?", "Step away from the laundry"][S.got % 3], S.W * 0.5, S.H * 0.3, 0);
           sfx("groan");
         }
-        if (S.d >= 1) end(S, 0.72 + 0.28 * cl((S.T - S.t) / 5.5, 0, 1) - S.got * 0.07, ["", "Barely", "Safe and sound", "Nobody saw a thing"]);
+        if (S.d >= 1) end(S, 0.72 + 0.28 * cl((S.T - S.t) / 4.5, 0, 1) - S.got * 0.07, ["", "Barely", "Safe and sound", "Nobody saw a thing"]);
         else if (S.t > S.T) end(S, S.d * 0.55, ["Caught in the open", "Halfway hidden", "", ""]);
       },
       bar: (S) => ["Sunrise", 1 - S.t / S.T],
       tap(S) {
-        if (!(S.safe - 0.8 > S.t)) S.pull = 1;
+        S.wnt = 1;
       },
       drag() {},
       up(S) {
-        S.pull = 0;
+        S.wnt = 0;
       },
       key(S, k) {
-        if (k === " " || k === "ArrowRight" || k === "d") this.tap(S);
+        if (k === "ArrowRight") this.tap(S);
       },
-      keyup(S) {
-        S.pull = 0;
+      keyup(S, k) {
+        if (k === "ArrowRight") S.wnt = 0;
       },
       draw(S) {
         const { W, H, u } = S,
@@ -2310,8 +2481,8 @@ const CAMP = (() => {
           look = S.g === 2;
         wall(S, "quad", () => {
           shade(0, H * 0.6, "#26324a", "#56606c");
-          oval(W * 0.78, H * 0.14, 21 * u, 21 * u, "#d9d2b6", 0);
-          oval(W * 0.78 - 7 * u, H * 0.135, 5 * u, 4 * u, "#c5bd9f", 0);
+          oval(W * 0.78, H * 0.14, 21 * u, 21 * u, "#fff3a8", 2);
+          oval(W * 0.78 - 7 * u, H * 0.135, 5 * u, 4 * u, "#f0d873", 0);
           for (let i = 0; i < 60; i++) oval(hsh(i, 1) * W, hsh(i, 2) * H * 0.4, 0.9, 0.9, "#cfd0c4", 0);
           // old campus: a bell tower and a hall with lit windows
           const b = (x, w, h, col) => {
@@ -2319,18 +2490,18 @@ const CAMP = (() => {
             hatch(x + w * 0.6, H * 0.6 - h, w * 0.4, h, "rgba(10,12,24,.35)", 5);
             for (let i = 0; i < w / (22 * u) - 1; i++)
               for (let j = 0; j < h / (34 * u) - 1; j++)
-                box(x + (10 + i * 22) * u, H * 0.6 - h + (14 + j * 34) * u, 10 * u, 17 * u, hsh(i * 9 + j, x | 0) < 0.3 ? "#d8b86a" : "#2c3242", 0.8);
+                box(x + (10 + i * 22) * u, H * 0.6 - h + (14 + j * 34) * u, 10 * u, 17 * u, hsh(i * 9 + j, x | 0) < 0.3 ? "#ffd23a" : "#3d2a86", 0.8);
           };
-          b(W * 0.05, 190 * u, 150 * u, "#5b4f4b");
-          b(W * 0.05 + 210 * u, 44 * u, 250 * u, "#665853");
-          poly([W * 0.05 + 206 * u, H * 0.6 - 250 * u, W * 0.05 + 258 * u, H * 0.6 - 250 * u, W * 0.05 + 232 * u, H * 0.6 - 305 * u], "#43393a", 1.4);
-          for (let x = W * 0.05 + 280 * u; x < W; x += 230 * u) b(x, 200 * u, (110 + hsh(x | 0, 3) * 60) * u, "#564b49");
+          b(W * 0.05, 190 * u, 150 * u, "#8a4fd0");
+          b(W * 0.05 + 210 * u, 44 * u, 250 * u, "#a45fe8");
+          poly([W * 0.05 + 206 * u, H * 0.6 - 250 * u, W * 0.05 + 258 * u, H * 0.6 - 250 * u, W * 0.05 + 232 * u, H * 0.6 - 305 * u], "#ff5fa8", 2);
+          for (let x = W * 0.05 + 280 * u; x < W; x += 230 * u) b(x, 200 * u, (110 + hsh(x | 0, 3) * 60) * u, "#7a45c4");
           trees(H * 0.62, W, 46 * u, "#1e4322", 6);
-          c.fillStyle = "#31592e";
+          c.fillStyle = "#1f9d4d";
           c.fillRect(0, H * 0.6, W, H);
           hatch(0, H * 0.6, W, H * 0.4, "rgba(10,20,14,.35)", 6);
-          poly([0, gy - 6 * u, W, gy - 6 * u, W, gy + 50 * u, 0, gy + 50 * u], "#8b7a68", 1.4);
-          for (let x = 0; x < W; x += 26 * u) line([x, gy - 6 * u, x - 14 * u, gy + 50 * u], 0.8, "#6e5f50");
+          poly([0, gy - 6 * u, W, gy - 6 * u, W, gy + 50 * u, 0, gy + 50 * u], "#ff9d5a", 2);
+          for (let x = 0; x < W; x += 26 * u) line([x, gy - 6 * u, x - 14 * u, gy + 50 * u], 1.4, "#c9642d");
         });
         // lamps and bushes slide by as he walks
         const pan = S.d * 900 * u;
@@ -2341,7 +2512,7 @@ const CAMP = (() => {
             line([x, gy - 10 * u, x, gy - 170 * u], 3.6 * u, "#23262b", 1);
             oval(x, gy - 178 * u, 11 * u, 13 * u, "#f0dfa8", 1.4);
           } else
-            blob([x - 50 * u, gy - 4 * u, x - 44 * u, gy - 42 * u, x, gy - 60 * u, x + 44 * u, gy - 40 * u, x + 52 * u, gy - 4 * u], "#1b501c", 1.4);
+            blob([x - 50 * u, gy - 4 * u, x - 44 * u, gy - 42 * u, x, gy - 60 * u, x + 44 * u, gy - 40 * u, x + 52 * u, gy - 4 * u], "#12803a", 1.6);
         }
         const gx = W - Math.min(74 * u, W * 0.18),
           px = Math.max(112 * u, W * 0.24) + S.d * Math.max(50 * u, W * 0.36 - 60 * u),
@@ -2353,7 +2524,7 @@ const CAMP = (() => {
           g.addColorStop(1, "rgba(255,240,190,.10)");
           c.fillStyle = g;
           c.beginPath();
-          c.moveTo(gx - 20 * u, gy - 92 * u);
+          c.moveTo(gx - 102 * u, gy - 107 * u);
           c.lineTo(-20, gy - 210 * u);
           c.lineTo(-20, gy + 50 * u);
           c.closePath();
@@ -2376,16 +2547,60 @@ const CAMP = (() => {
           look: -0.7,
           hands: look
             ? [
-                [-19, -61],
+                [-22, -76],
                 [13, -52],
               ]
             : [
                 [-13, -50],
                 [S.g === 1 ? 9 : 13, S.g === 1 ? -88 : -50],
               ],
-          held: () => look && line([-20, -62, -30, -61], 4, "#1d1d20", 1),
+          held: () =>
+            look &&
+            // a fat yellow camping light held up by his cheek, nothing you could take for anything else
+            (box(-34, -84, 15, 10, "#ffd21c", 2, 3),
+            blob([-34, -86, -44, -91, -44, -72, -34, -73], "#ff5a3c", 2),
+            oval(-44, -81.5, 3, 9, "#fffbe0", 1.6)),
         });
-        if (S.g === 1) label("Hm?", gx - 34 * u, gy - 196 * u, 20);
+        const vk = GRD[Math.max(0, S.cy) % GRD.length][0];
+        if (S.g === 1) slab(vk, Math.min(gx - 34 * u, W - 80 * u), gy - 214 * u, 32 * u, GLD, NK, S.calm ? 0 : Math.sin(S.ct * 20) * 0.05);
+        if (S.cy >= 0 && S.g) {
+          if (vk === "RING RING") box(gx - 48 * u, gy - 128 * u, 17 * u, 34 * u, "#5fd0ff", 3.4 * u, 4 * u);
+          if (vk === "SQUIRREL")
+            put(
+              gx,
+              gy - 176 * u,
+              u,
+              0,
+              () => (
+                blob([10, 0, 34, -10, 30, -44, 12, -36, 18, -16], "#c4622d", 3),
+                blob([-16, 0, -14, -24, 4, -28, 14, 0], "#c4622d", 3),
+                oval(-12, -28, 11, 10, "#c4622d", 3),
+                oval(-15, -30, 2.4, 3, NK, 0)
+              ),
+            );
+          // the other guard, on patrol, on a scooter
+          if (vk === "BEEP BEEP") {
+            const q = S.g === 1 ? 0 : 1 - S.gt / 1.15,
+              x = W + 60 * u - q * (W + 160 * u);
+            line([x - 34 * u, gy + 38 * u, x + 34 * u, gy + 38 * u, x - 34 * u, gy + 38 * u, x - 42 * u, gy - 46 * u], 6 * u, "#dfe6f5", 5 * u);
+            [-34, 34].forEach((d) => oval(x + d * u, gy + 46 * u, 11 * u, 11 * u, NK, 0));
+            guy(x, gy + 36 * u, 140 * u, {
+              sk: SKN[1],
+              hr: "cap",
+              hat: "#2d58d6",
+              top: "jacket",
+              sh: "#2d58d6",
+              pt: "#1d2f7c",
+              hands: [
+                [-20, -66],
+                [-18, -62],
+              ],
+              look: -1,
+              mo: 1,
+              op: 0.3,
+            });
+          }
+        }
         // the wagon and the laundry
         const wx = px - 62 * u,
           bob = mv && !S.calm ? Math.sin(S.ct * 15) * 1.4 * u : 0,
@@ -2435,7 +2650,7 @@ const CAMP = (() => {
           op: 0,
         });
         // how far to go
-        const y = H - 76 * u,
+        const y = H - Math.min(76 * u, H * 0.09),
           w = Math.min(W - 60, 420 * u);
         line([W / 2 - w / 2, y, W / 2 + w / 2, y], 5, "rgba(20,18,16,.6)");
         line([W / 2 - w / 2, y, W / 2 - w / 2 + w * Math.min(1, S.d), y], 5, PAPER);
@@ -2449,7 +2664,7 @@ const CAMP = (() => {
             ? { up: 1, kh: "" }
             : null;
         if (!S.g && !S.pull)
-          return S.t > (S.ht = S.hk === id ? S.ht : ((S.hk = id), S.t + p.rt)) ? { x: S.W * 0.5, y: S.H * 0.7, hold: 1, kh: " " } : null;
+          return S.t > (S.ht = S.hk === id ? S.ht : ((S.hk = id), S.t + p.rt)) ? { x: S.W * 0.5, y: S.H * 0.7, hold: 1, kh: "ArrowRight" } : null;
       },
     },
   );
@@ -2459,9 +2674,10 @@ const CAMP = (() => {
     "bus",
     {
       n: "The bus bathroom",
+      go: "Pull left, right, left, right",
       on: (x) => (x.road ? 3 : 0),
       how: "A freshman wants to ride to the stadium in there. Tap left, right, left, right to pull. Rest when he pulls back.",
-      keys: "Left and right arrows, in turn",
+      pc: "A freshman wants to ride to the stadium in there. Press left, right, left, right to pull. Rest when he pulls back.",
       win: { room: 2, f: [["rd", 2, "h"]] },
       ok: { room: 1 },
       tx: [
@@ -2641,6 +2857,7 @@ const CAMP = (() => {
           box(x - 30 * u, H - 143 * u, 60 * u, 26 * u, PAPER, 1.4, 5 * u);
         });
         [-1, 1].forEach((d) => way(cx_ + d * Math.min(W * 0.4, 200 * u), H - 128 * u, 25 * u, d < 0 ? Math.PI : 0, S.yk !== 2 && d !== S.sd));
+        if (S.yk === 2) slab("REST", cx_, H - 128 * u, 44 * u, "#fff", "#b3160d");
       },
       bot(S, p) {
         const slow = slip(S, "y" + S.k, p.er * 1.5);
@@ -2659,9 +2876,11 @@ const CAMP = (() => {
     "tuba",
     {
       n: "Wake the tuba player",
+      go: "Slide away from the side that dips",
       on: () => 1,
       how: "He was up late. Bring five coffees down the hall. Slide your thumb away from the side that dips.",
-      keys: "Hold left or right to level the tray",
+      pc: "He was up late. Bring five coffees down the hall. Hold the arrow away from the side that dips.",
+      pcgo: "Hold the arrow away from the dip",
       win: { fans: 2, mo: 8 },
       ok: { fans: 1 },
       tx: [
@@ -2690,7 +2909,7 @@ const CAMP = (() => {
         if (S.ck <= 0) {
           S.k++;
           S.kd = hsh(S.seed, S.k) < 0.5 ? -1 : 1;
-          S.va += S.kd * lv(S, 0.44, 0.8, 0.92) * (0.7 + hsh(S.seed, S.k + 30) * 0.6);
+          S.va += S.kd * lv(S, 0.44, 0.8, 0.92) * (S.keys ? 0.82 : 1) * (0.7 + hsh(S.seed, S.k + 30) * 0.6);
           S.ck = 1.1 + hsh(S.seed, S.k + 60) * 1.1;
           S.crk = S.ct;
           sfx("cut");
@@ -2709,7 +2928,7 @@ const CAMP = (() => {
           S.shake = 0.1;
           sfx("hit");
         }
-        S.hint = S.crk && S.ct - S.crk < 0.6 ? "The floor creaks" : "";
+        S.hint = Math.abs(S.a) > 0.07 ? (S.keys ? "Hold " : "Slide ") + (S.a > 0 ? "left" : "right") : "";
         if (!S.cup) end(S, 0.1, ["Coffee everywhere", "", "", ""]);
         else if (S.t > S.T)
           end(S, [0, 0.3, 0.5, 0.68, 0.87, 1][S.cup], ["Coffee everywhere", "He drank what was left", "He is awake", "He can hear colors"]);
@@ -2835,6 +3054,15 @@ const CAMP = (() => {
           );
           for (let i = 0; i < 3; i++) line([hx + (-9 + i * 9) * u, hy - 7 * u, hx + (-8 + i * 9) * u, hy + 5 * u], 1.4, dk(SKN[1], 0.45));
         });
+        // the slider your thumb is on, and the way it should go
+        if (S.q == null) {
+          const w = Math.min(W * 0.32, 180 * u),
+            y = H - 34 * u,
+            nd = Math.abs(S.a) > 0.05 ? -Math.sign(S.a) : 0;
+          box(X - w - 16 * u, y - 13 * u, w * 2 + 32 * u, 26 * u, NK, 0, 13 * u);
+          if (nd) way(X + nd * (w - 6 * u), y - 46 * u, 26 * u, nd < 0 ? Math.PI : 0, 1);
+          oval(X + S.u_ * w, y, 24 * u, 24 * u, GLD, 4 * u);
+        }
       },
       bot(S, p) {
         // sees the tray a little late, and pushes the other way
@@ -2857,9 +3085,11 @@ const CAMP = (() => {
     "drum",
     {
       n: "Drumline, call and answer",
+      go: "Listen, then play it back",
       on: () => 1.1,
       how: "Their drumline plays a bar. Play it back on the same drums, in time.",
-      keys: "Keys 1, 2, 3 are the drums",
+      pc: "Their drumline plays a bar. Play it back in time. Left arrow is the snare, up the tenors, right the bass.",
+      pcgo: "Listen, then play it back",
       win: { fans: 2, mo: 10 },
       ok: { mo: 6 },
       tx: [
@@ -2941,7 +3171,7 @@ const CAMP = (() => {
         this.go(S, cl(Math.floor((X - S.W / 2) / Math.min(S.W / 3, 200 * S.u) + 1.5), 0, 2));
       },
       key(S, k) {
-        const d = { 1: 0, 2: 1, 3: 2, ArrowLeft: 0, ArrowDown: 1, ArrowUp: 1, ArrowRight: 2 }[k];
+        const d = { ArrowLeft: 0, ArrowDown: 1, ArrowUp: 1, ArrowRight: 2 }[k];
         if (d != null) this.go(S, d);
       },
       draw(S) {
@@ -3015,8 +3245,8 @@ const CAMP = (() => {
           const x = X(n.s),
             y = sy + sh * (0.25 + n.d * 0.25);
           c.globalAlpha = hide_ && n.v == null ? 0.0 : S.ph === "ans" && n.v == null ? 0.55 : 1;
-          oval(x, y, 8.4 * u, 6.4 * u, n.v == null ? INK : n.v > 0.6 ? "#207c22" : n.v > 0 ? "#b07a1e" : "#a33326", 0, -0.35);
-          line([x + 7 * u, y, x + 7 * u, y - 24 * u], 1.7 * u, INK);
+          oval(x, y, 12 * u, 9.4 * u, n.v == null ? INK : n.v > 0.6 ? "#207c22" : n.v > 0 ? "#b07a1e" : "#a33326", 0, -0.35);
+          line([x + 10.4 * u, y, x + 10.4 * u, y - 28 * u], 2.6 * u, INK);
           c.globalAlpha = 1;
         });
         const b = (S.t - S.t0) / S.sl;
@@ -3024,7 +3254,7 @@ const CAMP = (() => {
           const x = X(Math.max(-0.6, b));
           line([x, sy - 5, x, sy + sh + 5], 2.4, S.ph === "ans" ? "#a33326" : "#8a7d66");
         }
-        if (S.ph === "ans" && b < 0) label("Yours", W / 2, sy + sh / 2, 26 * u);
+        if (S.q == null) slab(S.ph === "ans" ? "YOUR TURN" : "LISTEN", W / 2, sy + sh + 42 * u, 44 * u, S.ph === "ans" ? GLD : "#ffffff");
         // yours, from above
         [0, 1, 2].forEach((d) => {
           const [x, y, r] = this.dr(S, d),
@@ -3035,10 +3265,20 @@ const CAMP = (() => {
           oval(x, y, r * 0.88, r * 0.73, h > 0 ? "#fffaf0" : "#e9e0cc", 1.2);
           oval(x, y, r * (0.3 + h * 0.3), r * (0.25 + h * 0.25), h > 0 ? "rgba(163,51,38,.35)" : "rgba(120,100,70,.16)", 0);
           for (let i = 0; i < 8; i++) oval(x + Math.cos((i / 8) * TAU) * r * 0.94, y + Math.sin((i / 8) * TAU) * r * 0.785, 2.4, 2.4, "#cfc8b8", 0.8);
+          // on the first bar the next drum lights up
+          const nx_ = S.ph === "ans" && !S.rd && S.nt_.find((n) => n.v == null);
+          if (nx_ && nx_.d === d) {
+            c.beginPath();
+            c.ellipse(x, y, r * 1.08, r * 0.92, 0, 0, TAU);
+            c.lineWidth = 8 * u;
+            c.strokeStyle = "#ffffff";
+            c.stroke();
+          }
+          if (S.keys) way(x, y + r * 1.24, 17 * u, [Math.PI, -Math.PI / 2, 0][d], 0);
           const q = (1 - h) * 26 * u;
           line([x + r * 0.9, y + r * 0.95, x + r * 0.14, y - q * 0.7], 5.4 * u, "#a57f4e", 1.4);
           oval(x + r * 0.1, y - q * 0.75, 5 * u, 4 * u, "#c9a77a", 1.2);
-          txt(["Snare", "Tenors", "Bass"][d] + (S.keys ? `  ${d + 1}` : ""), x, y + r * 0.43, 17 * u, "#5c4c36");
+          txt(["Snare", "Tenors", "Bass"][d], x, y + r * 0.43, 17 * u, "#5c4c36");
         });
       },
       bot(S, p) {
@@ -3053,7 +3293,7 @@ const CAMP = (() => {
           n.bt = 1;
           const d = slip(S, id, p.er * 1.3) ? (n.d + 1) % 3 : n.d,
             [x, y] = this.dr(S, d);
-          return { x, y, k: String(d + 1) };
+          return { x, y, k: ["ArrowLeft", "ArrowUp", "ArrowRight"][d] };
         }
       },
     },
@@ -3064,9 +3304,11 @@ const CAMP = (() => {
     "flag",
     {
       n: "Run the flag out",
+      go: "Slide to steer around people",
       on: (x) => (x.home ? 1.8 : 0.4),
       how: "You are in front with the flag and the smoke machine is winning. Slide to steer around people.",
-      keys: "Hold left or right",
+      pc: "You are in front with the flag and the smoke machine is winning. Hold left or right to steer around people.",
+      pcgo: "Hold left or right to steer",
       win: { fans: 2, mo: 12 },
       ok: { mo: 7 },
       tx: [
@@ -3083,10 +3325,10 @@ const CAMP = (() => {
         S.to = 0;
         S.kd = 0;
         S.ob = [];
-        S.nx = 0.9;
+        S.nx = 0;
         S.n = 0;
         S.ok = 0;
-        S.T = 14;
+        S.T = 13;
         S.stum = -9;
         S.v = lv(S, 5.8, 6, 7) * deep(S);
       },
@@ -3100,7 +3342,7 @@ const CAMP = (() => {
           S.nx = lv(S, 1.1, 0.95, 0.82) / deep(S);
           const h = hsh(S.seed, S.n * 3),
             a = cl(S.x + (hsh(S.seed, S.n * 3 + 1) - 0.5) * 0.9, -2, 2);
-          S.ob.push({ x: a, z: 15, k: Math.floor(h * 5), n: S.n });
+          S.ob.push({ x: a, z: S.n ? 13 : 8.5, k: Math.floor(h * 5), n: S.n });
           // and somebody on the side you would rather go
           if (S.n > 1 && hsh(S.seed, S.n * 3 + 2) < lv(S, 0.2, 0.45, 0.65)) {
             const d = a > 0 ? -1 : 1;
@@ -3121,7 +3363,7 @@ const CAMP = (() => {
           }
         }
         S.ob = S.ob.filter((o) => o.z > 0.2);
-        S.hint = S.t < 1.6 ? "Slide to steer" : "";
+        S.hint = "";
         if (S.t > S.T) end(S, 1 - (S.bad || 0) * lv(S, 0.2, 0.145, 0.135), ["Tangled up", "Made it, mostly", "Flag is out", "Clean run"]);
       },
       bar: (S) => ["To midfield", 1 - S.t / S.T],
@@ -3372,9 +3614,11 @@ const CAMP = (() => {
     "sign",
     {
       n: "Read their boards",
-      on: () => 1,
+      go: "Slide the binoculars onto a board",
+      on: () => 0, // out of the rotation, kept for old saves
       how: "Three of their signals matter today. Slide the binoculars onto those boards and hold still to read them.",
-      keys: "Hold the arrow keys to look around",
+      pc: "Three of their signals matter today. Move the binoculars onto those boards with the arrows and hold still to read them.",
+      pcgo: "Arrows move the binoculars",
       win: {
         f: [
           ["pd", 3, "h"],
@@ -3397,7 +3641,7 @@ const CAMP = (() => {
         S.want = a.slice(0, 3);
         const at = [...Array(10).keys()].sort((x, y) => h(x + 40) - h(y + 40)).slice(0, S.n);
         S.men = at.map((g, i) => ({ g, s: a[i], o: h(i + 60) * 4, i }));
-        S.men.forEach((m) => (m.p = [((m.g % 5) + 0.5) / 5 - 0.5 + (h(m.g + 70) - 0.5) * 0.05, m.g < 5 ? 0.3 : 0.49]));
+        S.men.forEach((m) => (m.p = [((m.g % 5) + 0.5) / 5 - 0.5 + (h(m.g + 70) - 0.5) * 0.05, m.g < 5 ? 0.3 : S.W > S.H * 1.25 ? 0.57 : 0.49]));
         S.got = [];
         S.sx = S.tx = 0;
         S.sy = S.ty = 0.6;
@@ -3442,11 +3686,11 @@ const CAMP = (() => {
             S.rd = 0;
             const y = S.want.includes(n.s);
             if (y) S.got.push(n.s);
-            note(S, y ? "Got it" : "Means nothing", X, Y - 120 * S.u, y);
+            note(S, y ? "Got it" : "Means nothing", X, Math.max(Y - 120 * S.u, 120 * S.u), y);
             sfx(y ? "tick" : "cut");
           }
         }
-        S.hint = S.t < 2 ? "Hold steady on a board" : "";
+        S.hint = S.on_ ? "Hold it there" : "";
         if (S.got.length > 2) end(S, 0.68 + 0.32 * cl(((S.T - S.t) / S.T) * 1.9, 0, 1), ["", "", "All three signals", "Read like a menu"]);
         else if (S.t > S.T) end(S, S.got.length * 0.24, ["Read the lunch order", "Not enough to go on", "", ""]);
       },
@@ -3578,11 +3822,12 @@ const CAMP = (() => {
           c.stroke();
         }
         // the three that matter, on an index card
-        const w = 172 * u,
-          y = H - 128 * u;
-        box(W / 2 - w / 2, y, w, 62 * u, PAPER, 1.6);
+        const w = 262 * u,
+          y = 8 * u;
+        box(W / 2 - w / 2, y, w, 62 * u, "#ffffff", 4 * u, 8 * u);
+        slab("FIND", W / 2 - 92 * u, y + 32 * u, 27 * u, RED);
         S.want.forEach((s, i) =>
-          put(W / 2 + (i - 1) * 54 * u, y + 31 * u, u * 1.05, 0, () => {
+          put(W / 2 + (i * 58 - 24) * u, y + 31 * u, u * 1.15, 0, () => {
             c.globalAlpha = S.got.includes(s) ? 0.35 : 1;
             SYM[s]();
             c.globalAlpha = 1;
@@ -3630,9 +3875,10 @@ const CAMP = (() => {
     "tee",
     {
       n: "T-shirt cannon",
+      go: "Pull back, aim, let go",
       on: (x) => (x.home ? 1.3 : 0),
       how: "Pull back, aim, let go. The people waving want one, and they will not stand still.",
-      keys: "Hold left or right to aim, hold space for power, let go to fire",
+      pc: "Hold the mouse button, pull back, aim, let go. The people waving want one, and they will not stand still.",
       win: { fans: 4 },
       ok: { fans: 2 },
       tx: [
@@ -3665,7 +3911,7 @@ const CAMP = (() => {
         return [S.W / 2 + S.ax * this.hw(S), this.ry(S, cl(S.pwr, 0, 1.1) * 3.4 - 0.2)];
       },
       fire(S) {
-        if (S.q != null || S.n < 1 || S.pwr < 0.06) return ((S.pwr = 0), void (S.ox = null));
+        if (S.q != null || S.n < 1 || S.pwr < 0.025) return ((S.pwr = 0), void (S.ox = null));
         const [x, y] = this.land(S);
         S.n--;
         S.sh.push({ x, y, l: 0, c: S.n });
@@ -3693,7 +3939,7 @@ const CAMP = (() => {
             const q = Math.hypot(S.W / 2 + f.x * this.hw(S) - s.x, (this.ry(S, f.r) - s.y) * 0.9);
             if (q < bd) ((bd = q), (b = f));
           });
-          const ok = bd < lv(S, 42, 31, 27) * S.u * room(S, this.hw(S)) * (S.keys ? 1.25 : 1);
+          const ok = bd < lv(S, 42, 31, 27) * S.u * room(S, this.hw(S));
           if (ok) {
             S.pt += 1 + b.r * 0.07;
             const i = S.tg.indexOf(b);
@@ -3730,19 +3976,6 @@ const CAMP = (() => {
       },
       up(S) {
         this.fire(S);
-      },
-      key(S, k) {
-        if (k === "ArrowLeft" || k === "a") S.kd = -1;
-        if (k === "ArrowRight" || k === "d") S.kd = 1;
-        if (k === " ") S.pmp = 1;
-      },
-      keyup(S, k) {
-        if (/Left|^a$/.test(k) && S.kd < 0) S.kd = 0;
-        if (/Right|^d$/.test(k) && S.kd > 0) S.kd = 0;
-        if (k === " " && S.pmp) {
-          S.pmp = 0;
-          this.fire(S);
-        }
       },
       draw(S) {
         const { W, H, u } = S,
@@ -3840,6 +4073,15 @@ const CAMP = (() => {
             () => (box(-12, -8, 24, 16, A, 1.6, 5), line([-4, -8, -4, 8], 2, B)),
           );
         });
+        if (S.n === 7 && S.pwr < 0.06 && S.q == null) {
+          const q = S.calm ? 0.5 : (S.ct * 0.8) % 1,
+            hx = cx_ + 92 * u,
+            hy = H * 0.72 + q * 110 * u;
+          line([hx, H * 0.72, hx, H * 0.72 + 130 * u], 12 * u, GLD, 7 * u);
+          poly([hx - 22 * u, H * 0.72 + 124 * u, hx + 22 * u, H * 0.72 + 124 * u, hx, H * 0.72 + 154 * u], GLD, 4 * u);
+          slab("PULL", hx, H * 0.69, 30 * u, "#ffffff");
+          oval(hx, hy, 17 * u, 17 * u, "#ffffff", 4 * u);
+        }
         // you, from behind, with the thing on your shoulder
         const k = S.kick && S.ct - S.kick < 0.16 ? 1 : 0,
           a = S.ax * 0.42;
@@ -3885,7 +4127,7 @@ const CAMP = (() => {
           e = p.sd * 2,
           wait = 0.62 + (S.bp ? 0.06 : 0.3),
           x = cl(f.x + f.v * (slip(S, id, p.er * 3) ? 0 : wait) + nz(S, id, e), -0.98, 0.98),
-          pw = (f.r + 0.2) / 3.4 + nz(S, id + "p", e * 0.7);
+          pw = Math.max(0.05, (f.r + 0.2) / 3.4 + nz(S, id + "p", e * 0.7));
         if (p.keys) {
           if (S.pmp) {
             if (S.pwr >= pw) return { kh: "" };
@@ -3920,9 +4162,9 @@ const CAMP = (() => {
     "dare",
     {
       n: "Beat the kicker",
+      go: "Tap low on the ball",
       on: (x) => (x.wx === "wind" ? 2 : 1),
       how: "Tap the ball where your foot should meet it: low, and on the side the wind is blowing to. One line for every 5 mph.",
-      keys: "Left and right move the mark, space kicks",
       win: { f: [["px", 2, "h"]], room: 2 },
       ok: { room: 2 },
       tx: [
@@ -3940,23 +4182,31 @@ const CAMP = (() => {
         S.kk = guyAt([9]);
         this.next(S);
       },
+      // every kick has something wrong with it: nothing, a holder with allergies, a wind that turns, a watermelon that rolls
       next(S) {
         const h = hsh(S.seed, S.i + 2),
           m = lv(S, 2, 3, 4);
+        S.rl = hsh(S.seed, S.i + 40) < 0.5 ? -1 : 1;
         S.w = (h < 0.5 ? -1 : 1) * (1 + Math.floor(hsh(S.seed, S.i + 20) * m)) * 5;
         if (S.i && S.w === S.lw) S.w = -S.w;
         S.lw = S.w;
         // late in the swing the flag can turn
-        S.gu = S.i > 0 && hsh(S.seed, S.i + 30) < lv(S, 0, 0.65, 0.85) ? (S.w > 0 ? -1 : 1) * (S.i % 2 ? 10 : 5) : 0;
+        S.gu = S.i === 2 ? (S.w > 0 ? -1 : 1) * lv(S, 5, 10, 10) : 0;
+        pop(S, ["Free one", "His cousin holds. Allergies", "The wind is a liar", "That is a watermelon"][S.i], S.W / 2, S.H * 0.13, 1, 0.8);
         S.t0 = S.t;
-        S.sw = lv(S, 2.4, 1.6, 1.4) / deep(S);
+        S.sw = (lv(S, 2.4, 1.6, 1.4) / deep(S)) * [1, 1.15, 1, 1.15][S.i];
         S.fl_ = null;
         S.cur = 0;
       },
       wind(S) {
         return S.w + (S.gu && S.t - S.t0 > S.sw * 0.42 ? S.gu : 0);
       },
-      by: (S) => [S.W / 2, S.H * 0.68, 78 * S.u],
+      sz: (S) => (S.i === 1 ? cl((S.t - S.t0 - S.sw * 0.34) / 0.12, 0, 1) : 0),
+      by(S) {
+        const t = (S.fl_ ? S.fl_.t : S.t) - S.t0,
+          d = S.i === 1 ? this.sz(S) * 62 : S.i === 3 ? Math.sin(t * 2.6) * 74 : 0;
+        return [S.W / 2 + S.rl * d * S.u, S.H * 0.68, 78 * S.u];
+      },
       go(S, x, y) {
         if (S.fl_ || S.q != null) return;
         const w = this.wind(S) / 5,
@@ -3979,9 +4229,9 @@ const CAMP = (() => {
       step(S) {
         if (S.q != null) return;
         const w = this.wind(S);
-        S.hint = S.fl_ ? "" : `Wind ${Math.abs(w)} mph to the ${w > 0 ? "right" : "left"}`;
+        S.hint = S.fl_ ? "" : `Low, ${Math.abs(w) / 5} line${Math.abs(w) > 5 ? "s" : ""} ${w > 0 ? "right" : "left"} of the laces`;
         if (S.fl_) {
-          if (S.t - S.fl_.t > 1.05) {
+          if (S.t - S.fl_.t > 0.7) {
             if (++S.i > 3) end(S, S.pt / 4, ["Lessons are extra", "He was kind about it", "Beat him by one", "Four for four"]);
             else this.next(S);
           }
@@ -3992,11 +4242,6 @@ const CAMP = (() => {
         const [x, y, r] = this.by(S);
         if (Math.abs(X - x) < r * 1.3 && Math.abs(Y - y) < r * 1.9) this.go(S, cl((X - x) / (r * 0.2), -5, 5), (Y - y) / (r * 1.5));
       },
-      key(S, k) {
-        if (k === "ArrowLeft" || k === "a") S.cur = Math.max(-5, S.cur - 1);
-        if (k === "ArrowRight" || k === "d") S.cur = Math.min(5, S.cur + 1);
-        if (k === " " || k === "Enter") this.go(S, S.cur, 0.3);
-      },
       draw(S) {
         const { W, H, u } = S,
           [bx, by, r] = this.by(S),
@@ -4005,26 +4250,9 @@ const CAMP = (() => {
           far = 1 - S.i * 0.11;
         wall(S, "end", () => {
           shade(0, hz, "#b9c3c0", "#ead9b6");
-          for (let i = 0; i < 5; i++) {
-            c.globalAlpha = 0.35;
-            blob(
-              [
-                W * (i * 0.27 - 0.1),
-                H * (0.09 + (i % 3) * 0.05),
-                W * (i * 0.27 + 0.05),
-                H * (0.07 + (i % 3) * 0.05),
-                W * (i * 0.27 + 0.22),
-                H * (0.09 + (i % 3) * 0.05),
-                W * (i * 0.27 + 0.06),
-                H * (0.11 + (i % 3) * 0.05),
-              ],
-              "#f3ead8",
-              0,
-            );
-            c.globalAlpha = 1;
-          }
+          (cloud(W * 0.2, H * 0.07, 0.8 * u), cloud(W * 0.84, H * 0.05, u));
           // empty seats, two hours early
-          poly([0, hz, 0, hz - 74 * u, W, hz - 74 * u, W, hz], "#9d9482", 1.4);
+          poly([0, hz, 0, hz - 74 * u, W, hz - 74 * u, W, hz], "#ffc06a", 2.2);
           for (let i = 1; i < 7; i++) line([0, hz - i * 11 * u, W, hz - i * 11 * u], 0.8, "#7f7666");
           for (let x = 0; x < W; x += 62 * u) line([x, hz, x + (x - W / 2) * 0.05, hz - 74 * u], 1, "#7f7666");
           lawn(0, hz, W, H, 9);
@@ -4085,7 +4313,27 @@ const CAMP = (() => {
         );
         label(`${Math.abs(w)} mph`, px, H * 0.6 - 196 * u, 17 * u);
         // the ball, close enough to read
-        const f = S.fl_;
+        const f = S.fl_,
+          mel = S.i === 3;
+        // the cousin, flat on the grass, one finger on the ball
+        if (S.i === 1 && (!f || f.x == null)) {
+          const z = this.sz(S),
+            gx = W / 2 - S.rl * 118 * u;
+          tface(gx, by + r * 0.86, 47 * u, {
+            sk: SKN[4],
+            hr: "afro",
+            mo: z ? "open" : "wob",
+            op: 1,
+            eye: z > 0 && z < 1 ? "shut" : 0,
+            lid: 0.4,
+            br: -1,
+            red: 0.25,
+            look: [S.rl, 0],
+            rot: z > 0 && z < 1 ? S.rl * 0.4 : 0,
+          });
+          line([gx + S.rl * 26 * u, by + r * 1.5, bx - S.rl * 14 * u, by - r * 1.42], 15 * u, SKN[4], 7 * u);
+          if (z) slab("ACHOO", cl(gx, 62 * u, W - 62 * u), by - r * 0.35, 30 * u, "#fff", NK, S.rl * 0.12);
+        }
         if (!f || f.x == null) {
           poly([bx - 40 * u, by + r * 1.62, bx + 40 * u, by + r * 1.62, bx + 22 * u, by + r * 1.3, bx - 22 * u, by + r * 1.3], "#2b2622", 1.6);
           c.save();
@@ -4094,23 +4342,41 @@ const CAMP = (() => {
           c.quadraticCurveTo(bx + r * 1.75, by, bx, by + r * 1.5);
           c.quadraticCurveTo(bx - r * 1.75, by, bx, by - r * 1.5);
           c.closePath();
-          pen("#87512f", 2.4);
+          pen(mel ? "#2fae4e" : "#c4622d", 2.4);
           c.clip();
-          c.fillStyle = "#6b3d22";
+          if (mel)
+            for (let i = -3; i < 4; i++)
+              line(
+                [
+                  bx + i * r * 0.36,
+                  by - r * 1.6,
+                  bx + i * r * 0.44 + 9 * u,
+                  by - r * 0.5,
+                  bx + i * r * 0.44 - 9 * u,
+                  by + r * 0.5,
+                  bx + i * r * 0.36,
+                  by + r * 1.6,
+                ],
+                11 * u,
+                "#0f6b35",
+                0,
+                1,
+              );
+          c.fillStyle = mel ? "rgba(6,60,30,.28)" : "#a34a1d";
           c.beginPath();
           c.ellipse(bx + r * 0.75, by + r * 0.1, r * 0.7, r * 1.7, 0, 0, TAU);
           c.fill();
-          for (let i = 0; i < 90; i++) oval(bx + (hsh(i, 1) - 0.5) * r * 1.9, by + (hsh(i, 2) - 0.5) * r * 2.9, 1.1, 1.1, "rgba(40,20,10,.35)", 0);
           c.restore();
-          [-1, 1].forEach((z) =>
-            line(
-              [bx - r * 0.44, by + z * r * 0.98 + z * r * 0.03, bx, by + z * r * 0.92, bx + r * 0.44, by + z * r * 0.98 + z * r * 0.03],
-              6 * u,
-              PAPER,
-              0,
-              1,
-            ),
-          );
+          if (!mel)
+            [-1, 1].forEach((z) =>
+              line(
+                [bx - r * 0.44, by + z * r * 0.98 + z * r * 0.03, bx, by + z * r * 0.92, bx + r * 0.44, by + z * r * 0.98 + z * r * 0.03],
+                6 * u,
+                PAPER,
+                0,
+                1,
+              ),
+            );
           line([bx, by - r * 0.6, bx, by - r * 0.06], 4 * u, PAPER);
           for (let i = 0; i < 5; i++) line([bx - 9 * u, by - r * 0.53 + i * r * 0.11, bx + 9 * u, by - r * 0.53 + i * r * 0.11], 3 * u, PAPER);
           // lines to aim by
@@ -4119,10 +4385,6 @@ const CAMP = (() => {
             const x = bx + i * r * 0.2,
               hh = i ? 9 : 15;
             line([x, by + r * 0.42 - hh * u, x, by + r * 0.42 + hh * u], i ? 2.4 : 3.6, i ? "#f3ead8" : "#e8c46a");
-          }
-          if (S.keys) {
-            const x = bx + S.cur * r * 0.2;
-            poly([x - 9, by + r * 0.42 + 34 * u, x + 9, by + r * 0.42 + 34 * u, x, by + r * 0.42 + 19 * u], "#e8c46a", 1.4);
           }
           // the shoe is on its way
           if (S.q == null && !f && S.phase !== "ready") {
@@ -4142,7 +4404,9 @@ const CAMP = (() => {
           const t = cl((S.t - f.t) / 0.85, 0, 1),
             x = bx + (W / 2 + f.m * gw * 0.82 - bx) * Math.pow(t, 0.7),
             y = by + ((f.low ? gy - 105 * u * far : gy - 20 * u) - by) * Math.pow(t, 0.62) - Math.sin(t * Math.PI) * 40 * u;
-          pig(c, x, y, Math.max(4, r * 0.82 * Math.pow(1 - t, 1.6) + 5 * u), S.t * 14);
+          const q = Math.max(4, r * 0.82 * Math.pow(1 - t, 1.6) + 5 * u);
+          if (mel) (oval(x, y, q * 0.8, q, "#2fae4e", 3 * u), line([x, y - q * 0.8, x, y + q * 0.8], q * 0.2, "#0f6b35"));
+          else pig(c, x, y, q, S.t * 14);
         }
         // made and missed
         const wn = 34 * u;
@@ -4181,9 +4445,11 @@ const CAMP = (() => {
     "tape",
     {
       n: "Tape ankles",
+      go: "Follow the dots, do not lift",
       on: () => 1,
       how: "Follow the dots around the ankle without lifting your finger. Lift early and it peels.",
-      keys: "Press the arrow that points to the next dot",
+      pc: "Hold the mouse button and follow the dots around the ankle. Let go early and it peels.",
+      pcgo: "Follow the dots, do not let go",
       win: {
         f: [
           ["ry", 2, "h"],
@@ -4203,7 +4469,7 @@ const CAMP = (() => {
         S.i = 0;
         S.done_ = 0;
         S.err = 0;
-        S.T = lv(S, 16, 9.5, 8) / (1 + S.dep * 0.1);
+        S.T = lv(S, 21, 13.5, 11) / (1 + S.dep * 0.1);
         this.next(S);
       },
       // wraps cross the ankle and the arch, in a different order each foot
@@ -4264,8 +4530,7 @@ const CAMP = (() => {
         if (S.k >= S.p.length) {
           note(S, ["Next", "Next", "That is everybody"][S.i], S.W / 2, S.H * 0.2);
           S.i++;
-          S.hold = null;
-          if (S.i > 2) end(S, 0.72 + 0.3 * cl((S.T - S.t) / 5, 0, 1) - S.err * 0.035, ["", "", "Good tape", "Not one wrinkle"]);
+          if (S.i > 2) end(S, 0.72 + 0.3 * cl((S.T - S.t) / 8, 0, 1) - S.err * 0.035, ["", "", "Good tape", "Not one wrinkle"]);
           else this.next(S);
         }
       },
@@ -4283,9 +4548,9 @@ const CAMP = (() => {
       step(S) {
         if (S.q != null) return;
         S.hint = `Ankle ${Math.min(3, S.i + 1)} of 3`;
-        if (S.t > S.T * (S.keys ? 1.5 : 1)) end(S, (S.done_ / 31) * 0.62 - S.err * 0.02, ["Feet taped together", "It holds, for now", "", ""]);
+        if (S.t > S.T) end(S, (S.done_ / 31) * 0.62 - S.err * 0.02, ["Feet taped together", "It holds, for now", "", ""]);
       },
-      bar: (S) => ["Bus is running", 1 - S.t / (S.T * (S.keys ? 1.5 : 1))],
+      bar: (S) => ["Bus is running", 1 - S.t / S.T],
       tap(S, X, Y) {
         const [x, y] = this.spot(S, Math.max(0, S.k - (S.k ? 1 : 0)));
         S.on_ = Math.hypot(X - x, Y - y) < 56;
@@ -4294,7 +4559,15 @@ const CAMP = (() => {
         this.drag(S, X, Y);
       },
       drag(S, X, Y) {
-        if (S.q != null || !S.on_) return;
+        if (S.q != null) return;
+        // still pressed from the last foot, or after a slip: slide back onto the dot and go on
+        if (!S.on_) {
+          const [x, y] = this.spot(S, Math.max(0, S.k - (S.k ? 1 : 0)));
+          if (Math.hypot(X - x, Y - y) > 30) return;
+          S.on_ = 1;
+          S.lx = X;
+          S.ly = Y;
+        }
         const dx = X - S.lx,
           dy = Y - S.ly,
           far = Math.hypot(dx, dy);
@@ -4323,16 +4596,6 @@ const CAMP = (() => {
           dx = b[0] - a[0],
           dy = b[1] - a[1];
         return Math.abs(dx) > Math.abs(dy) * 0.9 ? (dx > 0 ? "ArrowRight" : "ArrowLeft") : dy > 0 ? "ArrowDown" : "ArrowUp";
-      },
-      key(S, k) {
-        if (S.q != null || !/^Arrow/.test(k) || S.t < (S.kl || 0)) return;
-        if (k === this.dir(S)) {
-          S.kl = S.t + 0.09;
-          this.hitd(S);
-        } else {
-          S.kl = S.t + 0.3;
-          this.rip(S);
-        }
       },
       draw(S) {
         const { W, H, u } = S,
@@ -4409,15 +4672,10 @@ const CAMP = (() => {
           for (let i = Math.min(S.p.length - 1, S.k + 2); i >= S.k; i--) {
             const [x, y] = this.spot(S, i),
               me_ = i === S.k;
-            oval(x, y, me_ ? 19 : 9, me_ ? 19 : 9, me_ ? "#e8c46a" : "rgba(239,230,210,.7)", me_ ? 2 : 1.2);
-            if (me_)
-              txt(
-                S.keys ? { ArrowUp: "\u2191", ArrowDown: "\u2193", ArrowLeft: "\u2190", ArrowRight: "\u2192" }[this.dir(S)] : String(i + 1),
-                x,
-                y + 1,
-                21,
-                INK,
-              );
+            me_
+              ? oval(x, y, 27 + (S.calm ? 0 : Math.sin(S.ct * 9) * 3), 27 + (S.calm ? 0 : Math.sin(S.ct * 9) * 3), GLD, 4)
+              : oval(x, y, 13, 13, "#ffffff", 2.4);
+            if (me_) txt(String(i + 1), x, y + 1, 28, INK);
           }
         label(`${m.n}, ${POSN[m.p].toLowerCase()}`, X, H * 0.9 - 16 * u, 17 * u);
       },
@@ -4507,9 +4765,9 @@ const CAMP = (() => {
     "hype",
     {
       n: "The speech",
+      go: "Tap the words worth saying",
       on: () => 1.1,
       how: "Words are coming out of your mouth. Tap the ones worth saying. Let the rest go by.",
-      keys: "Keys 1, 2, 3 for left, middle, right",
       win: { mo: 14, room: 2 },
       ok: { mo: 8, room: 1 },
       tx: [
@@ -4527,7 +4785,7 @@ const CAMP = (() => {
         S.d_ = h(SAY.dn, 2);
         S.n = lv(S, 14, 16, 18);
         S.wd = [];
-        S.nx = 0.5;
+        S.nx = 0.1;
         S.i = 0;
         S.good = 0;
         S.sum = 0;
@@ -4579,14 +4837,9 @@ const CAMP = (() => {
         const w = S.wd
           .filter((w) => !w.d)
           .map((w) => [w, ...this.at_(S, w)])
-          .filter((a) => Math.abs(a[1] - X) < a[3] * 0.55 && Math.abs(a[2] - Y) < 46 * S.u)
+          .filter((a) => Math.abs(cl(a[1], a[3] * 0.6, S.W - a[3] * 0.6) - X) < a[3] * 0.72 && Math.abs(a[2] - Y) < 46 * S.u)
           .sort((a, b) => Math.abs(a[2] - Y) - Math.abs(b[2] - Y))[0];
         if (w) this.hit(S, w[0]);
-      },
-      key(S, k) {
-        const l = { 1: 0, 2: 1, 3: 2, ArrowLeft: 0, ArrowUp: 1, ArrowDown: 1, ArrowRight: 2 }[k];
-        const w = S.wd.find((w) => !w.d && w.l === l);
-        if (w) this.hit(S, w);
       },
       draw(S) {
         const { W, H, u } = S,
@@ -4608,12 +4861,6 @@ const CAMP = (() => {
           c.fillStyle = "#4a453c";
           c.fillRect(0, H * 0.59, W, H);
           for (let i = 1; i < 9; i++) line([0, H * 0.59 + i * i * 4 * u, W, H * 0.59 + i * i * 4 * u], 0.8, "#3a362f");
-          // light from above
-          const g = c.createRadialGradient(W / 2, 0, 10, W / 2, 0, H * 0.7);
-          g.addColorStop(0, "rgba(255,240,205,.32)");
-          g.addColorStop(1, "rgba(255,240,205,0)");
-          c.fillStyle = g;
-          c.fillRect(0, 0, W, H);
         });
         // you, on an equipment trunk
         box(W / 2 - 62 * u, H * 0.655, 124 * u, 46 * u, "#54462f", 1.8, 3);
@@ -4668,19 +4915,17 @@ const CAMP = (() => {
           const [x, y, g_] = this.at_(S, w),
             q = w.d ? cl((S.ct - w.e) / 0.35, 0, 1) : 0;
           c.globalAlpha = 1 - q;
-          c.font = font(24 * u, 850);
-          let px = 24 * u;
+          let px = 27 * u;
+          c.font = tf(px);
           const mw = c.measureText(w.t).width;
-          if (mw > g_ * 0.92 - 14) px *= (g_ * 0.92 - 14) / mw;
-          px = Math.max(14, px);
-          c.font = font(px, 850);
-          const ww = Math.max(74 * u, c.measureText(w.t).width + 18);
-          box(x - ww / 2, y - 23 * u, ww, 46 * u, w.k === "yes" ? "#207c22" : w.k === "no" ? "#8f2f22" : PAPER, 1.8, 2);
-          txt(w.t, x, y + 1, px, w.k === "yes" || w.k === "no" ? "#fff" : INK, "center", 850);
+          if (mw > g_ * 1.5 - 24) px *= (g_ * 1.5 - 24) / mw;
+          c.font = tf(px);
+          const ww = Math.max(84 * u, c.measureText(w.t).width + 26 * u),
+            x_ = cl(x, ww / 2 + 4, W - ww / 2 - 4);
+          box(x_ - ww / 2, y - 27 * u, ww, 54 * u, w.k === "yes" ? "#19b56b" : w.k === "no" ? RED : "#ffffff", 4 * u, 12 * u);
+          slab(w.t, x_, y + 1, px, w.k === "yes" || w.k === "no" ? "#ffffff" : NK, 0);
           c.globalAlpha = 1;
         });
-        if (S.keys)
-          [0, 1, 2].forEach((l) => txt(String(l + 1), W / 2 + (l - 1) * Math.min(W / 3, 250 * u) * 0.8, H * 0.53, 20, "rgba(243,234,216,.8)"));
       },
       bar: (S) => ["The room", S.m],
       bot(S, p) {
@@ -4699,9 +4944,10 @@ const CAMP = (() => {
     "auto",
     {
       n: "Work the autograph line",
+      go: "Give each one what they hold out",
       on: (x) => (x.road ? 0.4 : 1.1),
       how: "Sixteen people, one gate. Sign what needs signing, pose for the phones, slap the hands.",
-      keys: "Keys 1 sign, 2 photo, 3 high five",
+      pc: "Sixteen people, one gate. Left arrow signs, up poses for the phones, right slaps the hands.",
       win: { fans: 3, room: 1 },
       ok: { fans: 2 },
       tx: [
@@ -4773,12 +5019,12 @@ const CAMP = (() => {
         this.go(S, cl(Math.floor((X - S.W / 2) / Math.min(S.W / 3, 200 * S.u) + 1.5), 0, 2));
       },
       key(S, k) {
-        const b = { 1: 0, 2: 1, 3: 2, ArrowLeft: 0, ArrowUp: 1, ArrowDown: 1, ArrowRight: 2 }[k];
+        const b = { ArrowLeft: 0, ArrowUp: 1, ArrowDown: 1, ArrowRight: 2 }[k];
         if (b != null) this.go(S, b);
       },
-      thing(S, k, x, y) {
+      thing(S, k, x, y, X, Y, z) {
         const [A, B] = S.mc[0];
-        put(x, y, 1, 0, () => {
+        put(X == null ? x : X, X == null ? y : Y, z || 1, 0, () => {
           if (k === 0) pig(c, 0, 0, 10, -0.3);
           if (k === 1) (blob([-10, 3, -10, -8, 0, -12, 10, -8, 10, 3], A, 1.2), blob([-14, 3, 4, -1, 14, 4, 0, 7], dk(A), 1.1));
           if (k === 2) (box(-13, -17, 26, 33, PAPER, 1.2), box(-10, -14, 20, 17, A, 0.8), txt("GO", 0, 10, 9, INK));
@@ -4791,7 +5037,8 @@ const CAMP = (() => {
               oval(0, -4, 5, 6, SKN[1], 1.1),
               [-4.4, -1.5, 1.5, 4.4].forEach((q) => line([q, -8, q * 1.3, -15], 2.3, SKN[1], 1.2)));
           if (k === 8)
-            (blob([-9, 14, -10, -4, -3, -6, -3, -25, 4, -25, 4, -6, 10, -4, 10, 14], B === "#ece4d2" ? A : B, 1.3), txt("1", 0, 5, 11, INK));
+            (blob([-9, 14, -10, -4, -3, -6, -3, -25, 4, -25, 4, -6, 10, -4, 10, 14], inky(A) ? RED : inky(B) || B === "#ece4d2" ? A : B, 1.3),
+              txt("1", 0, 5, 11, INK));
         });
       },
       draw(S) {
@@ -4853,6 +5100,18 @@ const CAMP = (() => {
             held: () => j < 2 && this.thing(S, k, 1, -68),
           });
         }
+        // what he wants, in a balloon nobody can miss
+        if (S.i < 16 && S.q == null) {
+          const k = S.q_[S.i],
+            z = 1 + (S.calm ? 0 : cl(0.25 - (S.t - S.t0) * 1.6, 0, S.phase === "live" ? 0.25 : 0)),
+            by = H * 0.235;
+          poly([W / 2 - 16 * u, by + 40 * u, W / 2 + 16 * u, by + 40 * u, W / 2 + 4 * u, by + 76 * u], "#ffffff", 4 * u);
+          box(W / 2 - 112 * u * z, by - 48 * u * z, 224 * u * z, 96 * u * z, "#ffffff", 4 * u, 20 * u);
+          c.fillStyle = "#ffffff";
+          c.fillRect(W / 2 - 14 * u, by + 34 * u, 28 * u, 12 * u);
+          this.thing(S, k, 0, 0, W / 2 - 62 * u, by, 2.5 * u);
+          slab(["SIGN IT", "SELFIE", "UP TOP"][this.want(k)], W / 2 + 38 * u, by, 30 * u * z, NK, 0);
+        }
         // three hands' worth of choices
         [0, 1, 2].forEach((b) => {
           const [x, y, w, h] = this.btn(S, b),
@@ -4869,7 +5128,8 @@ const CAMP = (() => {
                 [-7, -2.4, 2.4, 7].forEach((q) => line([q, -3, q * 1.35, -15], 3.6, SKN[1], 1.4)),
                 line([-9, 7, -16, -1], 3.8, SKN[1], 1.4));
           });
-          txt(["Sign", "Photo", "High five"][b] + (S.keys ? `  ${b + 1}` : ""), x, y + 31 * u, 19 * u, INK);
+          txt(["Sign", "Photo", "High five"][b], x, y + 31 * u, 19 * u, INK);
+          if (S.keys) way(x, y - 58 * u, 20 * u, [Math.PI, -Math.PI / 2, 0][b], 0);
         });
       },
       bot(S, p) {
@@ -4877,7 +5137,7 @@ const CAMP = (() => {
         const w = this.want(S.q_[S.i]),
           b = slip(S, S.i, p.er * 1.3) ? (w + 1) % 3 : w,
           [x, y] = this.btn(S, b);
-        return { x, y, k: String(b + 1) };
+        return { x, y, k: ["ArrowLeft", "ArrowUp", "ArrowRight"][b] };
       },
     },
   );
@@ -4887,9 +5147,9 @@ const CAMP = (() => {
     "spri",
     {
       n: "Water the grass",
+      go: "Tap a sprinkler as they step on it",
       on: (x) => (x.home ? (x.wx === "rain" || x.wx === "snow" ? 0 : 1.2) : 0),
-      how: "They are walking through plays on your field. Tap a sprinkler as they step over it. It takes a beat to come on.",
-      keys: "Keys 1 to 6 are the valves",
+      how: "They are walking through plays on your field. Tap a sprinkler as they step over it. You only have so much water.",
       win: { mo: 14, fans: 1 },
       ok: { mo: 8 },
       tx: [
@@ -4915,7 +5175,7 @@ const CAMP = (() => {
       },
       R: (S) => 40 * S.u,
       px(S, g, j) {
-        return S.W / 2 + g.d * (-S.W / 2 - 60 * S.u + (S.t - g.t) * g.v * S.u - j * 40 * S.u);
+        return S.W / 2 + g.d * (-S.W / 2 - (60 - (g.e || 0)) * S.u + (S.t - g.t) * g.v * S.u - j * 40 * S.u);
       },
       go(S, i) {
         if (S.q != null || i < 0 || i > 5 || S.w_ < 1 || S.t - S.sp[i] < 1.1) return;
@@ -4928,6 +5188,7 @@ const CAMP = (() => {
         if (S.nx <= 0 && S.n < S.all) {
           const h = hsh(S.seed, S.n);
           S.g.push({
+            e: S.n ? 0 : Math.max(150, S.W / 2 / S.u - 330),
             r: (S.n + Math.floor(h * 2)) % 3,
             d: hsh(S.seed, S.n + 20) < 0.5 ? 1 : -1,
             v: (92 + h * 62) * lv(S, 0.85, 1.05, 1.25) * deep(S),
@@ -4940,7 +5201,7 @@ const CAMP = (() => {
         }
         S.sp.forEach((t0, i) => {
           const a = S.t - t0;
-          if (a < 0.24 || a > 0.75) return;
+          if (a < 0.1 || a > 0.7) return;
           const [x] = this.head(S, i);
           S.g.forEach((g) => {
             if (g.r !== Math.floor(i / 2)) return;
@@ -4969,15 +5230,12 @@ const CAMP = (() => {
         }
         if (b >= 0) this.go(S, b);
       },
-      key(S, k) {
-        if (k >= "1" && k <= "6") this.go(S, k - 1);
-      },
       draw(S) {
         const { W, H, u } = S;
         wall(S, "prac", () => {
           shade(0, H * 0.14, "#d3cfb9", "#efe0bb");
           trees(H * 0.12, W, 34 * u, "#7db066", 8);
-          lawn(0, H * 0.13, W, H, 10, 0, "#4da235", "#42962b");
+          lawn(0, H * 0.13, W, H, 10, 0, "#43cf5b", "#35bd4f");
           for (let i = 0; i < 7; i++) {
             c.fillStyle = "rgba(232,225,208,.65)";
             c.fillRect(0, H * (0.2 + i * 0.1), W, 1.6);
@@ -4998,7 +5256,7 @@ const CAMP = (() => {
             const i = r * 2 + k,
               [x, y] = this.head(S, i),
               a = S.t - S.sp[i],
-              on_ = a > 0.24 && a < 0.8;
+              on_ = a > 0.1 && a < 0.72;
             oval(x, y + 6 * u, this.R(S), 24 * u, on_ ? "rgba(190,214,220,.35)" : "rgba(30,40,24,.10)", 0);
             if (!on_) {
               c.setLineDash([5, 6]);
@@ -5009,7 +5267,8 @@ const CAMP = (() => {
               c.stroke();
               c.setLineDash([]);
             }
-            const up = a < 0.95 ? Math.min(1, a * 6) : 0;
+            const up = a < 0.95 ? Math.min(1, a * 12) : 0;
+            oval(x, y + 4 * u, 21 * u, 11 * u, S.w_ ? "#2f8cff" : "#77808a", 3.4 * u);
             box(x - 5 * u, y - (2 + up * 12) * u, 10 * u, (8 + up * 12) * u, "#4a4d52", 1.4, 2);
             oval(x, y - (2 + up * 12) * u, 7 * u, 3 * u, "#2b2d31", 1.2);
           });
@@ -5039,18 +5298,17 @@ const CAMP = (() => {
             const i = r * 2 + k,
               [x, y] = this.head(S, i),
               a = S.t - S.sp[i];
-            if (a > 0.24 && a < 0.8) {
-              const z = Math.min(1, (a - 0.24) * 6);
+            if (a > 0.06 && a < 0.72) {
+              const z = Math.min(1, (a - 0.06) * 9);
               for (let q = -3; q < 4; q++)
                 line(
                   [x, y - 13 * u, x + q * 11 * u * z, y - (74 - Math.abs(q) * 8) * u * z, x + q * 22 * u * z, y + 10 * u],
-                  2.2,
-                  q % 2 ? "rgba(214,232,236,.95)" : "rgba(180,206,214,.9)",
+                  6 * u,
+                  q % 2 ? "#ffffff" : "#5cc4ff",
                   0,
                   1,
                 );
             }
-            if (S.keys) label(String(i + 1), x, y + 30 * u, 16);
           });
         }
       },
@@ -5080,9 +5338,9 @@ const CAMP = (() => {
     "ice",
     {
       n: "Ice bath, no blinking",
+      go: "Tap when he blinks",
       on: () => 1,
       how: "Their captain is in the other tub. Tap the moment he blinks. Both eyes. Nothing else counts.",
-      keys: "Space when he blinks",
       win: { f: [["rd", 3, "h"]], mo: 5 },
       ok: { f: [["rd", 2, "h"]] },
       tx: [
@@ -5102,6 +5360,10 @@ const CAMP = (() => {
         const n = 10,
           a = [...Array(n).keys()].sort((x, y) => hsh(S.seed, x) - hsh(S.seed, y));
         S.ev = [...Array(n)].map((_, i) => (a.indexOf(i) < 5 ? 0 : 1 + Math.floor(hsh(S.seed, i + 30) * 5)));
+        // the first one is honest
+        S.ev[S.ev.indexOf(0)] = S.ev[0];
+        S.ev[0] = 0;
+        S.nx = 0.9;
         S.e = null;
         S.lid = [0, 0];
       },
@@ -5137,7 +5399,7 @@ const CAMP = (() => {
           const k = S.ev[S.i],
             d = k === 0 ? lv(S, 0.34, 0.25, 0.19) / (1 + S.dep * 0.15) : 0.3 + hsh(S.seed, S.i) * 0.35;
           S.e = { k, t: S.t, d, g: lv(S, 0.38, 0.31, 0.22), r: 0 };
-          S.nx = d + 0.62 + hsh(S.seed, S.i + 60) * 0.85;
+          S.nx = d + 0.5 + hsh(S.seed, S.i + 60) * 0.65;
         }
         S.hint = `Blinks caught: ${S.hit_}`;
       },
@@ -5167,9 +5429,6 @@ const CAMP = (() => {
       },
       tap(S) {
         this.go(S);
-      },
-      key(S, k) {
-        if (k === " " || k === "Enter") this.go(S);
       },
       draw(S) {
         const { W, H, u } = S,
@@ -5324,9 +5583,9 @@ const CAMP = (() => {
     "trash",
     {
       n: "Finish his sentence",
+      go: "Pick the one that rhymes",
       on: (x) => (x.riv ? 2.2 : 1),
       how: "He talks, you answer. Pick the comeback that rhymes with his last word, before he walks off.",
-      keys: "Keys 1, 2, 3 pick an answer",
       win: { mo: 12, room: 2 },
       ok: { mo: 7 },
       tx: [
@@ -5393,29 +5652,17 @@ const CAMP = (() => {
           if (Math.abs(X - x) < w / 2 && Math.abs(Y - y) < h / 2 + 3) return this.go(S, i);
         }
       },
-      key(S, k) {
-        if (k >= "1" && k <= "3") this.go(S, k - 1);
-      },
       draw(S) {
         const { W, H, u } = S,
           fy = H * 0.66;
         wall(S, "fifty", () => {
           shade(0, H * 0.3, "#4b5564", "#8b8478");
           crowd(-6, H * 0.05, W + 12, H * 0.27, [S.mc[0][0], S.mc[1][0], "#b9ad97", S.mc[0][0]], 19 * u, 3);
-          c.fillStyle = "rgba(24,22,30,.35)";
-          c.fillRect(0, 0, W, H * 0.34);
           lawn(0, H * 0.335, W, H, 8);
           for (let i = 0; i < 5; i++) {
             c.fillStyle = "rgba(232,225,208,.75)";
             c.fillRect(0, H * (0.37 + i * i * 0.026), W, 1.4 + i);
           }
-          [0.06, 0.94].forEach((q) => {
-            const g = c.createRadialGradient(W * q, 8, 3, W * q, 8, 170 * u);
-            g.addColorStop(0, "rgba(255,244,214,.8)");
-            g.addColorStop(1, "rgba(255,244,214,0)");
-            c.fillStyle = g;
-            c.fillRect(0, 0, W, H * 0.4);
-          });
         });
         const talk = S.pk == null && S.q == null,
           ok = S.pk != null && S.pk >= 0 && S.op_[S.pk][1],
@@ -5444,7 +5691,7 @@ const CAMP = (() => {
           px = 23 * u,
           L = RAP[S.r_[Math.min(4, S.i)]][0].split(" "),
           lastw = L.pop();
-        c.font = font(px, 800);
+        c.font = tf(px * 0.95);
         const rows = wraps([...L, lastw].join(" "), w - 34 * u),
           h = rows.length * px * 1.16 + 26 * u,
           y = H * 0.115;
@@ -5455,12 +5702,12 @@ const CAMP = (() => {
         rows.forEach((r, i) => {
           const yy = y + 13 * u + px * 0.62 + i * px * 1.16;
           if (i === rows.length - 1) {
-            c.font = font(px, 800);
+            c.font = tf(px * 0.95);
             const a = r.slice(0, r.length - lastw.length),
               tw = c.measureText(r).width,
               aw = c.measureText(a).width;
             txt(a, W / 2 - tw / 2, yy, px, INK, "left");
-            txt(lastw, W / 2 - tw / 2 + aw, yy, px, "#a33326", "left", 900);
+            txt(lastw, W / 2 - tw / 2 + aw, yy, px, "#d3190f", "left", 900);
           } else txt(r, W / 2, yy, px, INK);
         });
         // your answers
@@ -5472,11 +5719,25 @@ const CAMP = (() => {
           txt(String(i + 1), x - ww / 2 + 23 * u, yy + 1, 17 * u, PAPER);
           let q = Math.max(15, 17 * u);
           c.font = plain(q, 600);
-          const r = wraps(o[0], ww - 58 * u);
+          const r = wraps(o[0], ww - 58 * u),
+            lw_ = o[0].split(" ").pop();
           c.textAlign = "left";
           c.textBaseline = "middle";
           c.fillStyle = INK;
-          r.forEach((t, j) => c.fillText(t, x - ww / 2 + 46 * u, yy + (j - (r.length - 1) / 2) * q * 1.24));
+          r.forEach((t, j) => {
+            const xx = x - ww / 2 + 46 * u,
+              y_ = yy + (j - (r.length - 1) / 2) * q * 1.24;
+            c.fillStyle = INK;
+            c.font = plain(q, 600);
+            if (j < r.length - 1) return c.fillText(t, xx, y_);
+            // the word that has to rhyme
+            const a = t.slice(0, t.length - lw_.length);
+            c.fillText(a, xx, y_);
+            const aw = c.measureText(a).width;
+            c.fillStyle = "#c2201a";
+            c.font = plain(q * 1.08, 900);
+            c.fillText(lw_, xx + aw, y_);
+          });
         });
       },
       bot(S, p) {
@@ -5494,9 +5755,9 @@ const CAMP = (() => {
     "jumbo",
     {
       n: "Fix the big screen",
+      go: "Tap a panel to turn it",
       on: (x) => (x.home ? (x.night ? 2 : 1.2) : 0),
       how: "The panels came back from repair the wrong way up. Tap one to turn it until the picture is right.",
-      keys: "Keys 1 to 9 turn a panel",
       win: { fans: 3, mo: 8 },
       ok: { fans: 2 },
       tx: [
@@ -5540,9 +5801,6 @@ const CAMP = (() => {
           const [x, y, s] = this.cell(S, i);
           if (Math.abs(X - x) < s / 2 && Math.abs(Y - y) < s / 2) this.go(S, i);
         });
-      },
-      key(S, k) {
-        if (k >= "1" && k <= "9") this.go(S, k - 1);
       },
       draw(S) {
         const { W, H, u } = S,
@@ -5612,7 +5870,6 @@ const CAMP = (() => {
           c.strokeStyle = ok ? "rgba(30,30,36,.35)" : "#1a1b20";
           c.lineWidth = ok ? 1.5 : 5;
           c.strokeRect(x - s / 2, y - s / 2, s, s);
-          if (S.keys && S.q == null) label(String(i + 1), x - s / 2 + 15, y - s / 2 + 17, 15);
         });
         // scan lines, faint
         c.fillStyle = "rgba(20,20,30,.10)";
@@ -5670,9 +5927,11 @@ const CAMP = (() => {
     "snow",
     {
       n: "Shovel the numbers",
+      go: "Scrub the lines clear",
       on: (x) => (x.wx === "snow" ? 9 : x.wx === "cold" ? 1.6 : 0),
       how: "Clear the yard lines and the numbers. Somebody is making a snow angel out there. Go around him.",
-      keys: "Hold the arrow keys to push the shovel",
+      pc: "Clear the yard lines and the numbers with the arrows. Somebody is making a snow angel out there. Go around him.",
+      pcgo: "Arrows push the shovel",
       win: { f: [["ry", 3, "h"]], fans: 1 },
       ok: { f: [["ry", 2, "h"]] },
       tx: [
@@ -5822,6 +6081,21 @@ const CAMP = (() => {
         }
         S.lp = [sx, sy];
         c.drawImage(S.sn, 0, 0, W, H);
+        // where the paint is, for anybody who has not shoveled this one before
+        c.globalAlpha = 0.6;
+        for (let l = 0; l < 4; l++) {
+          const x = X(-0.72 + l * 0.48);
+          c.setLineDash([16 * u, 12 * u]);
+          c.beginPath();
+          c.moveTo(x, 0);
+          c.lineTo(x, H);
+          c.lineWidth = 7 * u;
+          c.strokeStyle = "#5aa6e8";
+          c.stroke();
+        }
+        c.setLineDash([]);
+        [0, 1, 2].forEach((g) => txt(["40", "50", "40"][g].split("").join("  "), X(-0.48 + g * 0.48), H * 0.6, 62 * u, "#5aa6e8", "center", 900));
+        c.globalAlpha = 1;
         // the snow angel, a guard in full pads
         const ax = X(S.a.x),
           ay = S.a.y * H,
@@ -5924,9 +6198,11 @@ const CAMP = (() => {
     "roof",
     {
       n: "The locker room roof",
+      go: "Slide the bucket under the drips",
       on: (x) => (x.wx === "rain" ? 9 : x.home ? 0.8 : 0.4),
       how: "The roof leaks in eleven places and you have one bucket. Watch where the ceiling swells, and be there.",
-      keys: "Hold left or right",
+      pc: "The roof leaks in eleven places and you have one bucket. Watch where the ceiling swells, then hold left or right to be there.",
+      pcgo: "Hold left or right, under the drips",
       win: { f: [["px", 3, "h"]], room: 1 },
       ok: { f: [["px", 2, "h"]] },
       tx: [
@@ -6049,15 +6325,16 @@ const CAMP = (() => {
             a = S.t - d.t;
           // swell, then fall
           const s = Math.min(1, a / 0.42);
-          oval(x, top, (9 + s * 13) * u, (4 + s * 8) * u, "#9fb6b9", 1.4);
+          oval(x, top, (11 + s * 17) * u, (5 + s * 12) * u, "#35b4ff", 3 * u);
+
           if (a > 0.42) {
             const t = Math.pow((a - 0.42) / d.f, 1.5),
               y = top + 10 * u + (H * 0.745 - top) * t;
             c.beginPath();
-            c.moveTo(x, y - 19 * u);
-            c.quadraticCurveTo(x + 11 * u, y + 2 * u, x, y + 9 * u);
-            c.quadraticCurveTo(x - 11 * u, y + 2 * u, x, y - 19 * u);
-            pen("#b7d0d6", 1.6);
+            c.moveTo(x, y - 34 * u);
+            c.quadraticCurveTo(x + 23 * u, y + 5 * u, x, y + 16 * u);
+            c.quadraticCurveTo(x - 23 * u, y + 5 * u, x, y - 34 * u);
+            pen("#35b4ff", 3 * u);
           }
         });
         const x = W / 2 + S.x * hw,
@@ -6108,9 +6385,9 @@ const CAMP = (() => {
     "senr",
     {
       n: "Senior day flowers",
-      on: (x) => (x.sen ? 12 : 0),
+      go: "Remember who holds which number",
+      on: () => 0, // out of the rotation, kept for old saves
       how: "Remember who holds which number. Then the signs come down, and each senior needs his own family.",
-      keys: "Keys 1 to 5 pick a family",
       win: { room: 4, fans: 3 },
       ok: { room: 2, fans: 2 },
       tx: [
@@ -6156,10 +6433,10 @@ const CAMP = (() => {
         const t = S.t - S.p0;
         if (S.ph === "show" && t > S.sh) {
           S.ph = "ask";
-          S.p0 = S.t + 0.35;
+          S.p0 = S.t + 0.12;
           S.hint = "Whose family?";
         } else if (S.ph === "ask" && t > lv(S, 4.4, 3.6, 3)) this.go(S, -1);
-        else if (S.ph === "hug" && t > 0.85) {
+        else if (S.ph === "hug" && t > 0.6) {
           S.i++;
           S.hug = null;
           if (S.i >= S.ask.length) {
@@ -6199,9 +6476,6 @@ const CAMP = (() => {
           const [x, y, w] = this.spot(S, i);
           if (Math.abs(X - x) < w / 2 && Y > y - 170 * S.u && Y < y + 70 * S.u) return this.go(S, i);
         }
-      },
-      key(S, k) {
-        if (k >= "1" && k <= "5") this.go(S, k - 1);
       },
       draw(S) {
         const { W, H, u } = S,
@@ -6273,7 +6547,6 @@ const CAMP = (() => {
               } else box(-13, -56, 26, 13, "#d9cdb2", 1.2);
             },
           });
-          if (S.keys) label(String(i + 1), x, y + 26 * u, 17);
         });
         if (S.ph !== "show" && S.i < S.ask.length) {
           const f = S.ask[S.i],
@@ -6328,9 +6601,9 @@ const CAMP = (() => {
     "photo",
     {
       n: "The team picture",
+      go: "Tap when all eight look at you",
       on: (x) => (x.po ? 9 : 0.8),
       how: "Four shots. Take the picture when all eight look at the camera with their eyes open. It never lasts.",
-      keys: "Space takes the picture",
       win: { room: 3, mo: 6 },
       ok: { room: 2 },
       tx: [
@@ -6348,7 +6621,7 @@ const CAMP = (() => {
         S.men = [...Array(8)].map((_, i) => guyAt([[4, 5, 6, 5, 0, 1, 2, 7][i]], i > 3 ? 0 : i));
         S.k = 0;
         S.gd = 0;
-        S.nx = 1;
+        S.nx = 0.6;
         this.mess(S);
         S.fr = -9;
         S.T = 22;
@@ -6407,75 +6680,135 @@ const CAMP = (() => {
       tap(S) {
         this.go(S);
       },
-      key(S, k) {
-        if (k === " " || k === "Enter") this.go(S);
-      },
       draw(S) {
         const { W, H, u } = S,
-          [A] = S.mc[0];
-        wall(S, "hallw", () => {
-          c.fillStyle = "#77604a";
+          A = cr(S.mc[0][0], "#24206b") < 1.6 ? S.mc[0][1] : S.mc[0][0];
+        flat(S, "studio", () => {
+          c.fillStyle = "#2fb4ff";
           c.fillRect(0, 0, W, H);
-          // paneled wall and a painted portrait of somebody important
-          for (let x = (W / 2) % (90 * u); x < W; x += 90 * u)
-            (box(x + 8 * u, 40 * u, 74 * u, H * 0.55, "", 1.2), line([x, 0, x, H * 0.62], 1.4, "#5b4735"));
-          c.fillStyle = "#5b4735";
-          c.fillRect(0, H * 0.6, W, 12 * u);
-          c.fillStyle = "#8a4a3c";
-          c.fillRect(0, H * 0.6 + 12 * u, W, H);
-          hatch(0, H * 0.6 + 12 * u, W, H * 0.4, "rgba(50,20,14,.2)", 6);
-          const cx_ = W / 2;
-          box(cx_ - 64 * u, 26 * u, 128 * u, 78 * u, "#b8912f", 1.8);
-          box(cx_ - 56 * u, 34 * u, 112 * u, 62 * u, A, 1.4);
-          txt(`${G.y}`, cx_, 66 * u, 44 * u, on(A) === "#ffffff" ? "#f3ead8" : INK, "center", 900);
+          for (let i = 0; i < 14; i += 2)
+            poly(
+              [
+                W / 2,
+                H * 0.36,
+                W / 2 + Math.cos((i / 14) * TAU) * H,
+                H * 0.36 + Math.sin((i / 14) * TAU) * H,
+                W / 2 + Math.cos(((i + 1) / 14) * TAU) * H,
+                H * 0.36 + Math.sin(((i + 1) / 14) * TAU) * H,
+              ],
+              "#52c4ff",
+              0,
+            );
+          // the good curtains
+          [-1, 1].forEach((d) => {
+            const x = W / 2 + d * W * 0.5;
+            for (let i = 0; i < 3; i++)
+              blob(
+                [
+                  x + d * 20,
+                  -20,
+                  x - d * (62 - i * 18) * u,
+                  -20,
+                  x - d * (50 - i * 18) * u,
+                  H * 0.3,
+                  x - d * (34 - i * 14) * u,
+                  H * 0.62,
+                  x + d * 20,
+                  H * 0.62,
+                ],
+                ["#c4203a", RED, "#c4203a"][i],
+                3.4 * u,
+              );
+          });
+          c.fillStyle = "#ffb52e";
+          c.fillRect(0, H * 0.6, W, H);
+          for (let i = 0; i < 6; i++) line([W / 2 + (i - 2.5) * W * 0.16, H * 0.6, W / 2 + (i - 2.5) * W * 0.42, H], 3 * u, "#e08a12");
+          line([0, H * 0.6, W, H * 0.6], 3.6 * u, NK);
+          box(W / 2 - 66 * u, 20 * u, 132 * u, 72 * u, GLD, 3.6 * u, 8 * u);
+          box(W / 2 - 55 * u, 30 * u, 110 * u, 52 * u, A, 3 * u, 5 * u);
+          slab(`${G.y}`, W / 2, 57 * u, 42 * u, "#fff");
         });
         const one = (i, x, y, h) => {
           const f = S.f[i],
             m = S.men[i],
-            b = f.b;
-          guy(x, y, h, {
-            ...body(i * 9 + (m.i || 0), { sk: skn(m) }),
-            top: "jacket",
-            sh: i % 2 ? "#33383f" : "#3a3f48",
-            pt: "#2c3036",
-            w: i < 4 ? 1.35 : 1.12,
+            b = f.b,
+            J = (k) => (S.calm ? 0 : Math.sin(S.ct * 30 + i) * k);
+          tguy(x + (b === 3 ? J(1.5) : 0) * u, y, h, {
+            top: "suit",
+            sh: i % 2 ? "#3a2f8f" : "#24206b",
+            sl: i % 2 ? "#3a2f8f" : "#24206b",
+            tie: A,
+            w: i < 4 ? 1.12 : 1,
             nolegs: 1,
             ns: 1,
-            sx: 0,
-            lids: b === 1 ? [1, 1] : [0, 0],
-            look: b === 2 ? 1.2 : 0,
-            tilt: b === 2 ? 0.16 : 0,
-            op: b === 3 ? 0.7 : 0,
-            mo: b ? 0 : 0.55,
-            hy: b === 2 ? -0.4 : 0,
+            f: tman(m, {
+              hr: ["fade", "afro", "flat", "locs", "short", "bald", "braids", "fade"][i],
+              brd: ["", "goat", "", "full", "", "full", "", "stache"][i],
+              gl: i === 6 ? "geek" : "",
+              eye: b === 1 ? "shut" : b === 2 ? "wide" : 0,
+              look: b === 2 ? [1, -1.1] : b === 4 ? [-0.8, 0] : [0, 0.15],
+              mo: [["smile", "grin", "smile"][i % 3], "wob", "oh", "open", "grin"][b],
+              op: b === 3 ? 0.5 + Math.abs(J(0.5)) : 0,
+              br: b === 1 ? -0.5 : 0,
+              rot: b === 2 ? 0.14 : 0,
+            }),
             hands:
               b === 4
                 ? [
-                    [-12, -52],
-                    [10, -92],
+                    [-14, -36],
+                    [26, -92 + J(3)],
                   ]
                 : [
-                    [-10, -50],
-                    [10, -50],
+                    [-13, -34],
+                    [13, -34],
                   ],
-            body(w, sy) {
-              poly([-3.4, sy - 3, 3.4, sy - 3, 0, sy + 13], "#efe7d4", 0.8);
-              poly([-1.3, sy - 1, 1.3, sy - 1, 2, sy + 11, 0, sy + 14, -2, sy + 11], A, 0.7);
-            },
+            // the bird is real
+            held:
+              b === 2
+                ? () =>
+                    put(
+                      4,
+                      -112,
+                      0.72,
+                      0,
+                      () => (
+                        blob([-16, 0, -20, -12, -4, -20, 14, -12, 24, -16, 18, 2, 2, 8], "#5ff0c8", 3),
+                        oval(-14, -16, 9, 9, "#5ff0c8", 3),
+                        poly([-22, -18, -33, -14, -22, -11], "#ff9a1f", 2.4),
+                        oval(-15, -18, 2.4, 3, NK, 0),
+                        line([-2, 8, -2, 16], 2.6, "#ff9a1f"),
+                        line([5, 7, 5, 16], 2.6, "#ff9a1f")
+                      ),
+                    )
+                : null,
           });
         };
         const g = Math.min(W / 4.1, 132 * u);
         for (let i = 0; i < 4; i++) one(i, W / 2 + (i - 1.5) * g, H * 0.575, 262 * u);
-        box(-8, H * 0.52, W + 16, 14 * u, "#9a7650", 1.6);
-        c.fillStyle = "#7c5f3f";
+        box(-8, H * 0.52, W + 16, 14 * u, "#fff", 3 * u);
+        c.fillStyle = "#b04be0";
         c.fillRect(0, H * 0.52 + 14 * u, W, 30 * u);
+        line([0, H * 0.52 + 44 * u, W, H * 0.52 + 44 * u], 3 * u, NK);
         for (let i = 4; i < 8; i++) one(i, W / 2 + (i - 5.5) * g, H * 0.775, 278 * u);
-        box(-8, H * 0.715, W + 16, 14 * u, "#9a7650", 1.6);
-        c.fillStyle = "#7c5f3f";
+        box(-8, H * 0.715, W + 16, 14 * u, "#fff", 3 * u);
+        c.fillStyle = "#b04be0";
         c.fillRect(0, H * 0.715 + 14 * u, W, 40 * u);
+        // who is not ready, in words the size of the problem
+        S.f.forEach((f, i) => {
+          if (f.b && S.q == null)
+            slab(
+              ["", "BLINK", "BIRD", "YAP", "WAVE"][f.b],
+              W / 2 + ((i % 4) - 1.5) * g,
+              i < 4 ? H * 0.188 : H * 0.376,
+              25 * u,
+              "#ffffff",
+              "#b3160d",
+              ((i % 3) - 1) * 0.08,
+            );
+        });
         // the frame lines in the finder
-        c.strokeStyle = "rgba(239,230,210,.9)";
-        c.lineWidth = 2.4;
+        c.strokeStyle = "#fff";
+        c.lineWidth = 4 * u;
         const x0 = 12 * u,
           y0 = H * 0.19,
           x1 = W - 12 * u,
@@ -6495,8 +6828,8 @@ const CAMP = (() => {
         });
         // the shutter button
         const by = H - 112 * u;
-        oval(W / 2, by, 42 * u, 42 * u, "#2b2622", 2);
-        oval(W / 2, by, 34 * u, 34 * u, S.ct - (S.fl2 || -9) < 0.15 ? "#fff" : "#b8412f", 1.6);
+        oval(W / 2, by, 43 * u, 43 * u, "#fff", 3.8 * u);
+        oval(W / 2, by, 32 * u, 32 * u, S.ct - (S.fl2 || -9) < 0.15 ? "#fff" : RED, 3.4 * u);
         for (let i = 0; i < 4; i++) box(W / 2 + 62 * u + i * 21 * u, by - 9 * u, 15 * u, 19 * u, i < S.n ? PAPER : "rgba(0,0,0,.3)", 1.2, 2);
         const fl = S.ct - (S.fl2 || -9);
         if (fl < 0.22) {
@@ -6524,9 +6857,11 @@ const CAMP = (() => {
     "masc",
     {
       n: "Mascot bout",
+      go: "See his arm, tap the other side",
       on: (x) => (x.riv ? 2.6 : 1.1),
       how: "He swings a foam finger. See which arm goes up, tap the other side to lean away, then shove him while he wobbles.",
-      keys: "Left and right arrows lean, space shoves",
+      pc: "He swings a foam finger. See which arm goes up, press the other arrow to lean away, then any arrow to shove him while he wobbles.",
+      pcgo: "See his arm, lean the other way",
       win: { fans: 3, mo: 12 },
       ok: { mo: 8 },
       tx: [
@@ -6598,7 +6933,7 @@ const CAMP = (() => {
         else this.next(S);
       },
       lean(S, d) {
-        if (S.q != null || S.t - S.lt < 0.62) return;
+        if (S.q != null || S.t - S.lt < 0.5) return;
         S.lt = S.t;
         S.ln = d;
       },
@@ -6615,9 +6950,9 @@ const CAMP = (() => {
         this.lean(S, X < S.W / 2 ? -1 : 1);
       },
       key(S, k) {
+        if (S.ph === "off") return this.shove(S);
         if (k === "ArrowLeft" || k === "a") this.lean(S, -1);
         if (k === "ArrowRight" || k === "d") this.lean(S, 1);
-        if (k === " " || k === "ArrowUp" || k === "Enter") this.shove(S);
       },
       bar: (S) => ["His legs", 1 - S.pt / (S.n * 0.95)],
       foam(x, y, r, col) {
@@ -6660,11 +6995,12 @@ const CAMP = (() => {
           sh: S.mc[0][0],
           pt: "#4a4438",
           hands: [
-            [-6, -88],
-            [8, -88],
+            [-25, -100],
+            [25, -100],
           ],
-          op: 0.4,
-          held: (q) => q.forEach((z) => oval(z[0], z[1], 6, 6, S.mc[0][1], 1.1)),
+          mo: 0.8,
+          // shakers held up high, clear of her face
+          held: (q) => q.forEach((z) => star(z[0], z[1] - 4, 11, S.mc[0][0], S.calm ? 0 : S.ct * 3, 1.4)),
         });
         guy(W / 2 + 156 * u, H * 0.51, 128 * u, {
           ...body(8, {}),
@@ -6734,7 +7070,7 @@ const CAMP = (() => {
         if (S.ph === "off") {
           if (S.t - S.p0 < p.rt * 1.2 + S.push * 0.16 + p.sd || S.t < (S.bz || 0)) return;
           S.bz = S.t + 0.14;
-          return { x: S.W / 2, y: S.H * 0.5, k: " " };
+          return { x: S.W / 2, y: S.H * 0.5, k: "ArrowUp" };
         }
         if (S.ph !== "up" || S.nb["m" + id]) return;
         const wait = S.fk && !S.sw_ && !slip(S, "f" + S.i, p.er * 5) ? 9 : Math.max(p.rt * 0.95 + Math.abs(nz(S, id, p.sd * 2)), S.tw - 0.36);
@@ -6749,7 +7085,20 @@ const CAMP = (() => {
   /* ==================== defensive mini camps: three stages each, every one a little meaner ==================== */
   // scout team colors, washed too many times
   const scout = (S) =>
-      S.sck || (S.sck = { ...S.kt[0], j: "#cfc7b4", num: "#46423b", h: "#b5ad9a", st: "#8a8271", p: "#bdb5a3", sock: "#8a8577", trim: "#77705f" }),
+      S.sck ||
+      (S.sck = {
+        ...S.kt[0],
+        j: "#ff7a1f",
+        num: "#ffffff",
+        h: "#ffffff",
+        st: "#ff7a1f",
+        p: "#ffffff",
+        sock: "#ff7a1f",
+        trim: "#17131c",
+        ...(warm(S.kt[0].j) ? { j: "#1fb6ff", st: "#1fb6ff", sock: "#1fb6ff" } : {}),
+      }),
+    // the scout team wears whatever your team does not
+    warm = (v) => /^#/.test(v) && parseInt(v.slice(1, 3), 16) > 150 && parseInt(v.slice(5, 7), 16) < 110,
     hd = (S) => deep(S) * (1 + S.sg * 0.13),
     msk = (S) => (S.man ? skn(S.man) : SKN[1]),
     mno = (S) => (S.man && S.man.i ? 40 + (S.man.i % 58) : 54);
@@ -6762,7 +7111,7 @@ const CAMP = (() => {
         S.res = null;
         if (M.set) M.set(S);
         M.next(S);
-        S.r0 = S.t + 0.25;
+        S.r0 = S.t + 0.05;
       },
       open: (S) => !S.res && S.q == null && S.t >= S.r0,
       score(S, v, w, x, y) {
@@ -6776,7 +7125,7 @@ const CAMP = (() => {
         if (M.anim) M.anim(S, dt);
         if (S.q != null) return;
         if (S.res) {
-          if (S.t - S.res.st < (M.gap || 0.8)) return;
+          if (S.t - S.res.st < (M.gap || 0.5)) return;
           const was = S.res;
           S.res = null;
           S.rp++;
@@ -6785,8 +7134,8 @@ const CAMP = (() => {
             S.rp = 0;
             S.sg++;
             if (S.sg > 2) return ((S.res = was), end(S, S.pt / (rep * 3), m.end));
-            wait = 0.75;
-            note(S, m.st[S.sg], S.W / 2, S.H * 0.3);
+            wait = 0.4;
+            if (!M.mute) note(S, m.st[S.sg], S.W / 2, S.H * 0.3);
           }
           M.next(S);
           S.r0 = S.t + wait;
@@ -6813,7 +7162,7 @@ const CAMP = (() => {
     }
     for (let x = 0; x < W; x += 13 * u) line([x, H * hz - 15 * u, x, H * hz], 0.8, "#7b7a70");
     line([0, H * hz - 15 * u, W, H * hz - 15 * u], 1.4, "#7b7a70");
-    lawn(0, H * hz, W, H, o.n || 9, 0, o.g1 || "#56a634", o.g2 || "#4d9d2c");
+    lawn(0, H * hz, W, H, o.n || 9, 0, "#43cf5b", "#35bd4f");
   };
   const DIRK = { ArrowLeft: 0, ArrowUp: 1, ArrowRight: 2, ArrowDown: 3, a: 0, w: 1, d: 2, s: 3 },
     KDIR = ["ArrowLeft", "ArrowUp", "ArrowRight", "ArrowDown"],
@@ -6828,13 +7177,13 @@ const CAMP = (() => {
     "tkl",
     {
       n: "Tackling circuit",
+      go: "Tap the cone he is running to",
       why: "Three cones, one runner, no arm tackles.",
       pos: [6, 8],
       unit: "rd",
       st: ["Straight ahead", "One fake", "Full speed"],
       end: ["Arm tackles", "Late to the party", "Wrapped up", "Clean and square"],
       how: "Tap the cone he is running to, then tap it again just as he gets there.",
-      keys: "Keys 1, 2, 3 pick a cone, space wraps him up",
       tx: [
         "He hugged a cone. The cone had a good day.",
         "Right place, wrong time. He tackled the air behind the man.",
@@ -6895,10 +7244,6 @@ const CAMP = (() => {
         if (Y < S.H * 0.36) return;
         this.go(S, cl(Math.round((X - S.W / 2) / Math.min(S.W * 0.31, 190 * S.u)) + 1, 0, 2));
       },
-      key(S, k) {
-        if (k >= "1" && k <= "3") this.go(S, k - 1);
-        else if (k === " " || k === "Enter") this.go(S, S.ln);
-      },
       draw(S) {
         const { W, H, u } = S;
         wall(S, "yd", () => {
@@ -6939,6 +7284,20 @@ const CAMP = (() => {
           box(x - 25 * u, y + 64 * u, 50 * u, 8 * u, "#a85520", 1.6, 2);
           txt(String(i + 1), x, y + 53 * u, 22 * u, PAPER);
         });
+        // the ring closes as he gets there: tap when it touches
+        if (S.ln >= 0 && !S.res) {
+          const [x, y] = this.cone(S, S.ln),
+            z = 1 + 2.1 * Math.max(0, 1 - T_);
+          c.beginPath();
+          c.ellipse(x, y + 4 * u, 46 * u * z, 15 * u * z, 0, 0, TAU);
+          c.lineWidth = 7 * u;
+          c.strokeStyle = T_ > 0.9 ? "#ffffff" : GLD;
+          c.stroke();
+        } else if (!S.res)
+          [0, 1, 2].forEach((i) => {
+            const [x, y] = this.cone(S, i);
+            slab(S.keys ? "CLICK" : "TAP", x, y - 30 * u, 24 * u, GLD);
+          });
         const [lx, ly] = S.ln < 0 ? [W / 2, H * 0.97] : this.cone(S, S.ln),
           k = S.ln < 0 ? 0 : cl((S.t - S.lt) / 0.25, 0, 1),
           px = W / 2 + (lx - W / 2) * k,
@@ -6977,35 +7336,47 @@ const CAMP = (() => {
     "strip",
     {
       n: "Strip drill",
+      go: "Tap when the ball swings out",
       why: "He carries it like a grocery bag. Go get it.",
       pos: [5, 6],
       unit: "pd",
-      st: ["Loose arm", "Switches hands", "Covers it up"],
+      rep: 2,
+      st: ["Warm up", "Now he is careful", "Now he is weird"],
       end: ["He still has it", "One came loose", "Ball is out", "Took everything"],
-      how: "Punch the ball when it swings away from his ribs. One punch a rep.",
-      keys: "Space throws the punch",
+      how: "Punch the ball when it swings away from his ribs. Six reps, one punch each. Do not punch his phone.",
       tx: [
-        "He punched a man in the hip nine times. The hip is fine.",
+        "He punched a man in the hip six times. The hip is fine.",
         "A couple came out. One of those was dropped before he got there.",
         "The ball came out and he knew which way it would bounce.",
         "The backs have started carrying it with both hands at dinner.",
       ],
     },
     {
+      mute: 1, // every rep announces itself
       next(S) {
         const h = (i) => hsh(S.seed + S.sg * 7 + S.rp * 3, i);
         S.f0 = h(1) * 6;
+        // plain, his lunch, switching hands, both arms over it, his phone in the other hand, two of them
+        S.kd = S.sg * 2 + S.rp;
         S.w = lv(S, 3.3, 4.5, 5.1) * hd(S);
         S.sd = h(2) < 0.5 ? -1 : 1;
-        S.sw = S.sg ? 0.7 + h(3) * 0.8 : 99;
-        S.cv = S.sg > 1 ? 0.5 + h(4) * 0.8 : 99;
-        S.lim = 3.1;
+        S.sw = S.kd === 2 ? 0.55 + h(3) * 0.4 : 99;
+        S.cv = S.kd === 3 ? 0 : 99;
+        S.lim = lv(S, 2.6, 2.1, 1.95);
+        pop(
+          S,
+          ["Punch it out", "That is his lunch", "He switches hands", "Wait for it", "He is on the phone", "He has two"][S.kd],
+          S.W / 2,
+          S.H * 0.09,
+          1,
+          0.8,
+        );
         S.pn = null;
       },
       // how far off his ribs the ball is, -1 to 1, and which arm has it
       at_(S, t) {
         t = Math.max(0, t);
-        const cv = t > S.cv && t < S.cv + 0.8,
+        const cv = t >= S.cv && t < S.cv + 0.75,
           o = Math.sin(t * S.w + S.f0),
           d = t > S.sw && t < S.sw + 1.35 ? -S.sd : S.sd,
           ch = Math.min(Math.abs(t - S.sw), Math.abs(t - S.sw - 1.35));
@@ -7024,21 +7395,31 @@ const CAMP = (() => {
         if (!this.open(S)) return;
         const a = this.at_(S, S.t - S.r0),
           [x, y] = this.pos(S, a),
-          far = X == null ? 0 : Math.hypot(X - x, Y - y) / S.u,
+          m = S.W - x, // the same spot under his other arm
+          two = S.kd === 5 && X != null && Math.abs(X - m) < Math.abs(X - x),
+          tel = S.kd === 4 && X != null && Math.hypot(X - m, Y - y) < 62 * S.u,
+          far = X == null ? 0 : Math.hypot(X - (two ? m : x), Y - y) / S.u,
           v = far > 62 ? 0 : a.o > 0.66 ? 1 : a.o > 0.35 ? 0.7 : a.o > 0 ? 0.25 : 0;
         S.pn = { x: X == null ? x : X, y: Y == null ? y : Y, a, v };
         this.score(
           S,
           v,
-          far > 62 ? "All hip" : v === 1 ? "Ball is out" : v > 0.6 ? "It came loose" : a.cv ? "Two hands on it" : "Tucked tight",
+          tel
+            ? "His mom heard that"
+            : far > 62
+              ? "All hip"
+              : v === 1
+                ? ["Ball is out", "Turkey, no mayo", "Out", "Patience", "Call him back", "Both of them"][S.kd]
+                : v > 0.6
+                  ? "It came loose"
+                  : a.cv
+                    ? "Two hands on it"
+                    : "Tucked tight",
           S.W / 2,
         );
       },
       tap(S, X, Y) {
         this.go(S, X, Y);
-      },
-      key(S, k) {
-        if (k === " " || k === "Enter") this.go(S);
       },
       draw(S) {
         const { W, H, u } = S,
@@ -7076,8 +7457,23 @@ const CAMP = (() => {
         [-1, 1].forEach((d) => limb(X + d * 34 * u, H * 0.68, X + d * 40 * u, H + 20 * u, 40 * u, 30 * u, K.p, 2));
         const front = a.o < -0.2 || a.cv,
           loose = S.pn && S.pn.v >= 0.6;
-        if (front && !loose) pig(c, bx, by, 34 * u, 1.2);
-        arm(-a.d, X - a.d * (a.cv ? -10 : 104) * u, H * (a.cv ? 0.57 : 0.6), 0);
+        // what he is carrying today
+        const it = (x, y, r, q) => {
+          if (S.kd !== 1) return pig(c, x, y, r * 1.15, q);
+          put(x, y, (r * 1.15) / 40, q - 1.2, () => {
+            blob([-40, 14, -44, -8, -30, -20, 30, -20, 44, -8, 40, 14], "#e9a552", 3.4);
+            [
+              [-22, "#8fdd4a"],
+              [0, RED],
+              [20, "#ffd23a"],
+            ].forEach(([x, f]) => oval(x, 12, 14, 7, f, 2.6));
+            blob([-42, 14, 42, 14, 34, 25, -34, 25], "#e9a552", 3.4);
+          });
+        };
+        if (front && !loose) it(bx, by, 34 * u, 1.2);
+        const both = S.kd > 3 && !front,
+          mx = W - bx;
+        arm(-a.d, both ? mx : X - a.d * (a.cv ? -10 : 104) * u, both ? by : H * (a.cv ? 0.57 : 0.6), both);
         if (!front) arm(a.d, bx, by, 1);
         else arm(a.d, bx - a.d * 6 * u, by + 5 * u, 1);
         blob(
@@ -7109,21 +7505,19 @@ const CAMP = (() => {
         );
         txt("28", X, H * 0.49, 104 * u, K.num, "center", 900);
         box(X - 68 * u, H * 0.665, 136 * u, 15 * u, "#5b564b", 1.8);
-        ball(X, H * 0.265, 52 * u, 56 * u, K.h, 2.2);
-        line([X, H * 0.265 - 55 * u, X, H * 0.265 + 38 * u], 11 * u, K.st);
-        blob(
-          [X - 30 * u, H * 0.265 + 42 * u, X + 30 * u, H * 0.265 + 42 * u, X + 25 * u, H * 0.265 + 58 * u, X - 25 * u, H * 0.265 + 58 * u],
-          SKN[2],
-          1.6,
-        );
+        ball(X, H * 0.25, 92 * u, 90 * u, K.h, 2.2);
+        line([X, H * 0.25 - 86 * u, X, H * 0.25 + 70 * u], 19 * u, K.st);
         if (!front && !loose) {
-          pig(c, bx, by, 36 * u, 1.35);
+          it(bx, by, 36 * u, 1.35);
+          if (S.kd === 5) it(mx, by, 36 * u, 1.75);
           oval(bx - a.d * 20 * u, by + 4 * u, 13 * u, 17 * u, SKN[2], 1.6);
         }
+        if (S.kd === 4 && !front) (box(mx - 15 * u, by - 30 * u, 30 * u, 54 * u, "#5fd0ff", 4 * u, 6 * u), txt("MOM", mx, by - 4 * u, 11 * u, NK));
         c.restore();
         if (loose) {
           const q = S.t - S.res.st;
-          pig(c, bx + a.d * q * 150 * u, by - q * 240 * u + q * q * 620 * u, 34 * u, q * 12);
+          it(bx + a.d * q * 150 * u, by - q * 240 * u + q * q * 620 * u, 34 * u, q * 12);
+          if (S.kd === 5) it(mx - a.d * q * 150 * u, by - q * 260 * u + q * q * 620 * u, 34 * u, -q * 12);
         }
         // your fist
         if (S.pn) {
@@ -7177,13 +7571,14 @@ const CAMP = (() => {
     "brk",
     {
       n: "Backpedal and break",
+      go: "Go the way he goes",
       why: "Run backwards. Then stop doing that, fast.",
       pos: [7],
       unit: "pd",
       st: ["Honest routes", "Head fakes", "Double moves"],
       end: ["Turned around", "A step behind", "In his pocket", "Ran his route for him"],
       how: "Stay low until he breaks. The moment he goes, tap the way he went: left, right, down past you, or up where he came from.",
-      keys: "Arrow keys, the way he breaks",
+      pc: "Stay low until he breaks. The moment he goes, press the arrow the way he went: left, right, down past you, or up where he came from.",
       tx: [
         "He covered the wrong man. There was only one man.",
         "He got there in time to help the receiver up.",
@@ -7197,7 +7592,7 @@ const CAMP = (() => {
         S.d = Math.floor(h(1) * 4);
         if (S.d === S.ld) S.d = (S.d + 1) % 4;
         S.ld = S.d;
-        S.tb = 0.75 + h(2) * 1.05;
+        S.tb = 0.5 + h(2) * 0.8;
         S.fk = S.sg && h(3) < 0.75 ? (h(4) < 0.5 ? 0 : 2) : -1;
         S.f2 = S.sg > 1 ? (S.fk === 0 ? 2 : 0) : -1;
         S.my_ = -1;
@@ -7324,174 +7719,6 @@ const CAMP = (() => {
 
   // ---- through the facemask
   const RD = ["Scrape left", "Fill", "Scrape right", "Drop"];
-  drill(
-    "grd",
-    {
-      n: "Read the guards",
-      why: "The guards always know the play, and they cannot keep a secret.",
-      pos: [6],
-      unit: "rd",
-      st: ["Watch the guards", "Quicker snap", "Everybody lies"],
-      end: ["Read the wrong book", "Read it slowly", "First to the hole", "Called their play out loud"],
-      how: "Watch the two guards. One pulls: scrape that way. Both fire out: fill. Both sit back: drop.",
-      keys: "Left scrapes left, up fills, right scrapes right, down drops",
-      tx: [
-        "He filled a hole that was not there. It is there now.",
-        "He got it right, about when the runner scored.",
-        "He was in the gap before the back was.",
-        "He pointed at the hole before the snap. The guard apologized to his coach.",
-      ],
-    },
-    {
-      next(S) {
-        const h = (i) => hsh(S.seed + S.sg * 13 + S.rp * 5, i);
-        S.d = Math.floor(h(1) * 4);
-        if (S.d === S.ld) S.d = (S.d + 1 + Math.floor(h(5) * 3)) % 4;
-        S.ld = S.d;
-        S.tb = 0.7 + h(2) * 0.9;
-        S.ly = S.sg > 1 ? (S.d + 1 + Math.floor(h(3) * 3)) % 4 : -1;
-        S.my_ = -1;
-      },
-      live(S, dt, t) {
-        S.hint = t < S.tb ? "Guards: the two men with towels" : "";
-        if (t > S.tb + lv(S, 1.65, 1.36, 1.2) / deep(S)) this.score(S, 0, "Still reading");
-      },
-      go(S, i) {
-        if (!this.open(S)) return;
-        const r = S.t - S.r0 - S.tb;
-        S.my_ = i;
-        const v = r < 0.05 ? 0 : i !== S.d ? 0 : quick(S, r, 0.52 - S.sg * 0.03);
-        this.score(
-          S,
-          v,
-          r < 0.05
-            ? "Before the snap"
-            : i !== S.d
-              ? ["That was a pull left", "They fired out", "That was a pull right", "That was a pass"][S.d]
-              : v === 1
-                ? "In the gap"
-                : v > 0.6
-                  ? "Got there"
-                  : "A step late",
-        );
-      },
-      btn(S, i) {
-        const w = Math.min((S.W - 16) / 4, 170 * S.u);
-        return [S.W / 2 + (i - 1.5) * w, S.H - 104 * S.u, w - 6, 70 * S.u];
-      },
-      tap(S, X, Y) {
-        if (Y < S.H * 0.7) return;
-        const w = Math.min((S.W - 16) / 4, 170 * S.u),
-          i = Math.floor((X - S.W / 2) / w + 2);
-        if (i >= 0 && i < 4) this.go(S, i);
-      },
-      key(S, k) {
-        if (DIRK[k] != null) this.go(S, DIRK[k]);
-      },
-      draw(S) {
-        const { W, H, u } = S,
-          t = Math.max(0, S.t - S.r0 - S.tb),
-          pre = S.t - S.r0 < S.tb,
-          g = Math.min(W / 5.3, 118 * u),
-          K = scout(S);
-        wall(S, "los", () => {
-          yard(S, 0.27, { tower: 0.5, seed: 20, sky: "#62bcf3" });
-          c.fillStyle = "rgba(232,225,208,.7)";
-          c.fillRect(0, H * 0.585, W, 5);
-          c.fillRect(0, H * 0.36, W, 2);
-          c.fillRect(0, H * 0.75, W, 8);
-        });
-        const q = Math.min(1, t / 0.75);
-        // passer and back
-        man(c, W / 2, H * (0.435 - (S.d === 3 ? q * 0.03 : 0)), 150 * u, { k: K, n: 11, sk: SKN[4], p: "stand" });
-        const bx = S.d === 0 ? -1 : S.d === 2 ? 1 : 0;
-        man(c, W / 2 + (g * 0.7 + bx * q * g * 1.6) * (S.d === 3 ? 1 : 1), H * 0.415 + (S.d === 1 ? q * 0.05 * H : 0), 140 * u, {
-          k: K,
-          n: 24,
-          sk: SKN[1],
-          p: pre || S.d === 3 ? "stand" : "run",
-          a: S.t * 13,
-        });
-        const guy_ = (i) => {
-          const isG = i === 1 || i === 3,
-            d = isG ? S.d : S.ly >= 0 ? S.ly : -1;
-          let x = (i - 2) * g,
-            y = 0.56,
-            h = 185,
-            p = "set",
-            lean = 0;
-          if (!pre) {
-            const e = Math.min(1, t / 0.55);
-            if (isG) {
-              const pull = (d === 0 && i === 3) || (d === 2 && i === 1);
-              if (pull) ((x += (d - 1) * e * g * 2.6), (y -= 0.035 * Math.min(1, e * 3)), (h -= 14), (p = "run"), (lean = (d - 1) * 0.2));
-              else if (d === 1) ((y += e * 0.06), (h += e * 46), (p = "block"));
-              else if (d === 3) ((y -= e * 0.04), (h -= e * 6), (p = "block"));
-              else ((x += (d - 1) * e * 12 * u), (p = "block"));
-            } else {
-              // center and tackles: honest until the last stage
-              p = "block";
-              if (d === 3 || (S.ly < 0 && S.d === 3)) y -= e * 0.03;
-              else if (d === 1) ((y += e * 0.03), (h += e * 18));
-              else if (d === 0 || d === 2) x += (d - 1) * e * 20 * u;
-            }
-          }
-          man(c, W / 2 + x, H * y, h * u, { k: K, n: [74, 66, 55, 68, 77][i], sk: SKN[(i * 2) % 6], p, lean, a: S.t * 14, bd: 1 });
-          if (isG && !(p === "run")) box(W / 2 + x - 5 * u, H * y - h * 0.42 * u, 11 * u, 27 * u, "#e8c46a", 1.2, 1);
-        };
-        const pullers = S.d === 0 ? 3 : S.d === 2 ? 1 : -1;
-        if (pullers > 0) guy_(pullers);
-        [0, 4, 1, 3, 2].forEach((i) => i !== pullers && guy_(i));
-        if (pre) pig(c, W / 2, H * 0.572, 10 * u, 0.2);
-        // the inside of the helmet
-        c.lineCap = "round";
-        const bar = (a) => {
-          line(a, 17 * u, "#2a2c30", 0, 1);
-          line(
-            a.map((v, i) => (i % 2 ? v - 4 * u : v)),
-            4 * u,
-            "#6b6f75",
-            0,
-            1,
-          );
-        };
-        const f = Math.min(W * 0.5, 360 * u);
-        bar([W / 2 - f - 30, H * 0.13, W / 2, H * 0.095, W / 2 + f + 30, H * 0.13]);
-        bar([W / 2 - f - 30, H * 0.665, W / 2, H * 0.715, W / 2 + f + 30, H * 0.665]);
-        bar([W / 2, H * 0.71, W / 2, H * 0.83, W / 2, H + 20]);
-        [-1, 1].forEach((d) => {
-          c.beginPath();
-          c.moveTo(W / 2 + d * (f + 6), 0);
-          c.quadraticCurveTo(W / 2 + d * (f - 34 * u), H * 0.4, W / 2 + d * (f + 6), H);
-          c.lineTo(W / 2 + d * (W + f), H);
-          c.lineTo(W / 2 + d * (W + f), 0);
-          c.closePath();
-          c.fillStyle = "#1f2023";
-          c.fill();
-        });
-        RD.forEach((n, i) => {
-          const [x, y, w, h] = this.btn(S, i),
-            on_ = S.res && S.d === i;
-          box(x - w / 2, y - h / 2, w, h, on_ ? "#cfe0c2" : S.res && S.my_ === i ? "#e3b4a6" : PAPER, 1.8, 3);
-          put(x, y - 13 * u, 21 * u, [Math.PI, -Math.PI / 2, 0, Math.PI / 2][i], () => {
-            line([-0.5, 0, 0.5, 0], 0.17, INK);
-            line([0.12, -0.38, 0.5, 0, 0.12, 0.38], 0.17, INK);
-          });
-          txt(n, x, y + 20 * u, Math.min(17 * u, w / 5.4), INK);
-        });
-      },
-      bot(S, p) {
-        if (!this.open(S)) return;
-        const id = S.sg + "_" + S.rp,
-          t = S.t - S.r0 - S.tb;
-        if (t < p.rt * 1.55 + Math.abs(nz(S, id, p.sd * 3))) return;
-        let d = S.d;
-        if (slip(S, id, p.er * (S.sg > 1 ? 2.6 : 1.2))) d = S.ly >= 0 ? S.ly : (d + 1) % 4;
-        const [x, y] = this.btn(S, d);
-        return { x, y, k: KDIR[d] };
-      },
-    },
-  );
 
   // ---- he sets, you answer
   const MV = ["Club left", "Bull rush", "Club right", "Rip under"];
@@ -7499,6 +7726,7 @@ const CAMP = (() => {
     "rush",
     {
       n: "Pass-rush moves",
+      go: "Swipe the open way",
       why: "Every tackle leaves a door open. Pick the right door.",
       pos: [5],
       unit: "pd",
@@ -7506,7 +7734,8 @@ const CAMP = (() => {
       st: ["One move", "Move and counter", "Three in a row"],
       end: ["Stoned", "Got a hand on him", "Around the edge", "Lived in the backfield"],
       how: "Swipe the open way. He leans right: go left. He leans left: go right. Up on his heels: up. Hands too high: down.",
-      keys: "Arrow keys, the open way",
+      pc: "Press the arrow for the open way. He leans right: left. He leans left: right. Up on his heels: up. Hands too high: down.",
+      pcgo: "Press the open way",
       tx: [
         "He rushed a dummy and the dummy held up well.",
         "He got a hand on the passer, late, and apologized.",
@@ -7527,7 +7756,7 @@ const CAMP = (() => {
         S.d = Math.floor(h * 4);
         if (S.d === S.ld) S.d = (S.d + 1) % 4;
         S.ld = S.d;
-        S.tb = S.t + (S.i ? 0.22 : 0.85 + hsh(S.seed, S.sg + S.rp * 5) * 0.6);
+        S.tb = S.t + (S.i ? 0.22 : 0.5 + hsh(S.seed, S.sg + S.rp * 5) * 0.5);
         S.hit_ = null;
       },
       anim(S, dt) {
@@ -7644,7 +7873,10 @@ const CAMP = (() => {
           );
           [-11, 1, 13].forEach((q) => line([x + q * u, y - 32 * u, x + q * u, y - 9 * u], 1.6, INK));
         });
-        if (S.hit_ && S.hit_.v >= 0.6) label(MV[S.hit_.i], X, H * 0.17, 21 * u);
+        if (S.hit_ && S.hit_.v >= 0.6) slab(MV[S.hit_.i], X, H * 0.17, 34 * u, GLD);
+        // the first stage points; after that he is on his own
+        if (on_ && !S.hit_ && S.sg < 1 && S.q == null)
+          way(X + [-142, 0, 142, 0][d] * u, H * [0.56, 0.3, 0.56, 0.86][d], 34 * u, [Math.PI, -Math.PI / 2, 0, Math.PI / 2][d], 1);
       },
       bot(S, p) {
         if (!this.open(S) || S.hit_) return;
@@ -7677,13 +7909,15 @@ const CAMP = (() => {
     "tip",
     {
       n: "Tipped ball",
+      go: "Drag him under the ball",
       why: "It comes off somebody's helmet. It belongs to whoever wants it.",
       pos: [7, 8],
       unit: "pd",
       st: ["One tip", "A long way off", "Tipped twice"],
       end: ["Off the facemask", "Fingertips", "Two hands", "Everything in the air"],
       how: "Drag your man under the ball. The shadow is honest. The ball is not.",
-      keys: "Hold the arrow keys to run",
+      pc: "Run your man under the ball with the arrows. The shadow is honest. The ball is not.",
+      pcgo: "Run him under the ball",
       tx: [
         "He caught one with his teeth. It does not count, and it hurt.",
         "Fingertips, mostly. The ball boy caught more.",
@@ -7832,13 +8066,13 @@ const CAMP = (() => {
         };
         // shadow, then whoever is nearer the camera
         if (!S.res || S.res.v < 0.6) {
-          const r = (24 - Math.min(1, bz) * 11) * u;
-          oval(X, Y + 5 * u, r, r * 0.42, `rgba(20,24,14,${0.55 - Math.min(1, bz) * 0.25})`, 0);
+          const r = (30 - Math.min(1, bz) * 9) * u;
+          oval(X, Y + 5 * u, r, r * 0.42, "rgba(12,14,10,.72)", 0);
           if (!S.res && t > S.t1) {
             c.beginPath();
-            c.ellipse(X, Y + 5 * u, 34 * u, 14 * u, 0, 0, TAU);
-            c.lineWidth = 2;
-            c.strokeStyle = "rgba(239,230,210,.75)";
+            c.ellipse(X, Y + 5 * u, 46 * u, 20 * u, 0, 0, TAU);
+            c.lineWidth = 6 * u;
+            c.strokeStyle = GLD;
             c.stroke();
           }
           if (S.diff === 0 && t > S.t1 && !S.res) {
@@ -7880,6 +8114,7 @@ const CAMP = (() => {
     "shed",
     {
       n: "Shed the block",
+      go: "Tap the hand that grabs you",
       why: "He wants to hold on to you. Decline.",
       pos: [5, 6],
       unit: "rd",
@@ -7887,7 +8122,8 @@ const CAMP = (() => {
       st: ["Two grabs", "Three grabs", "Four grabs"],
       end: ["Held all day", "One arm free", "Off the block", "Nobody can hold him"],
       how: "Tap the hand that grabs you, both means the middle. When he is off you, tap the side the runner is on.",
-      keys: "Left, up for both, right",
+      pc: "Left or right arrow knocks away the hand that grabs you, up takes both. When he is off you, press the side the runner is on.",
+      pcgo: "Knock away the hand that grabs you",
       tx: [
         "They looked like a couple at a school dance.",
         "He got loose, waved, and got grabbed again.",
@@ -7910,7 +8146,7 @@ const CAMP = (() => {
         S.g = run ? (h < 0.5 ? 0 : 2) : Math.floor(h * 3);
         if (!run && S.g === S.lg && hsh(S.seed, S.i + S.rp + 60) < 0.7) S.g = (S.g + 1) % 3;
         S.lg = S.g;
-        S.tb = S.t + (S.i ? (run ? 0.3 : 0.2) : 0.75 + hsh(S.seed, S.rp + S.sg * 3) * 0.5);
+        S.tb = S.t + (S.i ? (run ? 0.3 : 0.2) : 0.45 + hsh(S.seed, S.rp + S.sg * 3) * 0.4);
         S.hit_ = null;
       },
       anim(S, dt) {
@@ -7950,7 +8186,7 @@ const CAMP = (() => {
         this.act(S, S.i >= S.n ? (d < 0 ? 0 : 2) : d < -0.15 ? 0 : d > 0.15 ? 2 : 1);
       },
       key(S, k) {
-        const i = { ArrowLeft: 0, ArrowUp: 1, ArrowRight: 2, a: 0, w: 1, d: 2, " ": 1 }[k];
+        const i = { ArrowLeft: 0, ArrowUp: 1, ArrowRight: 2 }[k];
         if (i != null) this.act(S, i);
       },
       draw(S) {
@@ -7964,17 +8200,10 @@ const CAMP = (() => {
         wall(S, "mud", () => {
           shade(0, H * 0.4, "#8c9396", "#b9b29c");
           trees(H * 0.36, W, 60 * u, "#65885c", 23);
-          c.fillStyle = "#74684c";
+          c.fillStyle = "#b5642d";
           c.fillRect(0, H * 0.4, W, H);
           for (let i = 0; i < 60; i++)
-            oval(
-              hsh(i, 1) * W,
-              H * (0.41 + hsh(i, 2) * 0.6),
-              (14 + hsh(i, 3) * 34) * u,
-              (3 + hsh(i, 4) * 7) * u,
-              i % 2 ? "rgba(96,116,70,.7)" : "rgba(70,58,38,.5)",
-              0,
-            );
+            oval(hsh(i, 1) * W, H * (0.41 + hsh(i, 2) * 0.6), (14 + hsh(i, 3) * 34) * u, (3 + hsh(i, 4) * 7) * u, i % 2 ? "#43cf5b" : "#94481a", 0);
           hatch(0, H * 0.4, W, H * 0.6, "rgba(40,30,18,.18)", 7);
         });
         // the runner shows up on one side or the other
@@ -8023,28 +8252,16 @@ const CAMP = (() => {
         box(lx - 123 * u, y0 + 318 * u, 246 * u, 17 * u, "#5b564b", 1.8);
         txt("65", lx, y0 + 208 * u, 128 * u, K.num, "center", 900);
         // helmet and face
-        ball(lx, y0 - 26 * u, 72 * u, 78 * u, K.h, 2.4);
-        blob(
-          [lx - 46 * u, y0 - 38 * u, lx, y0 - 50 * u, lx + 46 * u, y0 - 38 * u, lx + 41 * u, y0 + 24 * u, lx, y0 + 44 * u, lx - 41 * u, y0 + 24 * u],
+        tface(lx, y0 - 34 * u, 78 * u, {
           sk,
-          1.8,
-        );
-        [-1, 1].forEach((d) => {
-          oval(lx + d * 19 * u, y0 - 12 * u, 11 * u, 6 * u, "#efe8da", 1.3);
-          oval(lx + d * 19 * u, y0 - 11 * u, 4.6 * u, 5 * u, "#2a1a10", 0);
-          line([lx + d * 32 * u, y0 - 26 * u, lx + d * 8 * u, y0 - 21 * u], 6 * u, "#1b1512");
+          hr: "helm",
+          hat: K.h,
+          st: K.st,
+          br: run ? -1 : 1,
+          eye: on_ && !run ? "wide" : 0,
+          look: [run ? (S.g === 0 ? -1 : 1) : 0, 0.2],
+          mo: run && S.hit_ && S.hit_.v ? "wob" : "teeth",
         });
-        line([lx - 14 * u, y0 + 20 * u, lx, y0 + 17 * u, lx + 14 * u, y0 + 20 * u], 3.4 * u, dk(sk, 0.55), 0, 1);
-        [6, 26, 42].forEach((q) =>
-          line(
-            [lx - 58 * u + q * 0.3 * u, y0 + (q - 6) * u, lx, y0 + (q + 4) * u, lx + 58 * u - q * 0.3 * u, y0 + (q - 6) * u],
-            6.4 * u,
-            "#c4bfb2",
-            1.4,
-            1,
-          ),
-        );
-        line([lx, y0 + 6 * u, lx, y0 + 46 * u], 6 * u, "#c4bfb2", 1.4);
         // his hands: resting, coming, or knocked away
         [0, 2].forEach((h) => {
           const d = h ? 1 : -1,
@@ -8064,6 +8281,9 @@ const CAMP = (() => {
             limb(-d * 22, 6, -d * 38, -11, 8, 6.4, K.trim, 1.6);
           });
         });
+        // the first two grabs are pointed out
+        if (S.sg < 1 && on_ && !run && !S.hit_ && S.q == null)
+          slab(S.keys ? ["LEFT", "UP", "RIGHT"][S.g] : "TAP", X + (S.g - 1) * 76 * u, H * 0.72 - 74 * u, 40 * u, GLD);
         // your forearms, swatting
         const m = S.hit_ && S.hit_.i >= 0 && !run ? 1 - cl((S.t - S.hit_.t) / 0.24, 0, 1) : 0;
         [0, 2].forEach((h) => {
@@ -8103,288 +8323,19 @@ const CAMP = (() => {
     },
   );
 
-  // ---- chalk talk
-  drill(
-    "zone",
-    {
-      n: "Two men, one zone",
-      why: "Two receivers, one of him. It is a math problem.",
-      pos: [8, 6],
-      unit: "pd",
-      st: ["Two routes", "Longer throws", "Pump fakes"],
-      end: ["Covered the grass", "Close enough to watch", "Under it", "Every throw was his"],
-      how: "Drag the gold X between the two routes. When the chalk arrow shows where he is looking, go there.",
-      keys: "Hold the arrow keys to move the X",
-      tx: [
-        "He covered an area where nobody was. It was very well covered.",
-        "He arrived to see it caught, from close up.",
-        "In the middle, then on the ball.",
-        "The coordinator put the chalk down and just nodded.",
-      ],
-    },
-    {
-      set(S) {
-        S.x = S.tx = 0;
-        S.y = S.ty = 0.42;
-        S.kd = [0, 0];
-      },
-      hw: (S) => Math.min(S.W * 0.44, 380 * S.u),
-      next(S) {
-        const h = (i) => hsh(S.seed + S.sg * 29 + S.rp * 5, i),
-          w = [0.42, 0.52, 0.48][S.sg];
-        const m = (h(1) - 0.5) * 0.4,
-          y = 0.27 + h(2) * 0.1;
-        // each route: from, corner, to
-        S.rt = [
-          [
-            [-0.8, 0.62],
-            [m - w - 0.12, 0.5],
-            [m - w, y + (h(3) - 0.5) * 0.12],
-          ],
-          [
-            [0.8, 0.62],
-            [m + w + 0.12, 0.5],
-            [m + w, y + (h(4) - 0.5) * 0.12],
-          ],
-        ];
-        if (h(7) < 0.5) S.rt.forEach((r, i) => (r[1] = [r[1][0] * 0.55, r[1][1] - 0.05]));
-        S.j = h(5) < 0.5 ? 0 : 1;
-        S.lk = 1.05 + h(6) * 0.8;
-        S.pf_ = S.sg > 1 ? 0.5 : 0;
-        S.gt = S.lk + S.pf_ + lv(S, 0.52, 0.46, 0.38) / deep(S);
-        S.fl = lv(S, 0.62, 0.56, 0.5) / Math.sqrt(hd(S)) + (S.sg === 1 ? 0.04 : 0);
-      },
-      rec(S, j, t) {
-        const [a, b, d] = S.rt[j],
-          q = cl(t / (S.lk + 0.55), 0, 1);
-        const f = (a, b, q) => [a[0] + (b[0] - a[0]) * q, a[1] + (b[1] - a[1]) * q];
-        return q < 0.45 ? f(a, b, q / 0.45) : f(b, d, (q - 0.45) / 0.55);
-      },
-      look(S, t) {
-        return t < S.lk ? -1 : t < S.lk + S.pf_ ? 1 - S.j : S.j;
-      },
-      anim(S, dt) {
-        if (S.kd[0] || S.kd[1]) {
-          S.tx = cl(S.x + S.kd[0] * 0.3, -1, 1);
-          S.ty = cl(S.y + S.kd[1] * 0.1, 0.16, 0.66);
-        }
-        if (S.res) return;
-        const hw = this.hw(S),
-          dx = (S.tx - S.x) * hw,
-          dy = (S.ty - S.y) * S.H,
-          d = Math.hypot(dx, dy),
-          m = Math.min(d, 1.3 * hw * dt);
-        if (d > 0.5) {
-          S.x += ((dx / d) * m) / hw;
-          S.y += ((dy / d) * m) / S.H;
-        }
-      },
-      live(S, dt, t) {
-        S.hint = t < S.lk ? "Stay between them" : "";
-        if (t < S.gt + S.fl) return;
-        const [x, y] = this.rec(S, S.j, 99),
-          d = Math.hypot((x - S.x) * this.hw(S), (y - S.y) * S.H) / S.u,
-          w = lv(S, 1.3, 1, 0.88) * room(S, this.hw(S)),
-          v = d < 36 * w ? 1 : d < 62 * w ? 0.7 : d < 88 * w ? 0.25 : 0;
-        this.score(S, v, v === 1 ? "Picked" : v > 0.6 ? "Knocked down" : v ? "Got a hand near it" : "Wide open", S.W / 2, S.H * 0.13);
-      },
-      tap(S, X, Y) {
-        S.tx = cl((X - S.W / 2) / this.hw(S), -1, 1);
-        S.ty = cl((Y - (S.keys ? 0 : 34 * S.u)) / S.H, 0.16, 0.66);
-      },
-      drag(S, X, Y) {
-        this.tap(S, X, Y);
-      },
-      up(S) {
-        S.tx = S.x;
-        S.ty = S.y;
-      },
-      key(S, k) {
-        if (k === "ArrowLeft") S.kd[0] = -1;
-        if (k === "ArrowRight") S.kd[0] = 1;
-        if (k === "ArrowUp") S.kd[1] = -1;
-        if (k === "ArrowDown") S.kd[1] = 1;
-      },
-      keyup(S, k) {
-        if (/Left|Right/.test(k)) S.kd[0] = 0;
-        if (/Up|Down/.test(k)) S.kd[1] = 0;
-        S.tx = S.x;
-        S.ty = S.y;
-      },
-      draw(S) {
-        const { W, H, u } = S,
-          hw = this.hw(S),
-          P = ([x, y]) => [W / 2 + x * hw, y * H],
-          CH = "#e9e6d8";
-        wall(S, "board", () => {
-          c.fillStyle = "#7d6446";
-          c.fillRect(0, 0, W, H);
-          c.fillStyle = "#2b542e";
-          c.fillRect(9 * u, 9 * u, W - 18 * u, H * 0.8);
-          // years of erased plays
-          for (let i = 0; i < 26; i++) {
-            c.globalAlpha = 0.05 + hsh(i, 5) * 0.05;
-            put(hsh(i, 1) * W, H * (0.05 + hsh(i, 2) * 0.7), u, hsh(i, 3) * 3, () => oval(0, 0, 110, 17, CH, 0));
-          }
-          c.globalAlpha = 0.16;
-          line([W * 0.2, H * 0.2, W * 0.34, H * 0.11, W * 0.6, H * 0.12], 3, CH, 0, 1);
-          txt("DO NOT ERASE", W * 0.76, H * 0.755, 19 * u, CH);
-          c.globalAlpha = 0.42;
-          for (let i = 0; i < 6; i++) line([22 * u, H * (0.16 + i * 0.1), W - 22 * u, H * (0.16 + i * 0.1)], 1.6, CH);
-          c.globalAlpha = 1;
-          box(4 * u, 4 * u, W - 8 * u, H * 0.8 + 10 * u, "", 1.6);
-          c.lineWidth = 10 * u;
-          c.strokeStyle = "#a08058";
-          c.strokeRect(5 * u, 5 * u, W - 10 * u, H * 0.8 + 8 * u);
-          // the tray, the eraser, a cold coffee
-          box(0, H * 0.8 + 14 * u, W, 16 * u, "#a08058", 1.6);
-          [0.2, 0.31, 0.38].forEach((q, i) => box(W * q, H * 0.8 + 8 * u, 24 * u, 7 * u, i === 1 ? "#d9bf66" : CH, 1, 3));
-          box(W * 0.62, H * 0.8 - 2 * u, 58 * u, 17 * u, "#4a4a50", 1.4, 2);
-          box(W * 0.62, H * 0.8 + 9 * u, 58 * u, 6 * u, "#c9bfa6", 1);
-          hatch(0, H * 0.84, W, H * 0.16, "rgba(50,34,18,.2)", 6);
-          for (let i = 0; i < 6; i++) line([0, H * (0.86 + i * 0.027), W, H * (0.86 + i * 0.027)], 1, "#67513a");
-        });
-        const t = Math.max(0, S.res ? S.res.st - S.r0 : S.t - S.r0),
-          chalk = (pts, w, a = 1) => {
-            c.globalAlpha = a * 0.4;
-            line(pts, w * 1.9, CH, 0, 1);
-            c.globalAlpha = a;
-            line(pts, w, CH, 0, 1);
-            c.globalAlpha = 1;
-          },
-          O = (x, y, s) => {
-            c.beginPath();
-            c.arc(x, y, s, 0.2, TAU + 0.1);
-            c.lineWidth = 4.4 * u;
-            c.strokeStyle = CH;
-            c.stroke();
-          };
-        // the line and the passer
-        const qb = [W / 2, H * 0.735];
-        [-2, -1, 0, 1, 2].forEach((i) => O(W / 2 + i * 36 * u, H * 0.665, 11 * u));
-        O(qb[0], qb[1], 14 * u);
-        S.rt.forEach((r, j) => {
-          const n = 16,
-            pts = [];
-          for (let i = 0; i <= n; i++) {
-            const q = (Math.min(t, S.lk + 0.55) * i) / n;
-            pts.push(...P(this.rec(S, j, q)));
-          }
-          chalk(pts, 3.2 * u, 0.55);
-          const e = P(r[2]);
-          if (S.diff < 2) {
-            c.setLineDash([3, 8]);
-            const s = P(this.rec(S, j, t));
-            chalk([...s, ...e], 2 * u, 0.32);
-            c.setLineDash([]);
-          }
-          const [x, y] = P(this.rec(S, j, t));
-          O(x, y, 15 * u);
-          txt("XZ"[j], x, y + 1, 17 * u, CH);
-        });
-        // his eyes
-        const l = this.look(S, t);
-        if (l >= 0 && S.q == null) {
-          const [x, y] = P(this.rec(S, l, t)),
-            a = Math.atan2(y - qb[1], x - qb[0]),
-            L = 86 * u;
-          line([qb[0] + Math.cos(a) * 20 * u, qb[1] + Math.sin(a) * 20 * u, qb[0] + Math.cos(a) * L, qb[1] + Math.sin(a) * L], 6 * u, "#d9bf66");
-          line(
-            [
-              qb[0] + Math.cos(a - 0.2) * (L - 18 * u),
-              qb[1] + Math.sin(a - 0.2) * (L - 18 * u),
-              qb[0] + Math.cos(a) * (L + 4 * u),
-              qb[1] + Math.sin(a) * (L + 4 * u),
-              qb[0] + Math.cos(a + 0.2) * (L - 18 * u),
-              qb[1] + Math.sin(a + 0.2) * (L - 18 * u),
-            ],
-            6 * u,
-            "#d9bf66",
-          );
-        }
-        if (t > S.gt) {
-          const q = cl((t - S.gt) / S.fl, 0, 1),
-            [x, y] = P(S.rt[S.j][2]),
-            bx = qb[0] + (x - qb[0]) * q,
-            by = qb[1] + (y - qb[1]) * q;
-          c.setLineDash([9, 8]);
-          chalk([qb[0], qb[1], bx, by], 2.6 * u, 0.8);
-          c.setLineDash([]);
-          pig(c, bx, by, 13 * u, Math.atan2(y - qb[1], x - qb[0]) + Math.PI / 2);
-        }
-        // him: a gold X and the ground he can reach
-        const [mx, my_] = P([S.x, S.y]);
-        c.beginPath();
-        c.arc(mx, my_, 40 * room(S, hw) * u, 0, TAU);
-        c.lineWidth = 2;
-        c.strokeStyle = "rgba(232,196,106,.55)";
-        c.stroke();
-        [-1, 1].forEach((d) => {
-          c.globalAlpha = 0.4;
-          line([mx - 14 * u, my_ - d * 14 * u, mx + 14 * u, my_ + d * 14 * u], 11 * u, "#e8c46a");
-          c.globalAlpha = 1;
-          line([mx - 14 * u, my_ - d * 14 * u, mx + 14 * u, my_ + d * 14 * u], 6 * u, "#e8c46a");
-        });
-        if (S.man) txt(sn(S.man.n).toUpperCase(), mx, my_ + 33 * u, 15 * u, "#e8c46a");
-        // the coach's arm, for size
-        const q = S.calm ? 0 : Math.sin(S.t * 2) * 5 * u;
-        limb(W * 0.99, H * 1.05, W * 0.86, H * 0.93 + q, 40 * u, 22 * u, S.mc[0][0], 2);
-        blob(
-          [
-            W * 0.86 - 25 * u,
-            H * 0.93 - 9 * u + q,
-            W * 0.86 - 9 * u,
-            H * 0.93 - 25 * u + q,
-            W * 0.86 + 17 * u,
-            H * 0.93 - 14 * u + q,
-            W * 0.86 + 14 * u,
-            H * 0.93 + 14 * u + q,
-            W * 0.86 - 13 * u,
-            H * 0.93 + 14 * u + q,
-          ],
-          SKN[1],
-          1.8,
-        );
-        line([W * 0.86 - 22 * u, H * 0.93 - 8 * u + q, W * 0.86 - 42 * u, H * 0.93 - 21 * u + q], 8 * u, CH, 1.4);
-      },
-      bot(S, p) {
-        if (!this.open(S)) return;
-        const t = S.t - S.r0,
-          id = S.sg + "_" + S.rp,
-          fool = S.pf_ && slip(S, id, p.er * 4),
-          see = S.lk + (fool ? 0 : S.pf_) + p.rt * 1.25 + Math.abs(nz(S, id, p.sd * 2)),
-          a = S.rt[0][2],
-          b = S.rt[1][2];
-        let g = [(a[0] + b[0]) / 2 + nz(S, id + "m", p.sd * 1.8), (a[1] + b[1]) / 2 + 0.03];
-        if (t > see) {
-          const k = fool && t < S.gt + p.rt * 1.3 ? 1 - S.j : S.j,
-            r = S.rt[k][2];
-          g = [r[0] + nz(S, id + "x", p.sd * 0.9), r[1] + nz(S, id + "y", p.sd * 0.4)];
-        } else if (t < p.rt) return;
-        const dx = (g[0] - S.x) * this.hw(S),
-          dy = (g[1] - S.y) * S.H;
-        return {
-          x: S.W / 2 + g[0] * this.hw(S),
-          y: g[1] * S.H + (S.keys ? 0 : 34 * S.u),
-          hold: 1,
-          kh: Math.abs(dx) > 12 * S.u ? (dx < 0 ? "ArrowLeft" : "ArrowRight") : Math.abs(dy) > 12 * S.u ? (dy < 0 ? "ArrowUp" : "ArrowDown") : "",
-        };
-      },
-    },
-  );
-
   // ---- one yard, all mud
   drill(
     "goal",
     {
       n: "Goal-line shoving",
+      go: "Hold. Let go when the ball moves",
       why: "One yard, eleven large men, no secrets.",
       pos: [5],
       unit: "rd",
       st: ["On the snap", "Hard counts", "And the leaper"],
       end: ["In the end zone", "Gave a yard", "Not today", "Moved them back a zip code"],
       how: "Hold to dig in. Let go the instant the ball moves. If the back leaps, tap to meet him.",
-      keys: "Hold space, let go on the snap, tap it for the leaper",
+      pc: "Hold the mouse button to dig in. Let go the instant the ball moves. If the back leaps, click to meet him.",
       tx: [
         "Offside, then flattened, then offside again.",
         "He held for a second. The play lasted two.",
@@ -8396,7 +8347,7 @@ const CAMP = (() => {
       next(S) {
         const h = (i) => hsh(S.seed + S.sg * 31 + S.rp * 5, i);
         S.dg = 0;
-        S.ts = 1.35 + h(1) * 1.5;
+        S.ts = 0.95 + h(1) * 1.2;
         S.hc = S.sg ? [0.5 + h(2) * 0.4, S.sg > 1 || h(3) < 0.5 ? S.ts - 0.42 : -9] : [];
         S.go_ = null;
         S.lp = S.sg > 1 && (S.rp === 1 || h(4) < 0.6) ? 0.62 + h(5) * 0.35 : 0;
@@ -8459,12 +8410,6 @@ const CAMP = (() => {
         if (S.t - S.dt0 < 0.12 && S.t - S.r0 < S.ts) return void (S.dg = 0);
         this.fire(S, S.t - S.r0 - S.ts);
       },
-      key(S, k) {
-        if (k === " " || k === "Enter") this.tap(S);
-      },
-      keyup(S, k) {
-        if (k === " " || k === "Enter") this.up(S);
-      },
       draw(S) {
         const { W, H, u } = S,
           gy = H * 0.7,
@@ -8474,12 +8419,12 @@ const CAMP = (() => {
           snap = t >= S.ts,
           push = S.pz * 74 * u;
         wall(S, "gl", () => {
-          shade(0, H * 0.46, "#7f898d", "#aeb0a5");
+          shade(0, H * 0.46, "#4b4fb8", "#a9b6ff");
           trees(H * 0.42, W, 52 * u, "#5f6b5f", 41);
           // the stands behind the end zone, wet and empty
-          poly([0, H * 0.46, 0, H * 0.35, W, H * 0.35, W, H * 0.46], "#857f72", 1.4);
-          for (let i = 1; i < 6; i++) line([0, H * (0.35 + i * 0.018), W, H * (0.35 + i * 0.018)], 1, "#6a655a");
-          c.fillStyle = "#66613f";
+          poly([0, H * 0.46, 0, H * 0.35, W, H * 0.35, W, H * 0.46], "#b7a8ff", 2);
+          for (let i = 1; i < 6; i++) line([0, H * (0.35 + i * 0.018), W, H * (0.35 + i * 0.018)], 1.6, "#7d68e0");
+          c.fillStyle = "#43cf5b";
           c.fillRect(0, H * 0.46, W, H);
           for (let i = 0; i < 90; i++)
             oval(
@@ -8487,16 +8432,13 @@ const CAMP = (() => {
               H * (0.47 + hsh(i, 2) * 0.55),
               (12 + hsh(i, 3) * 40) * u,
               (3 + hsh(i, 4) * 6) * u,
-              ["rgba(84,102,62,.8)", "rgba(74,60,38,.7)", "rgba(110,92,62,.5)"][i % 3],
+              ["#35bd4f", "#b5642d", "#94481a"][i % 3],
               0,
             );
           // goal line on the left, his to defend
-          poly([X - 92 * u, H * 0.46, X - 84 * u, H * 0.46, X - 128 * u, H, X - 158 * u, H], "rgba(232,225,208,.85)", 0);
+          poly([X - 92 * u, H * 0.46, X - 84 * u, H * 0.46, X - 128 * u, H, X - 158 * u, H], "#fff", 2);
           poly([0, H * 0.46, X - 92 * u, H * 0.46, X - 158 * u, H, 0, H], pr(S.mc[0][0]), 0);
-          c.globalAlpha = 0.5;
-          c.fillStyle = "#5a5236";
-          c.fillRect(0, H * 0.46, X - 100 * u, H);
-          c.globalAlpha = 1;
+          slab(T[S.me].n[0], (X - 110 * u) / 2, H * 0.53, 54 * u, "#fff");
           box(X - 104 * u, H * 0.46 - 26 * u, 11 * u, 30 * u, "#cf6d2c", 1.4);
         });
         // referee, soaked
@@ -8573,10 +8515,17 @@ const CAMP = (() => {
           c.strokeStyle = "rgba(232,196,106,.9)";
           c.stroke();
         } else pig(c, X + (2 + e * 150) * u + push, gy + (27 - e * 88) * u, 13 * u, e * 5);
-        if (cnt) label(["Hut", "Blue 80", "Set"][S.rp % 3], Math.min(W - 60 * u, X + 128 * u), gy - 172 * u, 19 * u);
+        if (cnt) slab(["HUT", "BLUE 80", "SET"][S.rp % 3], Math.min(W - 70 * u, X + 110 * u), gy - 184 * u, 34 * u, "#ffffff");
         // how low he is
-        box(X - 70 * u, H - 104 * u, 140 * u, 46 * u, S.dg ? "#e8c46a" : PAPER, 2, 4);
-        txt(S.go_ ? (S.lp && !S.lv_ ? "Tap for the leaper" : "Drive") : S.dg ? "Dug in" : "Hold", X, H - 80 * u, 19 * u, INK);
+        box(X - 112 * u, H - 122 * u, 224 * u, 76 * u, S.dg ? "#ffffff" : GLD, 4 * u, 14 * u);
+        slab(
+          S.go_ ? (S.lp && !S.lv_ ? (S.keys ? "CLICK HIM" : "TAP HIM") : "DRIVE") : S.dg ? "LET GO ON THE SNAP" : "HOLD",
+          X,
+          H - 84 * u,
+          (S.dg && !S.go_ ? 22 : 38) * u,
+          NK,
+          0,
+        );
         if (!S.calm) {
           c.strokeStyle = "rgba(215,222,224,.42)";
           c.lineWidth = 1.2;
@@ -8612,13 +8561,15 @@ const CAMP = (() => {
     "six",
     {
       n: "Pick-six return",
+      go: "Tap high to jump, low to duck",
       why: "He has the ball now. He has never had the ball.",
       pos: [8, 7],
       unit: "pd",
       st: ["To midfield", "Past the coaches", "The last thirty"],
       end: ["Ran into a pole", "Tackled by equipment", "Six points", "High-stepped the last ten"],
       how: "Jump the rolling bags, duck the padded poles. Tap high on the screen to jump, low to duck.",
-      keys: "Up jumps, down ducks",
+      pc: "Jump the rolling bags, duck the padded poles. Up arrow jumps, down arrow ducks.",
+      pcgo: "Up jumps, down ducks",
       tx: [
         "He was tackled by a bag. Twice by the same bag.",
         "He scored, eventually, with some of a pole on him.",
@@ -8632,7 +8583,7 @@ const CAMP = (() => {
         S.res = null;
         S.r0 = 0;
         S.o = [];
-        let t = 1.3;
+        let t = 0.95;
         for (let i = 0; i < 18; i++) {
           const s = Math.floor(i / 6),
             h = (k) => hsh(S.seed + i, k);
@@ -8684,8 +8635,8 @@ const CAMP = (() => {
         this.hop(S, Y > S.H * 0.5 ? 1 : 0);
       },
       key(S, k) {
-        if (k === "ArrowUp" || k === "w" || k === " ") this.hop(S, 0);
-        if (k === "ArrowDown" || k === "s") this.hop(S, 1);
+        if (k === "ArrowUp") this.hop(S, 0);
+        if (k === "ArrowDown") this.hop(S, 1);
       },
       draw(S) {
         const { W, H, u } = S,
@@ -8810,6 +8761,5020 @@ const CAMP = (() => {
     },
   );
 
+  /* ==================== the cartoon games: loud color, fat ink, big heads ==================== */
+  const NK = "#17131c",
+    CRM = "#fff8e8",
+    GLD = "#ffc91f",
+    RED = "#f0402c",
+    // the bodies and faces are drawn in their own units, so the pen has to be told how big things are
+    LWT = () => 3.4 * tu;
+  let tu = 1;
+  const tf = (px) => `400 ${px}px Lilita, Archivo, Impact, sans-serif`;
+  const inky = (f) => /^#.{6}$/.test(f) && lum(f) < 0.16;
+  // fat letters with a fat edge
+  const slab = (t, x, y, px, fill = "#fff", edge = NK, rot = 0, al = "center", e = 0.24) => {
+    c.save();
+    c.translate(x, y);
+    if (rot) c.rotate(rot);
+    c.font = tf(px);
+    c.textAlign = al;
+    c.textBaseline = "middle";
+    c.lineJoin = "round";
+    if (edge) {
+      if (edge === NK && inky(fill)) edge = "#fff";
+      c.lineWidth = px * e;
+      c.strokeStyle = edge;
+      c.strokeText(t, 0, 0);
+    }
+    c.fillStyle = fill;
+    c.fillText(t, 0, 0);
+    c.restore();
+  };
+  const twrap = (t, w, px) => {
+    c.font = tf(px);
+    return wraps(t, w);
+  };
+  // a speech balloon that fits its words; the tail points at (tx, ty)
+  const bub = (t, x, y, w, px, tx, ty, col = "#fff", ink = NK) => {
+    const L = twrap(t, w - px * 1.3, px),
+      ww = Math.max(...L.map((q) => c.measureText(q).width)) + px * 1.4,
+      h = L.length * px * 1.12 + px * 0.95;
+    // a mouth off to one side gets the tail off that side
+    const sd = tx != null && Math.abs(tx - x) > ww / 2 && Math.abs(ty - y) < h * 1.3 ? Math.sign(tx - x) : 0;
+    if (sd) {
+      poly([x + sd * ww * 0.44, y - px * 0.45, x + sd * ww * 0.44, y + px * 0.45, tx, ty], col, LWT());
+      tx = null;
+    }
+    if (tx != null) {
+      const s = ty > y ? 1 : -1,
+        bx = cl(tx, x - ww / 2 + px * 1.4, x + ww / 2 - px * 1.4);
+      poly([bx - px * 0.55, y + s * h * 0.42, bx + px * 0.55, y + s * h * 0.42, tx, ty], col, LWT());
+    }
+    box(x - ww / 2, y - h / 2, ww, h, col, LWT(), px * 0.7);
+    if (tx != null) {
+      const s = ty > y ? 1 : -1,
+        bx = cl(tx, x - ww / 2 + px * 1.4, x + ww / 2 - px * 1.4);
+      c.fillStyle = col;
+      c.fillRect(bx - px * 0.5, y + s * h * 0.34 - 2, px, 4 + h * 0.05);
+    }
+    if (sd) {
+      c.fillStyle = col;
+      c.fillRect(x + sd * ww * 0.5 - px * 0.25, y - px * 0.36, px * 0.5, px * 0.72);
+    }
+    L.forEach((q, i) => slab(q, x, y + (i - (L.length - 1) / 2) * px * 1.12 + 1, px, ink, 0));
+    return h;
+  };
+  // words that jump out of the picture and are gone
+  const pop = (S, t, x, y, ok = 1, big = 1) => {
+    if (S.pp) S.pp = S.pp.filter((p) => Math.abs(p.y - y) > 46 * S.u || Math.abs(p.x - x) > 190 * S.u);
+    S.pp = (S.pp || []).slice(-3);
+    S.pp.push({ t, x, y, ok, b: big, at: S.ct, r: (hsh(S.pp.length + S.ct * 9, 3) - 0.5) * 0.22 });
+  };
+  const pops = (S) => {
+    if (!S.pp) return;
+    S.pp = S.pp.filter((p) => S.ct - p.at < 0.95);
+    S.pp.forEach((p) => {
+      const t = S.ct - p.at,
+        k = S.calm ? 1 : t < 0.14 ? 0.4 + (t / 0.14) * 0.85 : 1 + Math.max(0, 0.25 - (t - 0.14) * 2.2);
+      c.globalAlpha = t > 0.75 ? (0.95 - t) / 0.2 : 1;
+      let px = 34 * S.u * p.b;
+      c.font = tf(px);
+      const w = c.measureText(p.t).width;
+      if (w > S.W - 40) px *= (S.W - 40) / w;
+      const hw = Math.min(w, S.W - 40) / 2 + 12;
+      slab(p.t, cl(p.x, hw, S.W - hw), p.y - (S.calm ? 0 : t * 24 * S.u), px * k, p.ok ? GLD : "#fff", p.ok ? NK : "#b3160d", S.calm ? 0 : p.r);
+      c.globalAlpha = 1;
+    });
+  };
+  // a ring of little stars for anybody who has been hit
+  const star = (x, y, r, f = GLD, rot = 0, lw = 1) => {
+    c.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const a = rot - Math.PI / 2 + (i * Math.PI) / 5,
+        q = i % 2 ? r * 0.46 : r;
+      c.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q);
+    }
+    c.closePath();
+    pen(f, lw * LWT() * 0.8, NK);
+  };
+  const dizzy = (S, x, y, r) => {
+    for (let i = 0; i < 4; i++) {
+      const a = (S.calm ? 0 : S.ct * 5) + (i * TAU) / 4;
+      star(x + Math.cos(a) * r, y + Math.sin(a) * r * 0.32, 9 * tu, GLD, a);
+    }
+  };
+  // the jagged thing behind a loud noise
+  const bang = (x, y, r, f, n = 12, rot = 0) => {
+    c.beginPath();
+    for (let i = 0; i < n * 2; i++) {
+      const a = rot + (i * Math.PI) / n,
+        q = i % 2 ? r * 0.66 : r * (0.9 + hsh(i, 5) * 0.25);
+      c.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q);
+    }
+    c.closePath();
+    pen(f, LWT(), NK);
+  };
+  // flat bright backgrounds, painted once
+  const flat = (S, id, fn) => c.drawImage(back(S, "t" + id, fn, S.W, S.H, 1), 0, 0, S.W, S.H);
+  const cloud = (x, y, s, f = "#fff") => {
+    c.beginPath();
+    [
+      [-34, 0, 20],
+      [-10, -13, 26],
+      [20, -6, 22],
+      [42, 3, 14],
+    ].forEach((q) => (c.moveTo(x + (q[0] + q[2]) * s, y + q[1] * s), c.arc(x + q[0] * s, y + q[1] * s, q[2] * s, 0, TAU)));
+    c.fillStyle = f;
+    c.fill();
+    c.fillRect(x - 34 * s, y, 76 * s, 17 * s);
+  };
+  const sky = (y, a = "#38b6ff", b = "#9be3ff") => {
+    c.fillStyle = a;
+    c.fillRect(0, 0, 4000, y);
+    c.fillStyle = b;
+    c.fillRect(0, y * 0.62, 4000, y * 0.38);
+  };
+  // round cartoon trees along a line
+  const bush = (y, w, h, f, sd = 1, lw = 1) => {
+    c.beginPath();
+    c.moveTo(-20, y + 4);
+    for (let x = -20, i = 0; x < w + 30; i++) {
+      const s = h * (0.7 + hsh(i, sd) * 0.7);
+      c.arc(x + s * 0.5, y - s * 0.35, s * 0.6, Math.PI, 0);
+      x += s * 0.95;
+    }
+    c.lineTo(w + 40, y + 4);
+    c.closePath();
+    pen(f, lw * LWT(), NK);
+  };
+
+  /* A face the size of a dinner plate. Everything is in units of half its width.
+     o: sk, hr[fade,afro,locs,flat,bald,bun,cap,cop,gray,wig,bean,short,braids], hc, hat, look [x,y], lid 0 to 1, eye "x"|"shut"|"wide"|"heart",
+     br -1 worried to 1 angry, mo[smile,grin,open,oh,flat,frown,wob,chew,snore,puff], op, brd[full,stache,goat], gl, sq (a square lineman's head), old, red, sweat, rot, back */
+  function tface(x, y, r, o = {}) {
+    const sk = o.sk || SKN[1],
+      D = dk(sk, 0.26),
+      hc = o.hc || "#221815",
+      L = Math.min(0.075, (LWT() * 0.62) / (r * (o.k || 1))),
+      // inside the face: thin lines in a deep shade of his own skin, never black, so every face stays a face at any size
+      Lf = L * 0.72,
+      IK = dk(sk, 0.58),
+      ML = o.brd === "full" ? "#21130d" : IK, // a mouth line has to show on a beard
+      [lx, ly] = o.look || [0, 0],
+      jw = o.sq ? 1.08 : 0.92,
+      W = "#fff";
+    c.save();
+    c.translate(x, y);
+    if (o.rot) c.rotate(o.rot);
+    c.scale(r * (o.sx || 1), r * (o.sy || 1));
+    const P = (f, l = L) => pen(f, l, NK),
+      E = (x, y, a, b, f, l, q) => {
+        c.beginPath();
+        c.ellipse(x, y, a, b, q || 0, 0, TAU);
+        pen(f, l, NK);
+      },
+      LN = (p, w, col = NK, bd = 1) => line(p, w, col, 0, bd),
+      // a helmet: the shell, a stripe over the top, and the cage
+      shell = (bk) => {
+        c.beginPath();
+        c.moveTo(-0.62, 1.02);
+        c.bezierCurveTo(-1.5, 0.9, -1.62, -1.62, 0, -1.62);
+        c.bezierCurveTo(1.62, -1.62, 1.5, 0.9, 0.62, 1.02);
+        if (bk) c.quadraticCurveTo(0, 0.72, -0.62, 1.02);
+        else {
+          c.lineTo(0.72, 0.5);
+          c.bezierCurveTo(1.02, -0.3, 0.8, -0.72, 0, -0.74);
+          c.bezierCurveTo(-0.8, -0.72, -1.02, -0.3, -0.72, 0.5);
+        }
+        c.closePath();
+        P(o.hat || RED);
+        LN(bk ? [0, -1.56, 0, 0.8] : [0, -1.56, 0, -0.8], 0.26, o.st || "#fff", 0);
+        if (bk) return;
+        [0.52, 0.86].forEach(
+          (y) => (
+            LN([-0.98, y - 0.26, -0.5, y + 0.08, 0.5, y + 0.08, 0.98, y - 0.26], 0.16 + L * 1.3, NK, 1),
+            LN([-0.98, y - 0.26, -0.5, y + 0.08, 0.5, y + 0.08, 0.98, y - 0.26], 0.13, "#e8ecfa", 1)
+          ),
+        );
+        LN([0, 0.46, 0, 0.98], 0.13, "#e8ecfa");
+      };
+    if (o.back) {
+      // the same head from behind
+      if (o.hr === "afro") E(0, -0.42, 1.36, 1.16, hc, L);
+      if (o.hr === "wig") E(0, 0.1, 1.42, 1.5, hc, L);
+      if (o.hr === "bun") E(0, -1.28, 0.44, 0.4, hc, L);
+      [-1, 1].forEach((d) => E(d * (jw + 0.06), 0.06, 0.2, 0.27, sk, L));
+      c.beginPath();
+      c.moveTo(-0.94, -0.2);
+      c.bezierCurveTo(-0.98, o.hr === "flat" ? -1.7 : -1.3, 0.98, o.hr === "flat" ? -1.7 : -1.3, 0.94, -0.2);
+      c.bezierCurveTo(jw + 0.06, 0.6, 0.7, 1.12, 0.3, 1.16);
+      c.lineTo(-0.3, 1.16);
+      c.bezierCurveTo(-0.7, 1.12, -jw - 0.06, 0.6, -0.94, -0.2);
+      c.closePath();
+      P(sk);
+      c.save();
+      c.clip();
+      const hatd = /cap|bean|shako|cop|helm/.test(o.hr || "");
+      c.fillStyle = o.hr === "bald" ? sk : hatd ? dk(sk, 0.3) : hc;
+      c.fillRect(-2, -2, 4, hatd ? 2.3 : 2.62);
+      c.restore();
+      P("");
+      if (o.hr === "locs" || o.hr === "braids")
+        for (let i = -4; i < 5; i++) line([i * 0.2, -0.5, i * 0.25, 0.4, i * 0.27, 1.25 - Math.abs(i) * 0.05], 0.22, hc, L * 1.7, 1);
+      if (o.hr === "cap" || o.hr === "bean" || o.hr === "shako") {
+        c.beginPath();
+        c.moveTo(-1.02, -0.1);
+        c.bezierCurveTo(-1.1, -1.62, 1.1, -1.62, 1.02, -0.1);
+        c.quadraticCurveTo(0, 0.12, -1.02, -0.1);
+        P(o.hat || RED);
+        if (o.hr === "cap") LN([-0.36, -0.06, 0, -0.42, 0.36, -0.06], L * 1.2);
+      }
+      if (o.hr === "helm") shell(1);
+      return c.restore();
+    }
+    // what hangs behind
+    if (o.hr === "afro") E(0, -0.42, 1.36, 1.16, hc, L);
+    if (o.hr === "locs" || o.hr === "braids")
+      for (let i = -4; i < 5; i++) {
+        const a = Math.abs(i) / 4;
+        line([i * 0.24, -0.6, i * 0.3, 0.3, i * 0.31, 0.75 + a * 0.5], 0.24, hc, L * 1.9, 1);
+      }
+    if (o.hr === "wig") E(0, 0.1, 1.42, 1.5, hc, L);
+    if (o.hr === "bun") E(0, -1.28, 0.44, 0.4, hc, L);
+    [-1, 1].forEach((d) => (E(d * (jw + 0.06), 0.06, 0.2, 0.27, sk, L), E(d * (jw + 0.06), 0.08, 0.09, 0.14, D, 0)));
+    const skull = () => {
+      c.beginPath();
+      c.moveTo(-0.94, -0.2);
+      c.bezierCurveTo(-0.98, -1.3, 0.98, -1.3, 0.94, -0.2);
+      c.bezierCurveTo(jw + 0.06, 0.5, jw * 0.92, 1.12, o.sq ? 0.55 : 0.3, 1.16);
+      c.lineTo(o.sq ? -0.55 : -0.3, 1.16);
+      c.bezierCurveTo(-jw * 0.92, 1.12, -jw - 0.06, 0.5, -0.94, -0.2);
+      c.closePath();
+    };
+    skull();
+    P(sk);
+    c.save();
+    c.clip();
+    c.beginPath();
+    c.ellipse(1.05, 0.35, 0.5, 1.4, 0, 0, TAU);
+    c.fillStyle = D;
+    c.fill();
+    if (o.red) {
+      c.globalAlpha = o.red * 0.75;
+      c.fillStyle = "#ff2a1c";
+      c.fillRect(-1.3, 1.3 - 2.6 * o.red, 2.6, 2.7);
+      c.globalAlpha = 1;
+    }
+    if (o.brd === "full") {
+      c.beginPath();
+      c.moveTo(-1.2, 0.12);
+      c.quadraticCurveTo(-0.72, 0.3, -0.5, 0.44);
+      c.quadraticCurveTo(0, 0.24, 0.5, 0.44);
+      c.quadraticCurveTo(0.72, 0.3, 1.2, 0.12);
+      c.lineTo(1.2, 1.4);
+      c.lineTo(-1.2, 1.4);
+      c.closePath();
+      c.fillStyle = mix(hc, sk, 0.4);
+      c.fill();
+    }
+    if (["fade", "flat", "short", "gray", "locs", "braids", "bun", "wig", "afro"].includes(o.hr)) {
+      c.beginPath();
+      c.moveTo(-1.3, -0.1);
+      c.quadraticCurveTo(-0.78, -0.2, -0.74, -0.58);
+      c.quadraticCurveTo(0, -0.76, 0.74, -0.58);
+      c.quadraticCurveTo(0.78, -0.2, 1.3, -0.1);
+      c.lineTo(1.3, -2);
+      c.lineTo(-1.3, -2);
+      c.closePath();
+      pen(hc, L * 0.7, NK);
+    }
+    c.restore();
+    skull();
+    P("");
+    if (o.hr === "flat") {
+      c.beginPath();
+      c.moveTo(-0.92, -0.62);
+      c.lineTo(-1.02, -1.42);
+      c.lineTo(1.02, -1.42);
+      c.lineTo(0.92, -0.62);
+      c.quadraticCurveTo(0, -0.86, -0.92, -0.62);
+      P(hc);
+    }
+    if (o.old) [-1, 1].forEach((d) => (LN([d * 0.78, 0.28, d * 0.62, 0.42, d * 0.66, 0.62], L * 0.7), LN([d * 0.2, -0.62, d * 0.5, -0.66], L * 0.6)));
+    // eyes, as big as they will go
+    [-1, 1].forEach((d) => {
+      const ex = d * 0.37,
+        ey = -0.1,
+        big = o.eye === "wide" ? 1.1 : 1,
+        a = 0.27 * big,
+        b = 0.3 * big;
+      if (o.eye === "x") {
+        LN([ex - 0.2, ey - 0.2, ex + 0.2, ey + 0.2], L * 1.5, NK, 0);
+        LN([ex + 0.2, ey - 0.2, ex - 0.2, ey + 0.2], L * 1.5, NK, 0);
+      } else if (o.eye === "shut") LN([ex - 0.27, ey, ex, ey + 0.17, ex + 0.27, ey], L * 1.4);
+      else if (o.eye === "joy") LN([ex - 0.27, ey + 0.1, ex, ey - 0.22, ex + 0.27, ey + 0.1], L * 1.5);
+      else {
+        const pz = o.eye === "wide" ? 0.96 : 1;
+        c.beginPath();
+        c.ellipse(ex, ey, a, b, 0, 0, TAU);
+        pen("#fffaf2", Lf, IK);
+        // a warm brown iris that fills the eye, and an upper lid
+        E(ex + lx * 0.1 - d * 0.03, ey + ly * 0.12 + 0.03, 0.165 * pz, 0.19 * pz, "#4a2a18", 0);
+        E(ex + lx * 0.1 - d * 0.03, ey + ly * 0.12 + 0.03, 0.095 * pz, 0.115 * pz, "#160d0a", 0);
+        E(ex + lx * 0.1 - d * 0.03 - 0.05, ey + ly * 0.12 - 0.05, 0.045, 0.05, W, 0);
+        const ld = Math.max(o.eye === "wide" ? 0 : 0.17, Array.isArray(o.lid) ? o.lid[d < 0 ? 0 : 1] : o.lid || 0);
+        if (ld > 0.02) {
+          c.save();
+          c.beginPath();
+          c.ellipse(ex, ey, a, b, 0, 0, TAU);
+          c.clip();
+          c.fillStyle = dk(sk, 0.08);
+          c.fillRect(ex - 0.5, ey - b - 0.1, 1, 0.1 + b * 2 * ld);
+          c.restore();
+          LN([ex - a * 0.94, ey - b + b * 2 * ld, ex + a * 0.94, ey - b + b * 2 * ld], Lf * 1.3, IK, 0);
+        }
+      }
+      const br = o.br || 0,
+        by = -0.56 - (o.eye === "wide" ? 0.16 : 0) - (br < 0 ? 0.05 : 0);
+      LN(
+        [ex - 0.29, by + (d < 0 ? -1 : 1) * br * -0.17, ex + 0.29, by + (d < 0 ? 1 : -1) * br * -0.17].map((v, i) => (i % 2 ? v + 0 : v)),
+        0.12,
+        o.old || o.hr === "gray" ? "#e6e2ea" : hc,
+        0,
+      );
+    });
+    if (o.gl) {
+      [-1, 1].forEach((d) => {
+        c.beginPath();
+        c.roundRect ? c.roundRect(d * 0.41 - 0.37, -0.42, 0.74, 0.62, 0.16) : c.rect(d * 0.41 - 0.37, -0.42, 0.74, 0.62);
+        pen(o.gl === "sun" ? "#1c1a2b" : "rgba(160,225,255,.28)", L * 1.2, NK);
+        if (o.gl === "sun") LN([d * 0.41 - 0.2, 0.02, d * 0.41, -0.26], L * 0.9, "#8a86c4", 0);
+      });
+      LN([-0.05, -0.16, 0.05, -0.16], L * 1.5, NK, 0);
+    }
+    // a big round nose
+    c.beginPath();
+    c.ellipse(lx * 0.05, 0.26, o.sq ? 0.24 : 0.19, o.sq ? 0.17 : 0.15, 0, 0, TAU);
+    pen(lt(sk, 0.08), Lf, IK);
+    const m = o.mo || "smile",
+      my_ = 0.68,
+      op = o.op == null ? 0.6 : o.op,
+      hole = (a, b, tg = 1) => {
+        c.beginPath();
+        c.ellipse(0, my_ + 0.02, a, b, 0, 0, TAU);
+        pen("#3d1f1a", Lf, IK);
+        c.save();
+        c.clip();
+        if (tg) E(0, my_ + b * 0.95, a * 0.72, b * 0.62, "#8f5548", 0);
+        c.fillStyle = W;
+        c.fillRect(-a, my_ - b - 0.1, a * 2, 0.1 + b * 0.42);
+        c.restore();
+        c.beginPath();
+        c.ellipse(0, my_ + 0.02, a, b, 0, 0, TAU);
+        pen("", Lf, IK);
+      };
+    if (o.brd === "stache") blob([-0.5, 0.58, -0.3, 0.38, 0, 0.44, 0.3, 0.38, 0.5, 0.58, 0.2, 0.54, 0, 0.56, -0.2, 0.54], o.old ? "#f2eff5" : hc, L);
+    if (o.brd === "goat") blob([-0.18, 0.9, 0.18, 0.9, 0.12, 1.34, 0, 1.5, -0.12, 1.34], hc, L);
+    if (m === "smile") LN([-0.42, my_ - 0.06, 0, my_ + 0.24, 0.42, my_ - 0.06], Lf * 2, ML);
+    if (m === "flat") LN([-0.34, my_ + 0.03, 0.34, my_ + 0.03], Lf * 2, ML, 0);
+    if (m === "frown") LN([-0.38, my_ + 0.16, 0, my_ - 0.14, 0.38, my_ + 0.16], Lf * 2, ML);
+    if (m === "wob") LN([-0.42, my_ + 0.06, -0.2, my_ - 0.08, 0, my_ + 0.1, 0.2, my_ - 0.08, 0.42, my_ + 0.06], Lf * 2, ML);
+    if (m === "oh") hole(0.17, 0.12 + op * 0.16, 0);
+    if (m === "open") hole(0.44, 0.1 + op * 0.36);
+    if (m === "grin" || m === "teeth") {
+      c.beginPath();
+      if (m === "grin") {
+        c.moveTo(-0.52, my_ - 0.14);
+        c.quadraticCurveTo(0, my_ + 0.02, 0.52, my_ - 0.14);
+        c.quadraticCurveTo(0.36, my_ + 0.36, 0, my_ + 0.36);
+        c.quadraticCurveTo(-0.36, my_ + 0.36, -0.52, my_ - 0.14);
+      } else c.roundRect ? c.roundRect(-0.46, my_ - 0.16, 0.92, 0.38, 0.14) : c.rect(-0.46, my_ - 0.16, 0.92, 0.38);
+      c.closePath();
+      pen("#fffaf2", Lf * 1.3, IK);
+      if (m === "teeth") LN([-0.44, my_ + 0.03, 0.44, my_ + 0.03], Lf * 0.7, "#c9b9aa", 0);
+    }
+    if (m === "chew" || m === "puff") {
+      [-1, 1].forEach((d) => E(d * 0.62, my_ - 0.04, 0.36 + op * 0.12, 0.32 + op * 0.1, m === "puff" ? mix(sk, "#d9705a", 0.2) : sk, L));
+      LN([-0.2, my_ + 0.04, 0, my_ - 0.05, 0.2, my_ + 0.04], Lf * 2, IK);
+    }
+    // hats
+    if (o.hr === "cap" || o.hr === "cop") {
+      const h = o.hat || RED;
+      c.beginPath();
+      c.moveTo(-1.02, -0.46);
+      c.bezierCurveTo(-1.1, -1.62, 1.1, -1.62, 1.02, -0.46);
+      c.quadraticCurveTo(0, -0.74, -1.02, -0.46);
+      P(h);
+      if (o.hr === "cop") {
+        c.beginPath();
+        c.moveTo(-1.3, -1.12);
+        c.quadraticCurveTo(0, -1.96, 1.3, -1.12);
+        c.quadraticCurveTo(1.1, -0.86, 0.98, -0.84);
+        c.quadraticCurveTo(0, -1.1, -0.98, -0.84);
+        c.quadraticCurveTo(-1.1, -0.86, -1.3, -1.12);
+        P(h);
+        star(0, -1.24, 0.24, GLD, 0, 1 / r);
+      }
+      c.beginPath();
+      c.moveTo(-0.98, -0.5);
+      c.quadraticCurveTo(0, -0.92, 0.98, -0.5);
+      c.quadraticCurveTo(0.7, -0.26, 0, -0.36);
+      c.quadraticCurveTo(-0.7, -0.26, -0.98, -0.5);
+      P(o.hr === "cop" ? NK : dk(h, 0.3));
+      if (o.let) {
+        c.font = tf(0.56);
+        c.textAlign = "center";
+        c.textBaseline = "middle";
+        c.fillStyle = o.lc || "#fff";
+        c.fillText(o.let, 0, -1.02);
+      }
+    }
+    if (o.hr === "helm") shell(0);
+    if (o.hr === "shako") {
+      line([0, -1.9, 0.05, -2.4, 0.2, -2.7], 0.42, o.pl || "#fff", L * 1.8, 1);
+      c.beginPath();
+      c.moveTo(-0.96, -0.56);
+      c.lineTo(-0.86, -1.95);
+      c.lineTo(0.86, -1.95);
+      c.lineTo(0.96, -0.56);
+      c.closePath();
+      P(o.hat || RED);
+      star(0, -1.24, 0.32, GLD, 0, 1 / r);
+      c.beginPath();
+      c.roundRect ? c.roundRect(-1.12, -0.74, 2.24, 0.3, 0.14) : c.rect(-1.12, -0.74, 2.24, 0.3);
+      P(NK);
+    }
+    if (o.hr === "bean") {
+      c.beginPath();
+      c.moveTo(-1, -0.4);
+      c.bezierCurveTo(-1.06, -1.6, 1.06, -1.6, 1, -0.4);
+      c.closePath();
+      P(o.hat || RED);
+      c.beginPath();
+      c.roundRect ? c.roundRect(-1.08, -0.68, 2.16, 0.4, 0.18) : c.rect(-1.08, -0.68, 2.16, 0.4);
+      P(lt(o.hat || RED, 0.35));
+      E(0, -1.4, 0.24, 0.24, lt(o.hat || RED, 0.5), L);
+    }
+    if (o.sweat)
+      [
+        [-1.16, -0.5],
+        [1.2, -0.62],
+        [1.06, -1.02],
+      ]
+        .slice(0, Math.ceil(o.sweat * 3))
+        .forEach(([a, b]) => {
+          c.beginPath();
+          c.moveTo(a, b - 0.26);
+          c.quadraticCurveTo(a + 0.2, b + 0.06, a, b + 0.1);
+          c.quadraticCurveTo(a - 0.2, b + 0.06, a, b - 0.26);
+          P("#5fd0ff", L * 0.8);
+        });
+    c.restore();
+  }
+  /* A whole cartoon person, 100 units tall, feet at (x, y), more than a third of it head.
+     o: f (the face), hands [[x,y],[x,y]], feet, run (a phase), sh shirt, top[tee,jersey,jacket,cop,bare,suit,gown], pt, num, let, w, q squash, lean, flip, back, held(H), rot */
+  function tguy(x, y, h, o = {}) {
+    const s = h / 100,
+      f = o.f || {},
+      sk = f.sk || SKN[1],
+      sh = o.sh || RED,
+      pt = o.pt || "#2c4a9e",
+      w = 17 * (o.w || 1),
+      L = LWT() / s,
+      a = o.run,
+      S1 = a == null ? 0 : Math.sin(a),
+      F =
+        o.feet ||
+        (a == null
+          ? [
+              [-9, -2],
+              [9, -2],
+            ]
+          : [
+              [S1 * 17, -3 - Math.max(0, Math.cos(a)) * 11],
+              [-S1 * 17, -3 - Math.max(0, -Math.cos(a)) * 11],
+            ]),
+      H =
+        o.hands ||
+        (a == null
+          ? [
+              [-w - 9, -34],
+              [w + 9, -34],
+            ]
+          : [
+              [-w - 3 - S1 * 9, -44 - S1 * 7],
+              [w + 3 - S1 * 9, -44 + S1 * 7],
+            ]),
+      q = o.q || 0,
+      bob = a == null ? 0 : -Math.abs(Math.cos(a)) * 4,
+      hr = 19 * (o.hd || 1);
+    c.save();
+    c.translate(x, y);
+    if (!o.ns) oval(0, 0, (w + 8) * s, 4.5 * s, "rgba(20,10,40,.28)", 0);
+    if (o.rot) c.rotate(o.rot);
+    c.scale(s * (o.flip ? -1 : 1) * (1 + q), s * (1 - q));
+    if (!o.nolegs)
+      F.forEach((p, i) => {
+        const hx = (i ? 1 : -1) * w * 0.46;
+        line([hx, -25 + bob, (hx + p[0]) / 2 + 2, (-25 + p[1]) / 2, p[0], p[1] - 3], 9.5, pt, L * 1.9, 1);
+        blob([p[0] - 6, p[1] - 6, p[0] + 3, p[1] - 6, p[0] + 11, p[1] - 1, p[0] + 11, p[1] + 3, p[0] - 7, p[1] + 3], o.shoe || "#fff", L);
+      });
+    c.translate(0, bob);
+    if (o.lean) c.rotate(o.lean);
+    const arm = (i) => {
+      const d = i ? 1 : -1,
+        sx = d * w * 0.8,
+        [X, Y] = H[i],
+        ex = (sx + X) / 2 + d * (o.eb == null ? 6 : o.eb),
+        ey = (-54 + Y) / 2 + 5,
+        long = /hoodie|band|zebra/.test(o.top) || o.top === "jacket" || o.top === "cop" || o.top === "suit" || o.top === "gown",
+        sl = o.top === "bare" ? sk : o.sl || sh;
+      line([sx, -53, ex, ey, X, Y], 7.6, long ? sl : sk, L * 1.9, 1);
+      if (!long && o.top !== "bare") line([sx, -53, (sx + ex) / 2 + d * 0.8, (-53 + ey) / 2 + 0.6], 10, sl, L * 1.6);
+      oval(X, Y, 6, 6, o.gl || sk, 0);
+      c.beginPath();
+      c.arc(X, Y, 6, 0, TAU);
+      pen(o.gl || sk, L, NK);
+    };
+    if (o.behind) o.behind(H);
+    if (o.armb) (arm(0), arm(1));
+    // the body: a bean
+    c.beginPath();
+    c.moveTo(-w * 0.72, -60);
+    c.quadraticCurveTo(0, -66, w * 0.72, -60);
+    c.bezierCurveTo(w * 1.25, -50, w * 1.3, -26, w * 0.7, -21);
+    c.quadraticCurveTo(0, -17, -w * 0.7, -21);
+    c.bezierCurveTo(-w * 1.3, -26, -w * 1.25, -50, -w * 0.72, -60);
+    c.closePath();
+    pen(o.top === "bare" ? sk : sh, L, NK);
+    c.save();
+    c.clip();
+    c.fillStyle = "rgba(20,10,50,.2)";
+    c.beginPath();
+    c.ellipse(w * 1.15, -36, w * 0.62, 34, 0, 0, TAU);
+    c.fill();
+    if (!o.nolegs && o.top !== "gown") {
+      c.fillStyle = pt;
+      c.fillRect(-60, -27, 120, 20);
+      line([-60, -27, 60, -27], L * 0.9, NK);
+    }
+    if (o.top === "zebra") for (let i = -3; i < 4; i++) line([i * w * 0.36, -70, i * w * 0.36, -10], w * 0.17, NK);
+    if (o.top === "band") (line([-w, -62, w, -24], 5, "#fff", L * 1.6), line([w, -62, -w, -24], 5, "#fff", L * 1.6));
+    if (o.top === "hoodie" && !o.bk)
+      (line([-6, -62, 0, -52, 6, -62], 2.4, NK, 0, 1), line([-2, -53, -2, -42], 1.8, "#fff"), line([2, -53, 2, -42], 1.8, "#fff"));
+    if (o.top === "jacket" && !o.bk) {
+      line([0, -70, 0, -10], L, NK);
+      box(-60, -29, 120, 6, o.sl || CRM, L * 0.8);
+    }
+    if (o.top === "suit")
+      (poly([-7, -66, 7, -66, 0, -38], "#fff", L * 0.8), poly([-2.4, -60, 2.4, -60, 3, -42, 0, -37, -3, -42], o.tie || RED, L * 0.7));
+    if (o.top === "cop") (line([0, -66, 0, -18], L * 0.7, NK), star(w * 0.42, -50, 5, GLD, 0, 1 / s));
+    if (o.top === "bare")
+      (line([-w * 0.6, -48, -w * 0.2, -45], L * 0.8, dk(sk, 0.4)),
+        line([w * 0.6, -48, w * 0.2, -45], L * 0.8, dk(sk, 0.4)),
+        oval(0, -30, 1.3, 1.6, dk(sk, 0.5), 0));
+    c.restore();
+    if (o.num != null || o.let) {
+      c.font = tf(o.let && o.let.length > 2 ? 34 / o.let.length + 1.5 : o.let && o.top === "jacket" ? 17 : 21);
+      c.textAlign = "center";
+      c.textBaseline = "middle";
+      c.lineWidth = L * 1.3;
+      c.strokeStyle = inky(o.nc || "") ? "#fff" : NK;
+      const X = o.top === "jacket" ? -w * 0.52 : 0;
+      c.strokeText(String(o.let || o.num), X, -43);
+      c.fillStyle = o.nc || "#fff";
+      c.fillText(String(o.let || o.num), X, -43);
+    }
+    if (o.body) o.body(w);
+    if (!o.nohead) tface((o.hx || 0) * 1, -76 - (hr - 19) * 0.6 + (o.hy || 0), hr, { ...f, k: s, rot: f.rot || o.tilt });
+    if (!o.armb) (arm(0), arm(1));
+    if (o.held) o.held(H);
+    c.restore();
+  }
+  // a man from the roster as a cartoon
+  const HR2 = ["fade", "afro", "locs", "flat", "braids", "short"],
+    tman = (p, o = {}) => ({ sk: skn(p), hr: HR2[(p.i || 0) % 6], brd: ["", "", "full", "goat"][(p.i || 0) % 4], ...o });
+  const tnum = (p) => 1 + Math.floor(hsh(p.i || 7, 41) * 98);
+  // a scene in this style: words pop on top, and the pen knows its size
+  const toon = (k, m, M, camp) => {
+    const d = M.draw;
+    M.draw = function (S) {
+      tu = S.u;
+      d.call(this, S);
+      pops(S);
+    };
+    M.toon = 1;
+    if (camp) M.isC = 1;
+    scn(k, m, M, camp);
+  };
+  const key4 = (S, k, dn) => {
+    const v = { ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [1, -1], ArrowDown: [1, 1], a: [0, -1], d: [0, 1], w: [1, -1], s: [1, 1] }[k];
+    if (!v) return 0;
+    if (dn) S.kd[v[0]] = v[1];
+    else if (S.kd[v[0]] === v[1]) S.kd[v[0]] = 0;
+    return 1;
+  };
+
+  // ---- the goat has a jacket, a hat and a story
+  const COPQ = [
+    ["Name?", "Billy."],
+    ["Major?", "Agriculture."],
+    ["What position?", "Nose guard."],
+    ["Why the beard?", "Playoffs."],
+    ["Did he eat my pen?", "He is bulking."],
+    ["He got a student ID?", "He ate it."],
+    ["Why is he staring?", "Tape study."],
+    ["What did he bench?", "The bench."],
+    ["Smells like a barn.", "Two-a-days."],
+    ["What size shoe?", "All four?"],
+  ];
+  toon(
+    "goat",
+    {
+      n: "The new transfer",
+      go: "Tap what is about to slip. Freeze if he looks",
+      on: (x) => (x.riv ? 1.9 : 1.25),
+      how: "He is a goat. Tap whatever is about to give him away, but hands off when the officer looks up.",
+      win: { mo: 14, fans: 2 },
+      ok: { mo: 8 },
+      tx: [
+        "The goat got a citation for the jacket. It ate the citation.",
+        "He let you go, mostly because the goat had started on his hat.",
+        "The goat is on campus, enrolled, and undecided.",
+        "The officer asked him for an autograph. The goat ate the pen. The student section lost its mind.",
+      ],
+    },
+    {
+      init(S) {
+        S.T = 18;
+        S.sus = 0;
+        S.ur = [null, null, null];
+        S.nx = 0.7;
+        S.n = 0;
+        S.ph = "write";
+        S.p0 = S.t;
+        S.pd = 1.3;
+        S.q_ = -1;
+        S.od_ = Math.floor(hsh(S.seed, 1) * COPQ.length);
+        S.fixed = -9;
+      },
+      spots(S) {
+        const g = this.gp(S);
+        return [
+          [g.x, g.y - 262 * S.u],
+          [g.x - 6 * S.u, g.y - 168 * S.u],
+          [g.x + 88 * S.u, g.y - 76 * S.u],
+        ];
+      },
+      gp: (S) => ({ x: S.W / 2 + Math.min(46 * S.u, S.W * 0.12), y: S.H * 0.86 }),
+      step(S, dt) {
+        const t = S.t - S.p0;
+        if (S.q != null) return;
+        if (S.ph === "write" && t > S.pd) ((S.ph = "tell"), (S.p0 = S.t), (S.pd = lv(S, 0.42, 0.32, 0.27)));
+        else if (S.ph === "tell" && t > S.pd) {
+          S.ph = "look";
+          S.p0 = S.t;
+          S.pd = 0.62 + hsh(S.seed, S.q_ + 30) * 0.42;
+          S.q_++;
+        } else if (S.ph === "look" && t > S.pd)
+          ((S.ph = "write"), (S.p0 = S.t), (S.pd = lv(S, 1.5, 1.15, 0.95) * (0.8 + hsh(S.seed, S.q_ + 60) * 0.5)));
+        S.nx -= dt;
+        if (S.nx <= 0 && S.t < S.T - 1.6) {
+          const fr = [0, 1, 2].filter((i) => !S.ur[i]);
+          if (fr.length) {
+            const i = fr[Math.floor(hsh(S.seed, S.n + 9) * fr.length)];
+            S.ur[i] = { b: S.t, f: lv(S, 2.6, 2.05, 1.9) / deep(S) };
+            S.n++;
+          }
+          S.nx = lv(S, 1.25, 0.92, 0.84) / deep(S);
+        }
+        S.ur.forEach((g, i) => {
+          if (!g || S.t - g.b < g.f) return;
+          S.ur[i] = null;
+          S.sus += 0.17;
+          S.oops = { i, t: S.ct };
+          const [x, y] = this.spots(S)[i];
+          pop(S, ["Horns!", "Baaaa", "Wag wag wag"][i], x, y - 30 * S.u, 0, 1.15);
+          sfx("groan");
+        });
+        S.sus = Math.max(0, S.sus - dt * 0.004);
+        S.hint = S.ph === "look" ? "Act natural" : "";
+        if (S.sus >= 0.99) end(S, 0.12, ["The goat got a ticket", "", "", ""]);
+        else if (S.t > S.T) end(S, 1 - S.sus * 0.98, ["The goat got a ticket", "He has questions", "Welcome to campus", "He wants an autograph"]);
+      },
+      bar: (S) => ["Officer is suspicious", S.sus],
+      go(S, i) {
+        if (S.q != null || S.t < (S.lk || 0)) return;
+        S.lk = S.t + 0.16;
+        const [x, y] = this.spots(S)[i];
+        S.hd_ = { i, t: S.ct };
+        if (S.ph === "look" && S.t - S.p0 > 0.13) {
+          S.sus += 0.14;
+          S.lk = S.t + 0.3;
+          pop(S, "He saw that", x, y - 40 * S.u, 0);
+          return sfx("cut");
+        }
+        if (S.ur[i]) {
+          S.ur[i] = null;
+          pop(S, ["Hat on", "Hush", "Sit"][i], x, y - 40 * S.u, 1, 0.8);
+          sfx("tick");
+        } else {
+          S.sus += 0.035;
+          pop(S, "He bit you", x, y - 40 * S.u, 0, 0.7);
+          sfx("cut");
+        }
+      },
+      tap(S, X, Y) {
+        let b = -1,
+          d = 88 * S.u;
+        this.spots(S).forEach(([x, y], i) => {
+          const q = Math.hypot(X - x, Y - y);
+          if (q < d) ((d = q), (b = i));
+        });
+        if (b >= 0) this.go(S, b);
+      },
+      draw(S) {
+        const { W, H, u } = S,
+          [A, B] = S.mc[0],
+          X = W / 2;
+        flat(S, "gate", () => {
+          sky(H * 0.5);
+          cloud(W * 0.2, H * 0.1, 0.8 * u);
+          cloud(W * 0.82, H * 0.17, 1 * u);
+          bush(H * 0.47, W, 60 * u, "#1fa85a", 4);
+          // brick gate
+          [-1, 1].forEach((d) => {
+            const x = X + d * Math.min(W * 0.44, 250 * u);
+            box(x - 38 * u, H * 0.08, 76 * u, H * 0.46, "#e2603a", 3.4 * u);
+            for (let j = 0; j < 14; j++) line([x - 36 * u, H * 0.1 + j * 26 * u, x + 36 * u, H * 0.1 + j * 26 * u], 2 * u, "#a93b1d");
+            box(x - 46 * u, H * 0.06, 92 * u, 20 * u, "#ffe2a8", 3.4 * u, 4);
+          });
+          c.fillStyle = "#4fd06a";
+          c.fillRect(0, H * 0.47, W, H);
+          c.fillStyle = "#36b957";
+          for (let i = 0; i < 9; i++) oval(hsh(i, 1) * W, H * (0.5 + hsh(i, 2) * 0.45), 60 * u, 12 * u, "#3bc05c", 0);
+          poly([X - 120 * u, H * 0.47, X + 120 * u, H * 0.47, X + 330 * u, H, X - 330 * u, H], "#ffd98f", 3.4 * u);
+          line([0, H * 0.47, X - 120 * u, H * 0.47], 3.4 * u, NK);
+          line([X + 120 * u, H * 0.47, W, H * 0.47], 3.4 * u, NK);
+        });
+        // the officer
+        const lookin = S.ph === "look",
+          tell = S.ph === "tell",
+          cx = Math.max(70 * u, X - 135 * u),
+          mad = S.sus > 0.55;
+        tguy(cx, H * 0.72, 300 * u, {
+          top: "cop",
+          sh: "#2d58d6",
+          sl: "#2d58d6",
+          pt: "#1d2f7c",
+          w: 1.35,
+          lean: lookin ? 0.1 : 0,
+          f: {
+            sk: SKN[6],
+            hr: "cop",
+            hat: "#1d2f7c",
+            brd: "stache",
+            hc: "#7a4a2a",
+            look: lookin ? [1, -0.2] : tell ? [0.4, 0.3] : [0.2, 1],
+            lid: lookin ? 0 : tell ? 0.2 : 0.45,
+            eye: lookin ? "wide" : 0,
+            br: lookin ? (mad ? 1 : 0.4) : 0,
+            mo: lookin ? (mad ? "teeth" : "flat") : "smile",
+          },
+          hands: [
+            [-6, -34],
+            [16, -36 + (S.ph === "write" && !S.calm ? Math.sin(S.ct * 24) * 1.5 : 0)],
+          ],
+          held: (h) => {
+            box(-19, -48, 24, 30, "#c98a3c", LWT() / (3 * u), 2);
+            box(-16.5, -44, 19, 24, "#fff", LWT() / (4 * u), 1);
+            [0, 1, 2, 3].forEach((i) => line([-13, -39 + i * 5, -2, -39 + i * 5], 1.2, "#8a86a8"));
+            line([h[1][0] + 1, h[1][1] + 1, h[1][0] - 8, h[1][1] + 6], 2.4, GLD, 1.4);
+          },
+        });
+        // the goat, upright, in a letterman jacket
+        const g = this.gp(S),
+          sh = (i) => (S.ur[i] ? (S.t - S.ur[i].b) / S.ur[i].f : 0),
+          o0 = S.oops && S.ct - S.oops.t < 0.7 ? S.oops.i : -1,
+          j = (k) => (S.calm ? 0 : Math.sin(S.ct * 40) * k),
+          FUR = "#fbf4e4",
+          G_ = "#d9cbb0",
+          ht = sh(0),
+          mt = o0 === 1 ? 1.2 : sh(1),
+          tt = o0 === 2 ? 1.2 : sh(2);
+        c.save();
+        c.translate(g.x, g.y);
+        c.scale(u, u);
+        const L = 3.6;
+        oval(4, 0, 84, 13, "rgba(20,10,40,.28)", 0);
+        // tail first, it lives in the back
+        const w = Math.sin(S.ct * (6 + tt * 30)) * (0.2 + tt * 0.9);
+        put(66, -72, 1 + tt * 0.35, 0.5 + (S.calm ? tt * 0.3 : w), () => blob([-6, 6, 6, 8, 28, -10, 40, -34, 22, -30, 6, -20], FUR, L));
+        [-24, 24].forEach(
+          (x) => (line([x, -34, x + 2, -8], 20, "#2c4a9e", L * 2), blob([x - 13, -10, x + 13, -10, x + 16, 4, x - 14, 4], "#4a3b34", L)),
+        );
+        blob([-52, -140, 0, -154, 52, -140, 70, -78, 50, -28, -50, -28, -70, -78], A, L);
+        line([0, -146, 0, -34], 3, NK);
+        [-1, 1].forEach((d) => {
+          line([d * 46, -124, d * 78, -92, d * 60, -58], 25, CRM, L * 2, 1);
+          blob([d * 60 - 13, -62, d * 60 + 13, -62, d * 60 + 11, -38, d * 60 - 11, -38], "#4a3b34", L);
+        });
+        slab(T[S.me].n[0], -27, -108, 36, B, NK);
+        box(-54, -40, 108, 13, CRM, L, 4);
+        // head: long, pleased with itself
+        c.translate(j(mt > 0.6 ? 2 : 0), -168);
+        [-1, 1].forEach((d) => blob([d * 40, -44, d * 84, -40 + ht * 6, d * 92, -20, d * 60, -14, d * 38, -22], G_, L));
+        // horns push the hat up
+        const up = o0 === 0 ? 60 : ht * 42;
+        [-1, 1].forEach((d) =>
+          line([d * 20, -72, d * (28 + up * 0.1), -86 - up * 0.65, d * (44 + up * 0.25), -92 - up * 0.9], 15, "#c9a46a", L * 2, 1),
+        );
+        blob([-44, -84, 0, -96, 44, -84, 50, -30, 34, 22, 0, 40, -34, 22, -50, -30], FUR, L);
+        // beard
+        blob([-16, 26, 16, 26, 10, 52, 0, 66, -10, 52], "#fff", L);
+        // glasses that fool nobody
+        [-1, 1].forEach((d) => {
+          oval(d * 23, -42, 20, 21, "#fff", L);
+          box(d * 23 - 5 + (lookin ? -9 : 0), -46, 12, 7, NK, 0, 3);
+          line([d * 8, -72 - mt * 5, d * 38, -76 + mt * 8], 6, "#8a6a44");
+        });
+        line([-4, -44, 4, -44], 4, NK);
+        // snout and whatever is building up in it
+        const ck = 1 + mt * 0.42;
+        if (mt > 0.02 && o0 !== 1) [-1, 1].forEach((d) => oval(d * 27, 4, 15 * ck, 14 * ck, mix(FUR, "#ff7a6a", Math.min(1, mt) * 0.7), L));
+        oval(0, 2, 30, 23, "#ffd9c4", L);
+        [-9, 9].forEach((q) => oval(q, -5, 3.4, 4.6, NK, 0));
+        if (o0 === 1) (oval(0, 16, 17, 20, "#3d1f1a", L), oval(0, 26, 11, 8, "#c07a68", 0), box(-10, -3, 20, 8, "#fff", 2, 2));
+        else line([-12, 11, 0, 15 + (S.calm ? 0 : Math.sin(S.ct * 9) * 2), 12, 11], 3.6, NK, 0, 1);
+        // the hat
+        put(0, -84 - up, 1, (o0 === 0 ? 0.5 : ht * 0.24) + (ht > 0.55 ? j(0.05) : 0), () => {
+          blob([-46, 8, -42, -32, 0, -48, 42, -32, 46, 8, 0, 0], B === "#ece4d2" ? RED : B, L);
+          blob([-54, 8, -20, -2, 34, 0, 62, 12, 20, 16, -30, 16], dk(B === "#ece4d2" ? RED : B, 0.3), L);
+        });
+        c.restore();
+        // your hand, when it is in there
+        if (S.hd_ && S.ct - S.hd_.t < 0.24) {
+          const [x, y] = this.spots(S)[S.hd_.i],
+            k = Math.sin(((S.ct - S.hd_.t) / 0.24) * Math.PI);
+          line(
+            [W + 30, H + 20, x + 70 * u + (1 - k) * 100 * u, y + 90 * u + (1 - k) * 80 * u, x + (1 - k) * 90 * u, y + (1 - k) * 60 * u],
+            26 * u,
+            SKN[2],
+            7 * u,
+            1,
+          );
+          oval(x + (1 - k) * 90 * u, y + (1 - k) * 60 * u, 23 * u, 21 * u, SKN[2], 3.4 * u);
+        }
+        // a ring closes around anything about to go off
+        this.spots(S).forEach(([x, y], i) => {
+          const e = sh(i);
+          if (!e || S.q != null) return;
+          c.beginPath();
+          c.arc(x, y, 50 * u, -Math.PI / 2, -Math.PI / 2 + TAU * e);
+          c.lineWidth = 13 * u;
+          c.strokeStyle = NK;
+          c.stroke();
+          c.lineWidth = 7 * u;
+          c.strokeStyle = e > 0.62 ? RED : GLD;
+          c.stroke();
+        });
+        // the interview
+        if (S.q_ >= 0 && S.q == null) {
+          const Q = COPQ[(S.od_ + S.q_) % COPQ.length];
+          if (lookin) bub(Q[0], Math.max(cx, 100 * u), H * 0.2, 210 * u, 24 * u, cx + 8 * u, H * 0.29);
+          else bub(Q[1], Math.min(W - 86 * u, X + 118 * u), H * 0.2, 190 * u, 22 * u, Math.min(W - 20 * u, X + 215 * u), H * 0.34, GLD);
+        }
+        if (lookin) slab("!", cx + 58 * u, H * 0.31, 54 * u, RED, "#fff");
+      },
+      bot(S, p) {
+        if (S.t < (S.bz || 0)) return;
+        if (S.ph !== "write" && !(S.ph === "tell" && S.t - S.p0 < p.rt * 0.5)) {
+          // now and then a hand goes in at the wrong time
+          if (S.ph === "look" && S.bw !== S.q_) {
+            S.bw = S.q_;
+            if (slip(S, "l" + S.q_, p.er * 1.6)) {
+              const [x, y] = this.spots(S)[1];
+              return { x, y, k: "2" };
+            }
+          }
+          return;
+        }
+        if (S.ph === "write" && S.t - S.p0 < p.rt) return;
+        const i = S.ur
+          .map((g, i) => [g, i])
+          .filter((a) => a[0] && S.t - a[0].b > p.rt * 1.5)
+          .sort((a, b) => a[0].b - b[0].b)[0];
+        if (!i) return;
+        S.bz = S.t + p.rt * 1.15 + Math.abs(nz(S, "g" + S.n + i[1], p.sd * 4));
+        const [x, y] = this.spots(S)[i[1]];
+        return { x, y, k: String(i[1] + 1) };
+      },
+    },
+  );
+
+  // ---- three hundred and thirty pounds of asleep
+  toon(
+    "snor",
+    {
+      n: "Wake the big man",
+      go: "Drag the feather to his nose",
+      on: () => 1.2,
+      how: "Drag the feather up to his nose and keep it tickling. When a fist comes up, get out of there.",
+      pc: "Hold up to bring the feather to his nose and keep it tickling. When a fist comes up, hold down and get out of there.",
+      pcgo: "Hold up to tickle, down to hide",
+      win: { f: [["ry", 3, "h"]], room: 2 },
+      ok: { f: [["ry", 2, "h"]] },
+      tx: [
+        "{ol} slept through the bus, the alarm and you. The left side of the line is a pillow.",
+        "He woke up, ate your alarm clock and went back down.",
+        "{ol} is up. He thinks it is Tuesday, but he is up.",
+        "One sneeze took the door off and {ol} is wide awake. He would like to hit somebody.",
+      ],
+    },
+    {
+      init(S) {
+        S.m = guyAt([4], G.w % 3);
+        S.T = lv(S, 21, 19, 18);
+        S.wk_ = 0;
+        S.y = S.ty = 0.92;
+        S.f = null;
+        S.nf = 2.6;
+        S.n = 0;
+        S.ow = -9;
+        S.kd = [0, 0];
+        S.in_ = 0;
+      },
+      br: (S) => Math.sin(S.t * 1.75 - 0.6),
+      nose(S) {
+        return [S.W / 2, S.H * 0.415 - this.br(S) * 19 * S.u];
+      },
+      tip: (S) => S.y * S.H,
+      step(S, dt) {
+        if (S.q != null) return;
+        S.rmp = S.kd[1] ? Math.min(1, (S.rmp || 0) + dt * 5) : 0;
+        if (S.kd[1]) S.ty = cl(S.ty + S.kd[1] * dt * (0.12 + S.rmp * 0.62), 0.3, 0.95);
+        const v = dt * 1.75;
+        S.y += cl(S.ty - S.y, -v, v);
+        const d = (this.tip(S) - this.nose(S)[1]) / S.u,
+          hurt = S.t - S.ow < 0.9;
+        // the tickle zone sits just under his nose and breathes with him
+        const w = lv(S, 34, 25, 21) * (S.kz ? 1.5 : 1);
+        S.in_ = !hurt && d > 6 && d < 6 + w * 2 ? 1 : 0;
+        if (S.in_) S.wk_ += dt / (lv(S, 5.6, 6.7, 7.4) * (1 + S.dep * 0.1));
+        else S.wk_ = Math.max(0, S.wk_ - dt * 0.022);
+        if (!hurt && d <= 6 && !S.f) {
+          S.f = { t: S.t, d: lv(S, 0.62, 0.48, 0.42), s: S.n % 2 ? 1 : -1 };
+          S.n++;
+          pop(S, "Up his nose", S.W / 2, S.H * 0.22, 0, 0.8);
+        }
+        S.nf -= dt;
+        if (S.nf <= 0 && !S.f) {
+          S.f = { t: S.t, d: (lv(S, 0.95, 0.72, 0.65) * (S.kz ? 1.55 : 1)) / deep(S), s: hsh(S.seed, S.n) < 0.5 ? -1 : 1 };
+          S.n++;
+        }
+        if (S.f && S.t - S.f.t > S.f.d && !S.f.h) {
+          S.f.h = S.t;
+          if (d < 118) {
+            S.ow = S.t;
+            S.wk_ = Math.max(0, S.wk_ - 0.13);
+            S.shake = 0.3;
+            pop(S, ["Bonk", "Right in the feather", "He is still asleep"][S.n % 3], S.W / 2, S.H * 0.55, 0, 1.2);
+            sfx("hit");
+          } else {
+            pop(S, "Whiff", S.W / 2, S.H * 0.55, 1, 0.9);
+            sfx("cut");
+          }
+        }
+        if (S.f && S.f.h && S.t - S.f.h > 0.3) {
+          S.f = null;
+          S.nf = lv(S, 2.6, 2, 1.7) * (0.6 + hsh(S.seed, S.n + 40) * 0.9);
+        }
+        S.hint = S.f && !S.f.h ? "Fist" : S.in_ ? "He is twitching" : "";
+        if (S.wk_ >= 1) end(S, 0.72 + 0.28 * cl(((S.T - S.t) / S.T) * 2.4, 0, 1), ["", "", "He is up", "He sneezed the door off"]);
+        else if (S.t > S.T) end(S, S.wk_ * 0.58, ["Still snoring", "He rolled over", "", ""]);
+      },
+      bar: (S) => ["Waking up", S.wk_],
+      tap(S, X, Y) {
+        S.kz = 0;
+        S.ty = cl((Y - (S.keys ? 0 : 78 * S.u)) / S.H, 0.3, 0.95);
+      },
+      drag(S, X, Y) {
+        this.tap(S, X, Y);
+      },
+      up(S) {
+        S.ty = 0.92;
+      },
+      key(S, k) {
+        S.kz = 1;
+        key4(S, k, 1);
+      },
+      keyup(S, k) {
+        key4(S, k, 0);
+        S.ty = S.y;
+      },
+      draw(S) {
+        const { W, H, u } = S,
+          [A, B] = S.mc[0],
+          X = W / 2,
+          b = S.q == null || S.q < 0.6 ? this.br(S) : 0,
+          [nx, ny] = this.nose(S),
+          won = S.q != null && S.q >= 0.6,
+          r = 128 * u;
+        flat(S, "dorm", () => {
+          c.fillStyle = "#4b3fa8";
+          c.fillRect(0, 0, W, H);
+          c.fillStyle = "#5648bd";
+          for (let x = 0; x < W; x += 56 * u) c.fillRect(x, 0, 28 * u, H);
+          // window, moon, and the alarm clocks that already tried
+          box(X + 60 * u, 48 * u, 108 * u, 96 * u, "#101b52", 3.4 * u, 6);
+          oval(X + 128 * u, 80 * u, 20 * u, 20 * u, "#fff3b8", 0);
+          line([X + 114 * u, 48 * u, X + 114 * u, 130 * u], 3 * u, NK);
+          box(X - 178 * u, 50 * u, 112 * u, 38 * u, GLD, 3.4 * u, 4);
+          slab("NAP HARD", X - 122 * u, 69 * u, 21 * u, NK, 0);
+          c.fillStyle = "#8a4b2a";
+          box(-10, H * 0.14, W + 20, H * 0.36, "#b0622f", 3.4 * u, 20 * u);
+          box(18 * u, H * 0.17, W - 36 * u, H * 0.3, "#d47c3b", 3 * u, 14 * u);
+        });
+        // pillow, flattened by his head
+        blob(
+          [
+            X - 205 * u,
+            H * 0.42,
+            X - 180 * u,
+            H * 0.24,
+            X,
+            H * 0.21 - b * 5 * u,
+            X + 180 * u,
+            H * 0.24,
+            X + 205 * u,
+            H * 0.42,
+            X + 170 * u,
+            H * 0.58,
+            X - 170 * u,
+            H * 0.58,
+          ],
+          "#fff",
+          3.6 * u,
+        );
+        const tw = S.in_ && !S.calm ? Math.sin(S.ct * 44) * 3 * u : 0,
+          hit = S.t - S.ow < 0.25;
+        tface(X + tw, H * 0.36 - b * 16 * u, r, {
+          ...tman(S.m, { brd: S.m.i % 2 ? "full" : "goat" }),
+          sq: 1,
+          sx: 1 + b * 0.035,
+          sy: 1 - b * 0.03,
+          eye: won ? "wide" : S.in_ && S.wk_ > 0.55 ? 0 : "shut",
+          lid: S.wk_ > 0.55 && !won ? 0.86 - S.wk_ * 0.35 : 0,
+          br: S.in_ || S.f ? 0.8 : won ? -0.5 : 0,
+          mo: won ? "teeth" : S.in_ ? "wob" : "open",
+          op: S.in_ ? 0 : 0.25 + (b + 1) * 0.36,
+          rot: hit ? 0.08 : 0,
+        });
+        // Zs, or a bubble
+        if (S.q == null && !S.in_) {
+          for (let i = 0; i < 3; i++) {
+            const t = (S.t * 0.45 + i / 3) % 1;
+            c.globalAlpha = 1 - t;
+            slab("Z", X + (96 + t * 60 + i * 5) * u, H * 0.3 - t * 130 * u, (24 + t * 30) * u, "#8fe3ff", NK, 0.2);
+          }
+          c.globalAlpha = 1;
+        }
+        if (S.in_) {
+          const k = 1 + S.wk_ * 0.9;
+          [-1, 1].forEach((d) => line([nx + d * 40 * u * k, ny - 8 * u, nx + d * 58 * u * k, ny - 18 * u], 5 * u, "#fff", 5 * u));
+        }
+        // the blanket mountain
+        blob(
+          [
+            -60,
+            H * 1.2,
+            -40,
+            H * 0.72,
+            X - 130 * u,
+            H * 0.585 - b * 8 * u,
+            X,
+            H * 0.56 - b * 13 * u,
+            X + 130 * u,
+            H * 0.585 - b * 8 * u,
+            W + 40,
+            H * 0.72,
+            W + 60,
+            H * 1.2,
+          ],
+          A,
+          3.8 * u,
+        );
+        for (let i = -2; i < 3; i++) line([X + i * 88 * u, H * (0.63 + Math.abs(i) * 0.02) - b * 9 * u, X + i * 112 * u, H + 10], 9 * u, B);
+        // fists the size of hams
+        [-1, 1].forEach((d) => {
+          const on_ = S.f && S.f.s === d,
+            t = on_ ? cl((S.t - S.f.t) / S.f.d, 0, 1) : 0,
+            hh = on_ && S.f.h ? cl((S.t - S.f.h) / 0.1, 0, 1) : 0,
+            sw = on_ && S.f.h ? 1 - cl((S.t - S.f.h - 0.16) / 0.14, 0, 1) : 0,
+            fx = X + d * (150 - (on_ ? t * 8 : 0)) * u - d * hh * sw * 132 * u,
+            fy =
+              H * 0.6 -
+              (on_ ? ease(Math.min(1, t * 2)) * 176 * u : 0) +
+              hh * sw * 122 * u +
+              (t > 0 && !hh && !S.calm ? Math.sin(S.ct * 50) * 4 * u : 0),
+            sk = skn(S.m),
+            z = 1 + t * 0.35;
+          line([X + d * 190 * u, H * 0.72, X + d * 186 * u, (fy + H * 0.72) / 2, fx, fy + 20 * u], 46 * u, sk, 7 * u, 1);
+          put(fx, fy, u * z, 0, () => {
+            blob([-38, 30, -42, -10, -24, -34, 18, -34, 40, -14, 38, 28, 0, 40], sk, 3.6);
+            [-18, 0, 18].forEach((q) => line([q, -30, q, -6], 3.4, NK));
+            line([-d * 34, 6, d * 6, 8], 15, lt(sk, 0.08), 7);
+          });
+          if (on_ && !S.f.h) slab("!", fx, fy - 74 * u, 56 * u, RED, "#fff");
+          if (on_ && S.f.h && sw > 0.2) bang(fx, fy + 6 * u, 74 * u * sw, S.t - S.ow < 0.4 ? RED : "#fff");
+        });
+        // your feather
+        const y = this.tip(S),
+          hu = S.t - S.ow < 0.9,
+          w_ = S.calm ? 0 : Math.sin(S.ct * (S.in_ ? 34 : 7)) * (S.in_ ? 0.14 : 0.06);
+        line([X + 74 * u, H + 40, X + 58 * u, y + 190 * u, X + 10 * u, y + 84 * u], 12 * u, "#a5672f", 7 * u, 1);
+        put(X + 8 * u, y + 84 * u, u, (hu ? 1.6 : -0.08) + w_, () => {
+          blob([-3, 4, -26, -34, -16, -72, 2, -86, 18, -66, 20, -26], hu ? "#ff9ec4" : "#ff5fa8", 3.6);
+          line([0, 4, 0, -40, 2, -76], 4, "#fff", 0, 1);
+          [-1, 1].forEach((d) => [18, 36, 52].forEach((q) => line([0, -q, d * 13, -q - 10], 2.6, "#d42d7d")));
+        });
+        if (hu) dizzy(S, X + 46 * u, y + 60 * u, 44 * u);
+        const gx = X + 60 * u,
+          gy = Math.min(H - 14 * u, y + 196 * u);
+        oval(gx, gy, 27 * u, 24 * u, SKN[2], 3.6 * u);
+        [-12, 0, 12].forEach((q) => line([gx + q * u - 6 * u, gy - 18 * u, gx + q * u - 9 * u, gy - 2 * u], 3 * u, NK));
+      },
+      bot(S, p) {
+        if (S.t < (S.bz || p.rt)) return;
+        S.bz = S.t + 0.05;
+        const id = "f" + S.n,
+          run = S.f && !S.f.h && S.t - S.f.t > p.rt * 1.25 + Math.abs(nz(S, id, p.sd * 3)) && !slip(S, id, p.er * 1.2);
+        if (run) S.br_ = S.t + 0.35 + p.rt;
+        const safe = S.t < (S.br_ || 0),
+          nz1 = nz(S, "n" + Math.floor(S.t * 1.4), p.sd * 300) * S.u,
+          y = safe ? S.H * 0.92 : this.nose(S)[1] + (30 * S.u + nz1),
+          d = y - S.y * S.H;
+        return { x: S.W / 2, y: y + (S.keys ? 0 : 78 * S.u), hold: 1, kh: Math.abs(d) < 9 * S.u ? "" : d < 0 ? "ArrowUp" : "ArrowDown" };
+      },
+    },
+  );
+
+  // ---- twelve feet of sandwich, eleven hungry men
+  toon(
+    "sub",
+    {
+      n: "Twelve-foot sub",
+      go: "Drag the sandwich off the mouths",
+      on: () => 1.2,
+      how: "Drag the sandwich out from over every open mouth. Watch both ends.",
+      pc: "Hold left or right to keep the sandwich away from every open mouth. Watch both ends.",
+      pcgo: "Left and right, away from the mouths",
+      win: { room: 4, f: [["ry", 2, "h"]] },
+      ok: { room: 2 },
+      tx: [
+        "You delivered a toothpick and an olive. The team thanked the olive.",
+        "About half a sandwich made it. The half with the lettuce.",
+        "Most of a sandwich reached the meal room. That is a school record.",
+        "All twelve feet, not one bite. {ol} cried, then ate four feet of it.",
+      ],
+    },
+    {
+      init(S) {
+        S.p = S.to = 0;
+        S.kd = 0;
+        S.n = 0;
+        S.all = 13;
+        S.nx = 0.9;
+        S.b = [];
+        S.bt_ = [];
+        S.ln = [1, 1];
+      },
+      hw: (S) => Math.min(S.W * 0.5, 330 * S.u),
+      L: 0.4,
+      step(S, dt) {
+        S.rmp = S.kd ? Math.min(1, (S.rmp || 0) + dt * 5) : 0;
+        if (S.kd) S.to = cl(S.p + S.kd * 0.3, -0.58, 0.58);
+        const v = (S.kd ? 0.5 + S.rmp * 1.6 : 2.1) * dt,
+          o = S.p;
+        S.p += cl(S.to - S.p, -v, v);
+        S.sw = ((S.p - o) / Math.max(dt, 0.001)) * 0.06 * 0.2 + (S.sw || 0) * 0.8;
+        S.nx -= dt;
+        if (S.q == null && S.nx <= 0 && S.n < S.all) {
+          const h = (k) => hsh(S.seed + S.n * 3, k),
+            two = S.n > 2 && h(1) < lv(S, 0.25, 0.5, 0.65),
+            C = [-0.86, -0.3, 0.3, 0.86];
+          let set;
+          if (two)
+            set = [
+              [1, 3],
+              [0, 2],
+              [0, 3],
+            ][Math.floor(h(2) * 3)];
+          else {
+            // mostly where the sandwich is
+            const a = [0, 1, 2, 3].filter((i) => Math.abs(C[i] - S.p) < this.L + 0.05);
+            set = [a.length && h(3) < 0.85 ? a[Math.floor(h(4) * a.length)] : Math.floor(h(4) * 4)];
+          }
+          const f = (lv(S, 1.25, 1.05, 0.9) * (S.keys ? 1.12 : 1)) / deep(S);
+          set.forEach((i, j) => S.b.push({ x: C[i], t: S.t, f, n: S.n * 2 + j, m: (S.n * 5 + j * 3) % 7 }));
+          S.n++;
+          S.nx = f + lv(S, 0.62, 0.46, 0.4);
+        }
+        S.b.forEach((q) => {
+          if (q.d || S.t - q.t < q.f) return;
+          q.d = S.t;
+          const at = q.x - S.p;
+          if (Math.abs(at) < this.L + 0.035) {
+            q.hit = 1;
+            S.bt_.push({ x: cl(at, -this.L + 0.03, this.L - 0.03), s: q.n });
+            puff(S, S.W / 2 + q.x * this.hw(S), S.H * 0.42, 10, "#8be04e", 150, 6, 500);
+            pop(
+              S,
+              ["Chomp", "He got the ham", "That was the good end", "No napkin either", "One foot gone"][q.n % 5],
+              S.W / 2 + q.x * this.hw(S),
+              S.H * 0.27,
+              0,
+              1.1,
+            );
+            S.shake = 0.12;
+            sfx("groan");
+          } else {
+            if (Math.abs(at) < this.L + 0.2) pop(S, "Clack", S.W / 2 + q.x * this.hw(S), S.H * 0.3, 1, 0.8);
+            sfx("tick");
+          }
+        });
+        S.b = S.b.filter((q) => !q.d || S.t - q.d < 0.75);
+        if (S.q != null) return;
+        S.hint = "";
+        if (S.n >= S.all && !S.b.length)
+          end(S, 1 - S.bt_.length * lv(S, 0.08, 0.1, 0.115), ["One olive left", "Half a sandwich", "Mostly a sandwich", "All twelve feet"]);
+      },
+      bar: (S) => ["Meal room", S.n / S.all],
+      tap(S, X) {
+        S.to = cl((X - S.W / 2) / this.hw(S), -0.58, 0.58);
+      },
+      drag(S, X) {
+        this.tap(S, X);
+      },
+      key(S, k) {
+        if (k === "ArrowLeft" || k === "a") S.kd = -1;
+        if (k === "ArrowRight" || k === "d") S.kd = 1;
+      },
+      keyup(S, k) {
+        if ((/Left|^a$/.test(k) && S.kd < 0) || (/Right|^d$/.test(k) && S.kd > 0)) ((S.kd = 0), (S.to = S.p));
+      },
+      draw(S) {
+        const { W, H, u } = S,
+          [A, B] = S.mc[0],
+          X = W / 2,
+          hw = this.hw(S),
+          run = S.calm ? 0 : S.t * 7;
+        flat(S, "quad", () => {
+          sky(H * 0.42, "#ff9d3a", "#ffd25e");
+          oval(X, H * 0.3, 74 * u, 74 * u, "#fff3b8", 0);
+          bush(H * 0.42, W, 74 * u, "#17a06a", 9);
+          c.fillStyle = "#46cf62";
+          c.fillRect(0, H * 0.42, W, H);
+          poly([0, H * 0.56, W, H * 0.56, W, H * 0.68, 0, H * 0.68], "#ffdf9c", 3.4 * u);
+          for (let i = 0; i < 12; i++) oval(hsh(i, 3) * W, H * (0.72 + hsh(i, 4) * 0.25), 48 * u, 9 * u, "#2fb850", 0);
+        });
+        // campus going by
+        for (let i = 0; i < 4; i++) {
+          const g = 330 * u,
+            x = ((((i * g - S.t * 60 * u * (S.calm ? 0.3 : 1)) % (4 * g)) + 4 * g) % (4 * g)) - g * 0.6;
+          if (x > W + 90 * u) continue;
+          line([x, H * 0.56, x, H * 0.36], 8 * u, "#5a4632", 6 * u);
+          box(x - 42 * u, H * 0.33, 84 * u, 34 * u, [A, "#fff", GLD, "#5fd0ff"][i], 3.4 * u, 5);
+          slab(["LIBRARY", "NO GOATS", "CLASS?", "KEEP LEFT"][i], x, H * 0.33 + 18 * u, 18 * u, i ? NK : B, i ? 0 : NK);
+        }
+        // two freshmen who drew the short straw
+        const sx = X + S.p * hw,
+          sy = H * 0.415,
+          tilt = cl(S.sw || 0, -0.16, 0.16),
+          Lw = this.L * hw;
+        [-1, 1].forEach((d) =>
+          tguy(sx + d * Lw * 0.62, H * 0.64, 172 * u, {
+            top: "tee",
+            sh: A,
+            let: "FR",
+            nc: B,
+            run: run + (d > 0 ? 1.6 : 0),
+            hands: [
+              [-25, -104],
+              [25, -104],
+            ],
+            eb: 7,
+            f: {
+              sk: SKN[d < 0 ? 1 : 3],
+              hr: d < 0 ? "flat" : "braids",
+              eye: S.b.some((q) => !q.d) ? "wide" : 0,
+              mo: S.b.some((q) => !q.d) ? "wob" : "teeth",
+              br: -0.7,
+              look: [0, 0.6],
+              sweat: 0.7,
+            },
+          }),
+        );
+        // the sandwich, with whatever has happened to it
+        put(sx, sy - 8 * u, 1, tilt, () => {
+          const t = 25 * u;
+          const lay = (y, h, col, wob = 0) => {
+            c.beginPath();
+            c.moveTo(-Lw, y);
+            for (let i = 0; i <= 26; i++) c.lineTo(-Lw + (i / 26) * Lw * 2, y - h + (wob ? (i % 2 ? wob : -wob) : 0));
+            c.lineTo(Lw, y);
+            for (let i = 26; i >= 0; i--) c.lineTo(-Lw + (i / 26) * Lw * 2, y + (wob ? (i % 2 ? wob * 1.6 : 0) : 0));
+            c.closePath();
+            pen(col, 3 * u, NK);
+          };
+          c.save();
+          // bites are bites: the picture is cut out of the sandwich
+          if (S.bt_.length) {
+            c.beginPath();
+            c.rect(-Lw - 40, -90 * u, Lw * 2 + 80, 150 * u);
+            S.bt_.forEach((b) => {
+              c.moveTo(b.x * hw + 27 * u, 14 * u);
+              c.arc(b.x * hw, 14 * u, 27 * u, 0, TAU, true);
+            });
+            c.clip("evenodd");
+          }
+          box(-Lw - 7 * u, 2 * u, Lw * 2 + 14 * u, 22 * u, "#e59a3c", 3.6 * u, 11 * u);
+          lay(4 * u, 7 * u, "#ff8f9a");
+          lay(-2 * u, 6 * u, "#ffd23c", 0);
+          for (let i = 0; i < 9; i++)
+            poly([-Lw + (i + 0.3) * Lw * 0.22, 0, -Lw + (i + 0.9) * Lw * 0.22, 0, -Lw + (i + 0.6) * Lw * 0.22, 11 * u], "#ffd23c", 2.4 * u);
+          lay(-7 * u, 7 * u, "#ff4b3a");
+          lay(-13 * u, 7 * u, "#6fdc4a", 4 * u);
+          c.beginPath();
+          c.moveTo(-Lw - 7 * u, -17 * u);
+          c.bezierCurveTo(-Lw - 4 * u, -50 * u, -Lw * 0.8, -52 * u, -Lw * 0.6, -52 * u);
+          c.lineTo(Lw * 0.6, -52 * u);
+          c.bezierCurveTo(Lw * 0.8, -52 * u, Lw + 4 * u, -50 * u, Lw + 7 * u, -17 * u);
+          c.closePath();
+          pen("#f4b04c", 3.6 * u, NK);
+          for (let i = 0; i < 15; i++) oval(-Lw * 0.85 + i * Lw * 0.122, (-36 - (i % 3) * 5) * u, 4 * u, 2.4 * u, "#fff3c9", 0, 0.4);
+          c.restore();
+          S.bt_.forEach((b) => {
+            c.beginPath();
+            c.arc(b.x * hw, 14 * u, 27 * u, Math.PI * 1.02, Math.PI * 1.98);
+            c.lineWidth = 3.6 * u;
+            c.strokeStyle = NK;
+            c.stroke();
+          });
+          [-0.55, 0, 0.55].forEach(
+            (q) => (
+              line([q * Lw, -78 * u, q * Lw, -46 * u], 4 * u, "#ffe2a8", 3 * u),
+              oval(q * Lw, -78 * u, 9 * u, 8 * u, "#3fae3a", 3 * u),
+              oval(q * Lw + 2 * u, -78 * u, 3 * u, 3 * u, RED, 0)
+            ),
+          );
+        });
+        // mouths, from below
+        S.b.forEach((q) => {
+          const t = cl((S.t - q.t) / q.f, 0, 1),
+            x = X + q.x * hw,
+            go = q.d ? 1 : t > 0.84 ? (t - 0.84) / 0.16 : 0,
+            back_ = q.d ? cl((S.t - q.d - 0.25) / 0.4, 0, 1) : 0,
+            y = H * 0.88 + (1 - Math.min(1, t * 3)) * 190 * u - go * (H * 0.88 - sy - 66 * u) * (1 - back_) + back_ * 150 * u,
+            m = guyAt([4, 5], q.m),
+            r = 50 * u;
+          poly(
+            [x - 84 * u, H + 40, x - 78 * u, y + 84 * u, x - 44 * u, y + 50 * u, x + 44 * u, y + 50 * u, x + 78 * u, y + 84 * u, x + 84 * u, H + 40],
+            S.kt[0].j,
+            3.6 * u,
+          );
+          slab(String(tnum(m)), x, y + 112 * u, 48 * u, S.kt[0].num, NK);
+          tface(x, y, r, {
+            ...tman(m),
+            sq: 1,
+            eye: q.hit ? "joy" : "wide",
+            look: [cl((sx - x) / 90, -1, 1), -1],
+            mo: q.d ? (q.hit ? "chew" : "teeth") : "open",
+            op: 0.35 + t * 1.15,
+            br: q.d && !q.hit ? 1 : -0.5,
+            sy: 1 + go * (1 - back_) * 0.14,
+            sweat: 0,
+          });
+          if (!q.d) {
+            // drool, and an arrow for anybody not looking down
+            line([x + 14 * u, y + 46 * u, x + 15 * u, y + (52 + ((S.t * 60) % 26)) * u], 5 * u, "#8fe3ff", 3 * u);
+            c.globalAlpha = 0.35 + 0.4 * t;
+            poly([x - 20 * u, sy + 70 * u, x + 20 * u, sy + 70 * u, x, sy + 44 * u], RED, 3 * u);
+            c.globalAlpha = 1;
+          }
+        });
+      },
+      bot(S, p) {
+        if (S.t < (S.bz || 0)) return;
+        S.bz = S.t + 0.05;
+        const a = S.b.filter((q) => !q.d && S.t - q.t > p.rt * 1.15 + Math.abs(nz(S, "a" + (q.n >> 1), p.sd * 3)));
+        if (!a.length) return;
+        const g = a[0].n >> 1,
+          mis = slip(S, "s" + g, p.er * 1.5);
+        let best = 0,
+          bd = 9;
+        for (let x = -0.56; x <= 0.561; x += 0.04) {
+          const ok = (mis ? a.slice(0, 1).map((q) => ({ x: -q.x })) : a).every((q) => Math.abs(q.x - x) > this.L + 0.1),
+            d = Math.abs(x - S.p) + (ok ? 0 : 5);
+          if (d < bd) ((bd = d), (best = x));
+        }
+        const x = best + nz(S, "x" + g, p.sd * 1.3),
+          e = x - S.p;
+        return { x: S.W / 2 + x * this.hw(S), y: S.H * 0.6, hold: 1, kh: Math.abs(e) < 0.035 ? "" : e < 0 ? "ArrowLeft" : "ArrowRight" };
+      },
+    },
+  );
+
+  // ---- the bus, the space, and eleven driving instructors
+  const YELL = [
+    "Cut it!",
+    "You good, you good",
+    "STOP",
+    "Keep coming",
+    "My mama parks better",
+    "Other left!",
+    "Just pull through",
+    "Is that smoke?",
+    "I can walk",
+    "Turn the thing!",
+    "That was a curb",
+    "Whose car is that?",
+  ];
+  toon(
+    "park",
+    {
+      n: "Parallel park the bus",
+      go: "Drag to steer. Trust the kicker",
+      on: (x) => (x.road ? 2 : 0.7),
+      how: "It rolls back on its own. Drag to steer it into the space. Everybody is yelling and only the kicker is right.",
+      pc: "It rolls back on its own. Hold left or right to steer it into the space. Everybody is yelling and only the kicker is right.",
+      pcgo: "Left and right steer. Trust the kicker",
+      win: { ball: 1, room: 2 },
+      ok: { room: 2 },
+      tx: [
+        "The bus is parked in three places. You walk the last half mile.",
+        "It is parked if you squint. Coach is squinting.",
+        "In the space, more or less. The driver would like his seat back.",
+        "One move, dead straight. {k} is insufferable now. You get the ball first.",
+      ],
+    },
+    {
+      init(S) {
+        S.kk = guyAt([9]);
+        S.g = { x: -92, y: -118, a: 0 };
+        S.wh = S.wt = 0;
+        S.kd = 0;
+        S.bmp = 0;
+        S.lb = -9;
+        S.cars = [
+          { x: 6, y: -168, w: 70, h: 150, c: "#ff5fa8", vx: 0, vy: 0, a: 0 },
+          { x: 6, y: 282, w: 70, h: 130, c: "#7be04a", vx: 0, vy: 0, a: 0 },
+        ];
+        S.yi = 0;
+      },
+      LB: 118,
+      END: 178,
+      at: (S, x, y) => [S.W / 2 + (x + 22) * S.u, S.H * 0.36 + y * S.u],
+      // the four corners, rear axle at (g.x, g.y)
+      cor(g) {
+        const s = Math.sin(g.a),
+          k = Math.cos(g.a);
+        return [
+          [-33, -164],
+          [33, -164],
+          [33, 46],
+          [-33, 46],
+          [33, -60],
+          [-33, -60],
+        ].map(([a, b]) => [g.x + a * k - b * s, g.y + a * s + b * k]);
+      },
+      want(S) {
+        const g = S.g,
+          e = 6 - g.x,
+          left = this.END - g.y,
+          // in at an angle, then straighten before the wheels touch
+          a = left < 14 ? 0 : -cl(e / 62, -0.4, 0.66) * cl((g.y + 118) / 26, 0, 1);
+        return cl((g.a - a) * 4.2, -1, 1);
+      },
+      step(S, dt) {
+        const g = S.g;
+        S.cars.forEach((q) => ((q.wob = Math.max(0, (q.wob || 0) - dt)), 0));
+        if (S.q != null) return;
+        if (S.kd) S.wt = cl(S.wt + S.kd * dt * 2.6, -1, 1);
+        S.wh += cl(S.wt - S.wh, -dt * 3.6, dt * 3.6);
+        const v = lv(S, 27, 31, 36) * deep(S) * cl(S.t * 1.2, 0, 1);
+        g.a -= (v / this.LB) * Math.tan(S.wh * 0.82) * dt;
+        g.a = cl(g.a, -1.1, 1.1);
+        g.x -= v * Math.sin(g.a) * dt;
+        g.y += v * Math.cos(g.a) * dt;
+        // anything in the way gets moved
+        S.cars.forEach((q, i) =>
+          this.cor(g).forEach(([x, y]) => {
+            const px = q.w / 2 + 2 - Math.abs(x - q.x),
+              py = q.h / 2 + 2 - Math.abs(y - q.y);
+            if (px <= 0 || py <= 0) return;
+            if (px < py) q.x += Math.sign(q.x - x || 1) * px;
+            else q.y += Math.sign(q.y - y || 1) * py;
+            if (S.t - S.lb > 1.1) {
+              S.bmp++;
+              S.lb = S.t;
+              q.wob = 0.5;
+              const [X, Y] = this.at(S, x, y);
+              pop(S, ["Crunch", "Honk", "That was the dean's"][S.bmp % 3], X, Y - 30 * S.u, 0, 1.1);
+              puff(S, X, Y, 9, "#fff", 130, 6);
+              S.shake = 0.2;
+              sfx("hit");
+            }
+          }),
+        );
+        const cb = this.cor(g).some(([x]) => x > 58);
+        if (cb && !S.cb_) {
+          S.cb_ = 1;
+          S.bmp += 0.7;
+          const [X, Y] = this.at(S, 40, g.y);
+          pop(S, "That was a curb", X, Y, 0, 0.9);
+          S.shake = 0.15;
+          sfx("cut");
+        }
+        const wn = this.want(S);
+        S.k_ = Math.abs(wn) < 0.22 ? 0 : Math.sign(wn);
+        if (S.t > S.yi) {
+          S.yi = S.t + 0.95;
+          S.yn = (S.yn || 0) + 1;
+        }
+        if (g.y >= this.END) {
+          const e = Math.abs(g.x - 6),
+            a = Math.abs(g.a);
+          end(S, 1 - Math.max(0, e - 6) * 0.0079 - Math.max(0, a - 0.06) * 1.05 - S.bmp * 0.12, [
+            "Parked in three places",
+            "Parked, if you squint",
+            "In the space",
+            "One move, dead straight",
+          ]);
+        }
+      },
+      tap(S, X) {
+        S.gx = X;
+        S.g0 = S.wt;
+      },
+      drag(S, X) {
+        S.wt = cl(S.g0 + (X - S.gx) / (92 * S.u), -1, 1);
+      },
+      key(S, k) {
+        if (k === "ArrowLeft" || k === "a") S.kd = -1;
+        if (k === "ArrowRight" || k === "d") S.kd = 1;
+      },
+      keyup(S, k) {
+        if ((/Left|^a$/.test(k) && S.kd < 0) || (/Right|^d$/.test(k) && S.kd > 0)) S.kd = 0;
+      },
+      draw(S) {
+        const { W, H, u } = S,
+          [A, B] = S.mc[0],
+          at = (x, y) => this.at(S, x, y);
+        flat(S, "strt", () => {
+          c.fillStyle = "#5b5f8a";
+          c.fillRect(0, 0, W, H);
+          const [cx] = at(58, 0);
+          for (let y = -20; y < H; y += 74 * u) box(at(-152, 0)[0] - 5 * u, y, 10 * u, 40 * u, GLD, 0, 3);
+          c.fillStyle = "#ffdf9c";
+          c.fillRect(cx, 0, W, H);
+          for (let y = 0; y < H; y += 62 * u) line([cx + 14 * u, y, W, y], 2.4 * u, "#e0b566");
+          box(cx, -10, 15 * u, H + 20, "#fff3d6", 3.4 * u);
+          c.fillStyle = "#4fd06a";
+          if (W - cx > 90 * u) (box(cx + 74 * u, -10, W, H + 20, "#4fd06a", 3.4 * u), 0);
+          // the space
+          const [a, b] = at(-34, -88),
+            [d, e] = at(48, 214);
+          c.setLineDash([16 * u, 10 * u]);
+          c.lineWidth = 5 * u;
+          c.strokeStyle = "#fff";
+          c.strokeRect(a, b, d - a, e - b);
+          c.setLineDash([]);
+          slab("BUS", (a + d) / 2, (b + e) / 2 - 14 * u, 30 * u, "#8f94c4", 0);
+          slab("ONLY", (a + d) / 2, (b + e) / 2 + 16 * u, 24 * u, "#8f94c4", 0);
+        });
+        S.cars.forEach((q, i) => {
+          const [x, y] = at(q.x, q.y),
+            j = q.wob && !S.calm ? Math.sin(S.ct * 60) * 5 * u * q.wob * 2 : 0;
+          put(x + j, y, u * (1 + (q.wob || 0) * 0.12), 0, () => {
+            [
+              [-1, -1],
+              [1, -1],
+              [-1, 1],
+              [1, 1],
+            ].forEach(([a, b]) => box(a * 33 - 6, b * q.h * 0.3 - 12, 12, 24, NK, 0, 4));
+            box(-q.w / 2, -q.h / 2, q.w, q.h, q.c, 3.6, 19);
+            box(-q.w / 2 + 8, -q.h * 0.2, q.w - 16, q.h * 0.46, "#2a2450", 3.2, 9);
+            if (!i) {
+              // the dean, in the dean's convertible
+              tface(0, 6, 21, {
+                sk: SKN[6],
+                hr: "gray",
+                hc: "#e6e2ea",
+                gl: 1,
+                old: 1,
+                eye: q.wob ? "wide" : 0,
+                br: q.wob ? 1 : 0,
+                mo: q.wob ? "open" : "flat",
+                look: [-1, 0.6],
+              });
+              slab("DEAN", 0, 60, 17, "#fff");
+            } else {
+              slab("HOT", 0, -10, 24, GLD);
+              slab("DOGS", 0, 14, 22, GLD);
+              slab("$6", 0, -50, 18, "#fff");
+            }
+          });
+        });
+        // the bus and everybody in it
+        const g = S.g,
+          [bx, by] = at(g.x, g.y),
+          sm = (k) => (S.calm ? 0 : Math.sin(S.ct * 22 + k) * 1.4);
+        c.save();
+        c.translate(bx, by);
+        c.scale(u, u);
+        c.rotate(g.a);
+        [
+          [-1, 0],
+          [1, 0],
+        ].forEach(([d]) => (box(d * 31 - 7, -15, 14, 32, NK, 0, 4), put(d * 31, -this.LB, 1, -S.wh * -0.5, () => box(-7, -15, 14, 30, NK, 0, 4))));
+        const men = [0, 1, 2, 3, 4, 5, 6];
+        men.forEach((i) => {
+          const d = i % 2 ? 1 : -1,
+            y = -128 + i * 25;
+          put(d * 38 + sm(i), y, 1, -g.a, () =>
+            tface(0, 0, 13, {
+              sk: SKN[(i * 2 + 1) % 6],
+              hr: HR2[i % 6],
+              mo: "open",
+              op: 0.4 + 0.6 * Math.abs(Math.sin(S.t * 7 + i * 2)),
+              br: 0.8,
+              look: [d, 0],
+            }),
+          );
+        });
+        box(-33, -164, 66, 210, A, 3.8, 13);
+        box(-25, -158, 50, 20, "#9be3ff", 3.4, 6);
+        [-1, 1].forEach(
+          (d) => (oval(d * 24, -166, 6, 4, "#fff3b8", 2.6), box(d * 25 - 6, 41, 12, 7, RED, 2.6, 2), box(d * 42 - 5, -150, 10, 14, NK, 0, 3)),
+        );
+        box(-22, -124, 44, 28, "#fff", 3, 5);
+        slab("TEAM", 0, -109, 16, NK, 0);
+        for (let i = 0; i < 4; i++) line([-24, -80 + i * 30, 24, -80 + i * 30], 4, B);
+        c.restore();
+        // backup beeps
+        if (S.q == null && Math.sin(S.ct * 9) > 0.2) {
+          const q = this.cor(g);
+          slab("beep", ...at((q[2][0] + q[3][0]) / 2, (q[2][1] + q[3][1]) / 2 + 20), 17 * u, "#fff");
+        }
+        // advice
+        if (S.q == null) {
+          const [lx] = at(-150, 0),
+            n = S.yn || 0;
+          bub(YELL[((n * 5 + S.seed) % YELL.length) | 0], Math.max(66 * u, lx - 14 * u), by - 60 * u, 124 * u, 17 * u, bx - 44 * u, by - 70 * u);
+          bub(YELL[((n * 7 + 3 + S.seed) % YELL.length) | 0], Math.max(66 * u, lx - 6 * u), by + 34 * u, 124 * u, 17 * u, bx - 40 * u, by);
+          // {k}, on the sidewalk, in the band jacket he was issued by mistake
+          const [kx, ky] = at(100, 70);
+          tguy(Math.min(kx, W - 46 * u), ky + 90 * u, 124 * u, {
+            top: "tee",
+            sh: "#fff",
+            num: tnum(S.kk),
+            nc: A,
+            f: { ...tman(S.kk), look: [-1, -0.3], mo: "open", op: 0.4 },
+            hands:
+              S.k_ < 0
+                ? [
+                    [-48, -56],
+                    [-34, -48],
+                  ]
+                : S.k_ > 0
+                  ? [
+                      [34, -48],
+                      [48, -56],
+                    ]
+                  : [
+                      [-22, -84],
+                      [22, -84],
+                    ],
+          });
+          bub(
+            S.k_ < 0 ? "Left" : S.k_ > 0 ? "Right" : "Straight",
+            Math.min(kx, W - 56 * u),
+            ky - 66 * u,
+            112 * u,
+            25 * u,
+            Math.min(kx, W - 46 * u),
+            ky - 28 * u,
+            GLD,
+          );
+        }
+        // the wheel
+        const wx_ = W / 2,
+          wy = H - 58 * u;
+        put(wx_, wy, u, S.wh * 2, () => {
+          c.beginPath();
+          c.arc(0, 0, 60, 0, TAU);
+          c.lineWidth = 27;
+          c.strokeStyle = "#fff";
+          c.stroke();
+          c.lineWidth = 21;
+          c.strokeStyle = NK;
+          c.stroke();
+          c.lineWidth = 11;
+          c.strokeStyle = "#e2603a";
+          c.stroke();
+          line([-54, 0, 54, 0], 13, "#e2603a", 7);
+          line([0, 0, 0, 54], 13, "#e2603a", 7);
+          oval(0, 0, 21, 21, GLD, 3.6);
+          slab("HONK", 0, 1, 12, NK, 0);
+          [-1, 1].forEach((d) => (oval(d * 58, 0, 17, 15, SKN[2], 3.6), line([d * 52, -7, d * 63, -7], 2.6, NK)));
+        });
+      },
+      bot(S, p) {
+        if (S.t < (S.bz || p.rt)) return;
+        S.bz = S.t + p.rt * 0.7;
+        const w = cl(this.want(S) + nz(S, "w" + Math.floor(S.t * 0.9), p.sd * 9) + (slip(S, "w" + Math.floor(S.t * 0.8), p.er) ? 0.9 : 0), -1, 1),
+          d = w - S.wt;
+        if (!S.g_) {
+          S.g_ = 1;
+          return { x: S.W / 2, y: S.H * 0.8, hold: 1 };
+        }
+        return {
+          x: (S.gx || S.W / 2) + (w - (S.g0 || 0)) * 92 * S.u,
+          y: S.H * 0.8,
+          hold: 1,
+          kh: Math.abs(d) < 0.2 ? "" : d < 0 ? "ArrowLeft" : "ArrowRight",
+        };
+      },
+    },
+  );
+
+  // ---- grandma has the floor
+  const GRAN = [
+    ["I prayed over that offensive line.", "You praying too?", 1],
+    ["Your cousin says he taught you to throw.", "That true?", 0],
+    ["I made two pans of macaroni.", "You hungry?", 1],
+    ["They got a boy over there named Chadwick.", "You scared of Chadwick?", 0],
+    ["I told the whole church you start.", "You making me a liar?", 0],
+    ["Doctor says I have to quit salt.", "Do I look like I'm quitting?", 0],
+    ["That referee has a mama too.", "You gonna be nice?", 1],
+    ["Your granddaddy played both ways in church shoes.", "I ever tell you this one?", 0],
+    ["I put ten dollars in your card.", "You see it?", 1],
+    ["They fed you a salad for dinner.", "You full off that?", 0],
+    ["It gets cold in that stadium.", "You wearing the sweater?", 1],
+    ["I'm bringing nineteen people Saturday.", "You got the tickets?", 1],
+    ["You're a grown man now.", "Too grown to hug me?", 0],
+    ["I sat through three hours of that band.", "You know I love you?", 1],
+    ["The pastor moved service for kickoff.", "You going to waste that?", 0],
+    ["Your mother texts me with her thumbs.", "You think I read those?", 0],
+  ];
+  toon(
+    "gran",
+    {
+      n: "Grandma's blessing",
+      go: "Pull his head: down yes, sideways no",
+      on: () => 1.25,
+      how: "When she asks, pull his head down for yes ma'am or shake it sideways for no ma'am. Never while she is talking.",
+      pc: "When she asks, press down to nod yes ma'am, or left and right to shake no ma'am. Never while she is talking.",
+      pcgo: "Down is yes, sideways is no",
+      win: {
+        f: [
+          ["ry", 2],
+          ["pd", 2],
+        ],
+        room: 2,
+      },
+      ok: { f: [["ry", 2]] },
+      tx: [
+        "She is praying for the other team. By name.",
+        "You got half a blessing and a look.",
+        "Blessed, and sent home with macaroni.",
+        "She laid hands on the whole roster and the bus. Nobody is touching {qb} today.",
+      ],
+    },
+    {
+      init(S) {
+        S.m = guyAt([0]);
+        const o = GRAN.map((_, i) => i).sort((a, b) => hsh(S.seed, a) - hsh(S.seed, b));
+        // never more than two of a kind in a row
+        S.o_ = [];
+        while (S.o_.length < 7) {
+          const n = S.o_.length,
+            i = o.findIndex((q) => !(n > 1 && GRAN[S.o_[n - 1]][2] === GRAN[q][2] && GRAN[S.o_[n - 2]][2] === GRAN[q][2]));
+          S.o_.push(o.splice(Math.max(0, i), 1)[0]);
+        }
+        S.i = 0;
+        S.b0 = 0.5;
+        S.ok_ = 0;
+        S.lx = S.ly = 0;
+        S.mad = -9;
+        S.kiss = -9;
+      },
+      say_: (S) => GRAN[S.o_[Math.min(6, S.i)]],
+      tl(S) {
+        const g = this.say_(S);
+        return 0.32 + g[0].split(" ").length * lv(S, 0.15, 0.125, 0.11);
+      },
+      win_: (S) => lv(S, 2.1, 1.6, 1.3) / deep(S),
+      asks(S) {
+        const t = S.t - S.b0;
+        return S.i < 7 && !S.an && t > this.tl(S) && t < this.tl(S) + this.win_(S);
+      },
+      step(S, dt) {
+        if (!S.hd1) ((S.lx *= Math.exp(-dt * 9)), (S.ly *= Math.exp(-dt * 9)));
+        if (S.q != null) return;
+        const t = S.t - S.b0;
+        if (!S.an && t > this.tl(S) + this.win_(S)) this.ans(S, -1);
+        if (S.an && S.t - S.an.t > 0.75) {
+          S.an = null;
+          S.i++;
+          S.b0 = S.t + 0.05;
+          S.rud = 0;
+          if (S.i >= 7) end(S, S.ok_ / 7 - (S.rd || 0) * 0.06, ["Praying for the other team", "Half a blessing", "Blessed", "She blessed the bus"]);
+        }
+        S.hint = "";
+      },
+      bar: (S) => ["Blessing", S.ok_ / 7],
+      ans(S, v) {
+        const g = this.say_(S),
+          ok = v === g[2];
+        S.an = { t: S.t, v, ok };
+        if (ok) {
+          S.ok_++;
+          S.kiss = S.ct;
+          pop(S, v ? "Yes ma'am" : "No ma'am", S.W / 2, S.H * 0.55, 1);
+          sfx("cheer");
+        } else {
+          S.mad = S.ct;
+          pop(S, v < 0 ? "Cat got your tongue?" : ["Try that again", "Excuse me?", "I raised your mother"][S.i % 3], S.W / 2, S.H * 0.52, 0);
+          S.shake = 0.2;
+          sfx("groan");
+        }
+      },
+      move(S, v) {
+        if (S.q != null || S.an || S.i > 6) return;
+        if (!this.asks(S)) {
+          if (!S.rud) {
+            S.rud = 1;
+            S.rd = (S.rd || 0) + 1;
+            S.mad = S.ct;
+            pop(S, "I am not finished", S.W / 2, S.H * 0.52, 0, 0.9);
+            sfx("cut");
+          }
+          return;
+        }
+        this.ans(S, v);
+      },
+      tap(S, X, Y) {
+        S.s0 = [X, Y];
+        S.dn = 0;
+        S.hd1 = 1;
+      },
+      drag(S, X, Y) {
+        if (!S.s0) return;
+        const x = X - S.s0[0],
+          y = Y - S.s0[1],
+          n = 34 * S.u;
+        S.lx = cl(x / (60 * S.u), -1, 1);
+        S.ly = cl(y / (60 * S.u), -0.3, 1);
+        if (S.dn) return;
+        if (y > n && y > Math.abs(x)) ((S.dn = 1), this.move(S, 1));
+        else if (Math.abs(x) > n && Math.abs(x) > Math.abs(y)) ((S.dn = 1), this.move(S, 0));
+      },
+      up(S) {
+        S.hd1 = 0;
+        S.s0 = null;
+      },
+      key(S, k) {
+        const v = { ArrowDown: 1, s: 1, ArrowLeft: 0, ArrowRight: 0, a: 0, d: 0 }[k];
+        if (v == null) return;
+        if (v) S.ly = 1;
+        else S.lx = /Left|a/.test(k) ? -1 : 1;
+        this.move(S, v);
+      },
+      draw(S) {
+        const { W, H, u } = S,
+          [A, B] = S.mc[0],
+          X = W / 2,
+          g = this.say_(S),
+          t = S.t - S.b0,
+          mad = S.ct - S.mad < 0.8 || (S.q != null && S.q < 0.35),
+          glad = S.ct - S.kiss < 0.7 || (S.q != null && S.q >= 0.6),
+          ask = this.asks(S),
+          talk = S.q == null && !S.an && t > 0 && t < this.tl(S);
+        flat(S, "kit", () => {
+          c.fillStyle = "#ffb03a";
+          c.fillRect(0, 0, W, H);
+          for (let x = 0, i = 0; x < W + 40 * u; x += 44 * u, i++)
+            for (let y = 20 * u, j = 0; y < H * 0.62; y += 44 * u, j++)
+              if ((i + j) % 2)
+                put(x, y, u, 0, () =>
+                  [0, 1, 2, 3, 4].forEach((k) => oval(Math.cos((k * TAU) / 5) * 6, Math.sin((k * TAU) / 5) * 6, 4.5, 4.5, "#ff8f2a", 0)),
+                );
+          // window with a pie in it, wall of cousins
+          box(X - 178 * u, H * 0.27, 96 * u, 104 * u, "#7fdcff", 3.6 * u, 6);
+          line([X - 130 * u, H * 0.27, X - 130 * u, H * 0.27 + 104 * u], 4 * u, "#fff", 3 * u);
+          box(X - 188 * u, H * 0.27 + 98 * u, 116 * u, 13 * u, "#fff", 3.4 * u, 4);
+          blob(
+            [
+              X - 158 * u,
+              H * 0.27 + 98 * u,
+              X - 150 * u,
+              H * 0.27 + 78 * u,
+              X - 122 * u,
+              H * 0.27 + 72 * u,
+              X - 96 * u,
+              H * 0.27 + 78 * u,
+              X - 90 * u,
+              H * 0.27 + 98 * u,
+            ],
+            "#e59a3c",
+            3.4 * u,
+          );
+          [
+            [98, 0.27, 3],
+            [150, 0.26, 1],
+            [120, 0.37, 5],
+          ].forEach(([x, y, i]) => {
+            box(X + x * u - 24 * u, H * y, 50 * u, 58 * u, "#fff", 3.4 * u, 3);
+            box(X + x * u - 17 * u, H * y + 7 * u, 36 * u, 42 * u, ["#ff5fa8", "#5fd0ff", "#7be04a"][i % 3], 2.6 * u);
+            tface(X + (x + 1) * u, H * y + 31 * u, 13 * u, { sk: SKN[i], hr: HR2[i], mo: "grin" });
+          });
+          box(-10, H * 0.8, W + 20, H, "#e2603a", 3.8 * u);
+          for (let x = 0, i = 0; x < W; x += 40 * u, i++)
+            for (let j = 0; j < 5; j++) if ((i + j) % 2) box(x, H * 0.8 + j * 40 * u, 40 * u, 40 * u, "#fff3d6", 0);
+          line([0, H * 0.8, W, H * 0.8], 4 * u, NK);
+        });
+        // herself
+        const gx = X - 84 * u,
+          bob = talk && !S.calm ? Math.sin(S.ct * 13) * 0.02 : 0;
+        tguy(gx, H * 0.92, 380 * u, {
+          top: "gown",
+          sh: "#8b46d8",
+          nolegs: 1,
+          ns: 1,
+          w: 1.45,
+          q: glad ? 0.04 * Math.sin(S.ct * 16) : 0,
+          lean: ask ? 0.09 : bob,
+          f: {
+            sk: SKN[2],
+            hr: "wig",
+            hc: "#cfc9dd",
+            old: 1,
+            gl: 1,
+            look: [0.9, ask ? 0.1 : 0.4],
+            eye: mad ? 0 : glad ? "joy" : ask ? "wide" : 0,
+            lid: mad ? 0.42 : 0,
+            br: mad ? 1 : ask ? -0.6 : 0,
+            mo: talk ? "open" : mad ? "flat" : glad ? "grin" : ask ? "flat" : "smile",
+            op: talk ? Math.abs(Math.sin(S.ct * 15)) : 0.4,
+            red: mad ? 0.3 : 0,
+          },
+          hands: mad
+            ? [
+                [-28, -32],
+                [34, -92 + (S.calm ? 0 : Math.sin(S.ct * 30) * 5)],
+              ]
+            : [
+                [-28, -30],
+                [27, -44 + (talk && !S.calm ? Math.sin(S.ct * 9) * 6 : 0)],
+              ],
+          body: () => {
+            [-9, 0, 9].forEach((q) => oval(q, -57 + (q ? 0 : 2.5), 2.7, 2.7, "#fff", 0.9));
+            blob([-20, -22, -17, -42, 17, -42, 20, -22, 22, -8, -22, -8], "#fff3d6", 1);
+            slab("BLESS", 0, -29, 7.4, RED, 0);
+            slab("THIS MESS", 0, -21, 6, RED, 0);
+          },
+          held: (h) => {
+            const [x, y] = h[1];
+            line([x - 1, y + 6, x + 5, y - 24], 3.6, "#c98a3c", 1.8);
+            oval(x + 6.5, y - 30, 6, 8, "#c98a3c", 1, 0.2);
+          },
+        });
+        // him: all head, folded onto a kitchen chair
+        const hx = X + 92 * u,
+          hy = H * 0.7,
+          an = S.an && S.ct - S.an.t < 5 ? S.t - S.an.t : 9,
+          nd = S.an && an < 0.6 ? Math.sin(an * 21) * (1 - an / 0.6) : 0,
+          yes = S.an && S.an.v === 1,
+          dy = S.ly * 24 + (yes ? Math.abs(nd) * 22 : 0),
+          dx = S.lx * 26 + (S.an && S.an.v === 0 ? nd * 28 : 0);
+        poly(
+          [
+            hx - 96 * u,
+            H + 20,
+            hx - 86 * u,
+            hy + 92 * u,
+            hx - 34 * u,
+            hy + 60 * u,
+            hx + 34 * u,
+            hy + 60 * u,
+            hx + 86 * u,
+            hy + 92 * u,
+            hx + 96 * u,
+            H + 20,
+          ],
+          S.kt[0].j,
+          3.8 * u,
+        );
+        slab(String(tnum(S.m)), hx, hy + 128 * u, 56 * u, S.kt[0].num);
+        tface(hx + dx * u, hy + dy * u, 62 * u, {
+          ...tman(S.m),
+          look: [cl(-0.9 + S.lx, -1, 1), cl(-0.5 + S.ly * 1.4, -1, 1)],
+          eye: mad ? "wide" : 0,
+          br: mad ? -1 : ask ? -0.7 : 0,
+          mo: mad ? "wob" : S.an ? "grin" : talk && t > 1.4 ? "flat" : "smile",
+          lid: talk && !mad ? 0.25 : 0,
+          rot: S.lx * 0.12,
+          sweat: ask ? cl((t - this.tl(S)) / this.win_(S), 0.1, 1) : mad ? 1 : 0,
+        });
+        // which way is which
+        if (ask) {
+          const k = 1 + (S.calm ? 0 : Math.sin(S.ct * 12) * 0.06);
+          slab("YES", hx, hy + 88 * u, 25 * u * k, "#7be04a");
+          [-1, 1].forEach((d) => slab("NO", Math.min(hx + d * 82 * u, W - 22 * u), hy + 4 * u, 25 * u * k, "#ff6a55"));
+        }
+        // her story comes out a word at a time
+        if (S.q == null && t > -0.05) {
+          const w = g[0].split(" "),
+            n = Math.ceil((t / Math.max(0.1, this.tl(S) - 0.32)) * w.length),
+            wd = Math.min(W - 24 * u, 380 * u),
+            done_ = t > this.tl(S);
+          bub(w.slice(0, Math.max(1, n)).join(" "), X, 78 * u, wd, 23 * u, done_ ? null : gx + 20 * u, H * 0.31);
+          if (done_ || S.an) {
+            const k = S.calm ? 1 : 1 + Math.max(0, 0.3 - (t - this.tl(S)) * 2.4);
+            bub(g[1], X, 146 * u, wd, 27 * u * Math.min(1.1, k), gx + 20 * u, H * 0.31, GLD);
+          }
+          // the spoon is on a clock
+          if (ask) {
+            const e = 1 - (t - this.tl(S)) / this.win_(S);
+            box(X - 90 * u, 178 * u, 180 * u, 13 * u, NK, 0, 6 * u);
+            box(X - 87 * u, 181 * u, 174 * u * e, 7 * u, e < 0.35 ? RED : "#7be04a", 0, 3 * u);
+          }
+        }
+        if (glad && S.q == null)
+          for (let i = 0; i < 5; i++) {
+            const a = (S.ct - S.kiss) * 1.4;
+            put(gx + (i * 34 - 60) * u, H * (0.4 - a * 0.16 - (i % 2) * 0.04), u * 0.8, 0, () =>
+              blob([0, 10, -13, -2, -8, -13, 0, -6, 8, -13, 13, -2], "#ff5fa8", 3.4),
+            );
+          }
+      },
+      bot(S, p) {
+        if (S.s0 && !S.hs) return { up: 1 };
+        if (S.t < (S.bz || 0)) return;
+        const t = S.t - S.b0 - this.tl(S),
+          id = "g" + S.i,
+          v = this.say_(S)[2];
+        // jumps in early now and then
+        if (!S.an && S.br_ !== S.i && t > -0.4 && t < -0.1 && slip(S, "e" + S.i, p.er * 0.7)) {
+          S.br_ = S.i;
+          S.bz = S.t + 0.3;
+          return { x: S.W / 2, y: S.H * 0.7, k: "ArrowDown", sw: 1 };
+        }
+        if (!this.asks(S) || S.bi === S.i) return;
+        if (t < p.rt * 3 + Math.abs(nz(S, id, p.sd * 7))) return;
+        if (!S.hs) {
+          S.hs = 1;
+          if (!p.keys) return { x: S.W / 2, y: S.H * 0.65, hold: 1 };
+        }
+        S.hs = 0;
+        S.bi = S.i;
+        const a = slip(S, id, p.er * 2) ? 1 - v : v;
+        return { x: S.W / 2 + (a ? 0 : 70 * S.u), y: S.H * 0.65 + (a ? 70 * S.u : 0), hold: 1, k: a ? "ArrowDown" : "ArrowRight" };
+      },
+    },
+  );
+
+  // ---- somebody left a present in the locker room
+  const PRNK = [
+    ["GLITTER", "#ff5fa8"],
+    ["AIR HORN", "#ff4b3a"],
+    ["ITCH POWDER", "#7be04a"],
+    ["FIGHT SONG", "#5fd0ff"],
+    ["BEES", "#ffc91f"],
+    ["OLD MILK", "#fff"],
+  ];
+  toon(
+    "prnk",
+    {
+      n: "Defuse the prank",
+      go: "Follow the wire, tap its plug",
+      on: (x) => (x.riv ? 2.2 : 1),
+      how: "Follow the wire from the thing that is ticking down to its plug, then tap that plug. Four of them.",
+      win: { mo: 12, room: 3 },
+      ok: { mo: 8 },
+      tx: [
+        "The whole team is pink and sparkling. They will be sparkling in March.",
+        "Two went off. {ol} is itching and the bees are loose.",
+        "Three out of four. You can live with glitter.",
+        "Four clean cuts. You mailed the box back to {opp} with the bees still in it.",
+      ],
+    },
+    {
+      init(S) {
+        S.r_ = -1;
+        S.ok_ = 0;
+        S.N = 4;
+        S.lab_ = PRNK.map((_, i) => i)
+          .sort((a, b) => hsh(S.seed, a + 4) - hsh(S.seed, b + 4))
+          .slice(0, 5);
+        S.eq = guyAt([4, 5], 1);
+        this.deal(S, 0.05);
+      },
+      deal(S, w) {
+        S.r_++;
+        S.r0 = S.t + w;
+        S.cut = null;
+        const h = (k) => hsh(S.seed + S.r_ * 31, k),
+          sh = (k) => [0, 1, 2, 3, 4].sort((a, b) => h(a + k) - h(b + k));
+        S.w_ = S.r_ ? S.w_ : [];
+        const live = [0, 1, 2, 3, 4].filter((i) => !S.w_[i] || !S.w_[i].x);
+        S.go = live[Math.floor(h(3) * live.length)];
+        const a = sh(10),
+          b = sh(20),
+          e = sh(30),
+          cs = ["#ff4b3a", "#2f8cff", "#ff4b3a", "#2f8cff", "#19b56b"];
+        // no straight drops: the wire you want has to go somewhere
+        if (e[S.go] === S.go) {
+          const j = (S.go + 1 + Math.floor(h(5) * 4)) % 5;
+          [e[S.go], e[j]] = [e[j], e[S.go]];
+        }
+        S.w_ = [0, 1, 2, 3, 4].map((i) => ({
+          m: [a[i], S.r_ > 0 || S.diff > 0 ? b[i] : a[i]],
+          e: e[i],
+          c: cs[(i + S.r_) % 5],
+          x: S.w_[i] && S.w_[i].x,
+        }));
+      },
+      geo(S) {
+        const g = Math.min(S.W / 5.3, 92 * S.u);
+        return { g, x: (i) => S.W / 2 + (i - 2) * g, y0: S.H * 0.35, y1: S.H * 0.79 };
+      },
+      T_: (S) => lv(S, 6, 3.95, 3.3) / deep(S),
+      step(S, dt) {
+        if (S.q != null) return;
+        if (S.cut) {
+          if (S.t - S.cut.t > 0.95) {
+            if (S.r_ + 1 >= S.N)
+              return end(S, [0.05, 0.25, 0.45, 0.72, 1][S.ok_], [
+                "The team is sparkling",
+                "The bees are loose",
+                "You can live with glitter",
+                "Four clean cuts",
+              ]);
+            this.deal(S, 0.15);
+          }
+          return;
+        }
+        if (S.t - S.r0 > this.T_(S)) this.snip(S, -1);
+        S.hint = "";
+      },
+      snip(S, i) {
+        if (S.cut || S.q != null || S.t < S.r0) return;
+        const w = S.w_[S.go],
+          ok = i === w.e,
+          g = this.geo(S);
+        S.cut = { t: S.t, i, ok };
+        w.x = 1;
+        if (ok) {
+          S.ok_++;
+          pop(S, "Snip", g.x(i), g.y1 - 40 * S.u, 1);
+          sfx("tick");
+        } else {
+          S.bad = S.lab_[S.go];
+          S.shake = 0.3;
+          pop(S, ["Glitter", "BWAAAAAMP", "Itchy", "Oh no, the tuba part", "Bees", "Who saves milk"][S.bad], S.W / 2, S.H * 0.52, 0, 1.4);
+          puff(S, S.W / 2, S.H * 0.3, 40, PRNK[S.bad][1], 380, 9, 300);
+          sfx("groan");
+        }
+      },
+      bar: (S) => ["Defused", S.ok_ / 4],
+      tap(S, X, Y) {
+        const g = this.geo(S),
+          i = Math.round((X - S.W / 2) / g.g + 2);
+        if (Y > g.y1 - 70 * S.u && i >= 0 && i < 5) this.snip(S, i);
+      },
+      path(S, w, i, g) {
+        const xs = [i, ...w.m, w.e].map(g.x),
+          ys = [0, 0.36, 0.68, 1].map((q) => g.y0 + (g.y1 - g.y0) * q);
+        c.beginPath();
+        c.moveTo(xs[0], ys[0]);
+        for (let j = 1; j < 4; j++) {
+          const h = (ys[j] - ys[j - 1]) * 0.52;
+          c.bezierCurveTo(xs[j - 1], ys[j - 1] + h, xs[j], ys[j] - h, xs[j], ys[j]);
+        }
+      },
+      draw(S) {
+        const { W, H, u } = S,
+          g = this.geo(S),
+          X = W / 2,
+          [O] = S.mc[1],
+          [A] = S.mc[0];
+        flat(S, "lock", () => {
+          c.fillStyle = "#1fb5b0";
+          c.fillRect(0, 0, W, H);
+          for (let x = X - 14 * 78 * u, i = 0; x < W; x += 78 * u, i++) {
+            box(x, H * 0.02, 74 * u, H * 0.72, i % 2 ? "#ffcf4a" : "#ffbd1f", 3.6 * u, 5);
+            [0, 1, 2].forEach((j) => line([x + 20 * u, H * 0.05 + j * 9 * u, x + 54 * u, H * 0.05 + j * 9 * u], 4 * u, "#b87a00"));
+            oval(x + 62 * u, H * 0.4, 4 * u, 6 * u, "#fff", 2.6 * u);
+          }
+          box(-10, H * 0.74, W + 20, H, "#8f5bd8", 3.8 * u);
+          box(-10, H * 0.74, W + 20, 16 * u, "#b98bf2", 3.4 * u);
+        });
+        const wrong = S.cut && !S.cut.ok,
+          tk = S.cut ? 0 : cl((S.t - S.r0) / this.T_(S), 0, 1);
+        // the lineman who opened it
+        tface(Math.min(X + 142 * u, W - 48 * u), H * 0.115, 40 * u, {
+          ...tman(S.eq),
+          sq: 1,
+          eye: "wide",
+          mo: wrong ? "open" : S.cut ? "grin" : "wob",
+          br: -1,
+          look: [-0.8, 0.8],
+          sweat: tk,
+          sk: wrong ? mix(skn(S.eq), PRNK[S.bad][1], 0.55) : skn(S.eq),
+        });
+        bub(
+          wrong ? "I'm transferring" : S.cut ? "I was never scared" : ["It's ticking", "Do not sneeze", "I have a test", "Tell my mama"][S.r_ % 4],
+          X - 40 * u,
+          H * 0.085,
+          210 * u,
+          22 * u,
+          Math.min(X + 104 * u, W - 90 * u),
+          H * 0.115,
+        );
+        // the box
+        const bx = Math.min(W - 16 * u, g.g * 5 + 14 * u),
+          j = tk > 0.6 && !S.calm ? Math.sin(S.ct * 55) * 2 * u : 0;
+        box(X - bx / 2 + j, H * 0.205, bx, H * 0.15, O, 3.8 * u, 10 * u);
+        slab("FROM " + T[S.op].n.toUpperCase() + ", WITH LOVE", X + j, H * 0.224, Math.min(18 * u, (bx / (T[S.op].n.length + 17)) * 1.6), "#fff");
+        S.lab_.forEach((l, i) => {
+          const live = i === S.go && !S.cut,
+            x = g.x(i) + j,
+            y = H * 0.292,
+            k = live && !S.calm ? 1 + Math.sin(S.ct * 14) * 0.05 : 1,
+            w = g.g * 0.9 * k;
+          box(x - w / 2, y - 24 * u * k, w, 48 * u * k, S.w_[i].x && !live ? "#6b6780" : live ? PRNK[l][1] : "#fff", (live ? 5 : 3.2) * u, 7 * u);
+          const L = PRNK[l][0].split(" "),
+            px = Math.min(17 * u, (w * 0.92) / (Math.max(...L.map((q) => q.length)) * 0.56));
+          L.forEach((q, n) => slab(q, x, y + (n - (L.length - 1) / 2) * px * 1.05, px, S.w_[i].x && !live ? "#fff" : NK, 0));
+          if (live) poly([x - 10 * u, y - 42 * u, x + 10 * u, y - 42 * u, x, y - 27 * u], GLD, 3 * u);
+        });
+        // wires, over and under
+        if (S.t >= S.r0 || S.cut)
+          S.w_.forEach((w, i) => {
+            this.path(S, w, i, g);
+            c.lineCap = "round";
+            c.lineWidth = 15 * u;
+            c.strokeStyle = NK;
+            c.stroke();
+            c.lineWidth = 8.5 * u;
+            c.strokeStyle = w.c;
+            c.stroke();
+            if (S.cut && i === S.go) {
+              c.lineWidth = 5 * u;
+              c.strokeStyle = "#fff";
+              c.stroke();
+            }
+          });
+        [0, 1, 2, 3, 4].forEach((i) => {
+          const x = g.x(i),
+            y = g.y1 + 12 * u,
+            on_ = S.cut && S.cut.i === i;
+          box(x - g.g * 0.4, y - 18 * u, g.g * 0.8, 58 * u, on_ ? (S.cut.ok ? "#7be04a" : RED) : "#fff", 3.8 * u, 9 * u);
+          [-1, 1].forEach((d) => box(x + d * 9 * u - 3 * u, y + 38 * u, 6 * u, 13 * u, "#c9c4d8", 2.6 * u, 1));
+          slab(String(i + 1), x, y + 12 * u, 28 * u, on_ ? "#fff" : NK, on_ ? NK : 0);
+        });
+        // scissors come in from the bottom
+        if (S.cut && S.cut.i >= 0) {
+          const t = cl((S.t - S.cut.t) / 0.16, 0, 1),
+            o = 0.5 * (1 - t);
+          put(g.x(S.cut.i), g.y1 + 34 * u + (1 - t) * 60 * u, u, 0, () =>
+            [-1, 1].forEach((d) =>
+              put(0, 0, 1, d * (0.1 + o), () => {
+                blob([-6, 4, -3, -58, 4, -58, 6, 4], "#dfe6f2", 3.4);
+                c.beginPath();
+                c.ellipse(d * 9, 24, 13, 19, 0, 0, TAU);
+                c.lineWidth = 14;
+                c.strokeStyle = NK;
+                c.stroke();
+                c.lineWidth = 7;
+                c.strokeStyle = A;
+                c.stroke();
+              }),
+            ),
+          );
+        }
+        // the clock
+        if (!S.cut && S.q == null) {
+          const y = H * 0.925;
+          box(X - 130 * u, y, 260 * u, 18 * u, NK, 0, 9 * u);
+          box(X - 126 * u, y + 4 * u, 252 * u * (1 - tk), 10 * u, tk > 0.65 ? RED : GLD, 0, 5 * u);
+        }
+      },
+      bot(S, p) {
+        if (S.cut || S.bi === S.r_) return;
+        const id = "p" + S.r_;
+        if (S.t - S.r0 < p.rt * 7.6 + nz(S, id, p.sd * 13)) return;
+        S.bi = S.r_;
+        const g = this.geo(S),
+          e = S.w_[S.go].e,
+          i = slip(S, id, p.er * 2.2) ? (e + 1 + (S.r_ % 3)) % 5 : e;
+        return { x: g.x(i), y: g.y1 + 14 * S.u, k: String(i + 1) };
+      },
+    },
+  );
+
+  // ---- he went up there for his hoodie
+  const EXSAY = [
+      "You left your hoodie.",
+      "You left a poem, too.",
+      "Roses are red, defenses are too.",
+      "Who rhymes blitz with blitz?",
+      "Why is this binder laminated?",
+      "What is a gun trey right?",
+    ],
+    LEDGE = [
+      ["#ff5fa8", "cat"],
+      ["#5fd0ff", "tuba"],
+      ["#7be04a", "wash"],
+      ["#ffc91f", "pots"],
+    ];
+  toon(
+    "wndw",
+    {
+      n: "Out of the ex's window",
+      go: "Hold to slide, let go to hang on",
+      on: () => 1.2,
+      how: "Hold to slide down the bedsheets, let go to hang on. Slip past each balcony while he swings the other way.",
+      pc: "Hold the down arrow to slide down the bedsheets, let go to hang on. Slip past each balcony while he swings the other way.",
+      pcgo: "Hold down to slide, let go to hang on",
+      win: { f: [["px", 3, "h"]], room: 2 },
+      ok: { f: [["px", 2, "h"]] },
+      tx: [
+        "She read the whole playbook aloud from the balcony. {opp} had a chair out.",
+        "She got as far as page four. Page four is most of it.",
+        "He is down, he has the playbook and he forgot the hoodie.",
+        "Down in one breath. She clapped. {qb} says they are not getting back together.",
+      ],
+    },
+    {
+      init(S) {
+        S.m = guyAt([0]);
+        S.d = 0;
+        S.on_ = 0;
+        S.T = lv(S, 21.5, 20.8, 19.2);
+        S.st_ = -9;
+        S.hits = 0;
+        S.ob = [];
+        for (let i = 0, sd = hsh(S.seed, 1) < 0.5 ? -1 : 1; i < 6; i++) {
+          S.ob.push({ y: 250 + i * 215 + (hsh(S.seed, i + 3) - 0.5) * 50, s: sd, k: (i + Math.floor(S.seed)) % 4 });
+          sd = hsh(S.seed, i + 20) < 0.68 ? -sd : sd;
+        }
+        S.L = 1590;
+        S.a = 0;
+      },
+      per: (S) => lv(S, 2.7, 2.35, 2.1) / deep(S),
+      sx: (S, t = S.t) => 74 * Math.sin(((t * TAU) / lv(S, 2.7, 2.35, 2.1)) * deep(S) + 0.6),
+      reach: 12,
+      step(S, dt) {
+        const st = S.t - S.st_ < 0.75;
+        if (S.q != null) {
+          S.d = S.q >= 0.6 ? Math.min(S.L, S.d + dt * 200) : S.d;
+          return;
+        }
+        const x = this.sx(S);
+        if (S.on_ && !st) S.d += dt * lv(S, 200, 205, 215);
+        S.ob.forEach((o, i) => {
+          if (st || S.t - S.st_ < 0.8) return;
+          // his body is 92 tall and hangs from S.d; the balcony is 46 thick
+          const in_ = S.d + 88 > o.y && S.d < o.y + 40,
+            hit = in_ && (o.s < 0 ? x - 17 < -this.reach : x + 17 > this.reach);
+          if (!hit) return;
+          S.st_ = S.t;
+          S.hits++;
+          // knocked back to whichever side he was closer to
+          S.d = S.d + 44 < o.y + 34 ? o.y - 96 : o.y + 48;
+          S.shake = 0.25;
+          pop(
+            S,
+            {
+              cat: ["Mrrrow", "The cat again"],
+              tuba: ["Bwomp", "He was practicing"],
+              wash: ["Those are not his", "Socks"],
+              pots: ["Crash", "Not the tomatoes"],
+            }[LEDGE[o.k][1]][S.hits % 2],
+            S.W / 2,
+            S.H * 0.36,
+            0,
+            1.1,
+          );
+          puff(S, S.W / 2 + x * S.u, S.H * 0.46, 9, "#fff", 150, 6);
+          sfx("hit");
+        });
+        S.pr = cl(S.t / S.T, 0, 1);
+        S.hint = "";
+        if (S.d >= S.L) end(S, 0.64 + 0.42 * cl((S.T - S.t) / (S.T * 0.42), 0, 1) - S.hits * 0.03, ["", "", "He is down", "Down in one breath"]);
+        else if (S.t > S.T) end(S, 0.56 * (S.d / S.L), ["She read it out loud", "She got to page four", "", ""]);
+      },
+      bar: (S) => ["She finds the playbook", S.pr || 0],
+      tap(S) {
+        S.on_ = 1;
+      },
+      drag() {},
+      up(S) {
+        S.on_ = 0;
+      },
+      key(S, k) {
+        if (k === "ArrowDown") S.on_ = 1;
+      },
+      keyup(S, k) {
+        if (k === "ArrowDown") S.on_ = 0;
+      },
+      draw(S) {
+        const { W, H, u } = S,
+          X = W / 2,
+          [A] = S.mc[0],
+          y0 = H * 0.4,
+          Y = (d) => y0 + (d - S.d) * u,
+          won = S.q != null && S.q >= 0.6,
+          st = S.t - S.st_ < 0.75;
+        // the building scrolls; bricks and windows repeat
+        c.fillStyle = "#3a2a86";
+        c.fillRect(0, 0, W, H);
+        const bw = Math.min(W * 0.5 - 6 * u, 215 * u),
+          gd = Y(S.L + 92);
+        c.fillStyle = "#ff7a4a";
+        c.fillRect(X - bw, 0, bw * 2, H);
+        c.fillStyle = "#ef6234";
+        const off = (((-S.d * u) % (44 * u)) + 44 * u) % (44 * u);
+        for (let y = off - 44 * u, r = Math.round((S.d * u + off) / (44 * u)); y < H; y += 44 * u, r++)
+          for (let x = 0; x < bw * 2; x += 88 * u) c.fillRect(X - bw + ((x + (r % 2 ? 44 * u : 0)) % (bw * 2)), y, 26 * u, 11 * u);
+        [-1, 1].forEach((d) => line([X + d * bw, -9, X + d * bw, Math.min(H + 9, gd)], 4 * u, NK));
+        if (W > bw * 2 + 90 * u)
+          for (let i = 0; i < 26; i++) (oval(((hsh(i, 1) * W) | 0) + 0.5, hsh(i, 2) * H, 2.4 * u, 2.4 * u, "#fff3b8", 0), (i = i));
+        // her window, at the top
+        const wy = Y(-70);
+        if (wy > -170 * u) {
+          box(X - 92 * u, wy - 150 * u, 184 * u, 168 * u, "#2a2450", 4 * u, 6);
+          box(X - 82 * u, wy - 140 * u, 164 * u, 148 * u, "#ffe06b", 3 * u, 4);
+          tguy(X - 30 * u, wy + 62 * u, 190 * u, {
+            top: "tee",
+            sh: "#19b5b0",
+            nolegs: 1,
+            ns: 1,
+            hands: [
+              [-10, -40],
+              [24, -44],
+            ],
+            f: { sk: SKN[3], hr: "afro", hc: "#2b1a2e", br: 0.6, eye: 0, lid: 0.3, look: [0.6, 0.7], mo: "open", op: Math.abs(Math.sin(S.ct * 11)) },
+            held: (h) => box(h[1][0] - 14, h[1][1] - 17, 28, 20, "#fff", 1.6, 1),
+          });
+          box(X - 106 * u, wy + 4 * u, 212 * u, 17 * u, "#fff", 4 * u, 4);
+        }
+        // past the last balcony: the bush
+        if (gd < H + 90 * u) {
+          c.fillStyle = "#4fd06a";
+          c.fillRect(0, gd, W, H);
+          line([0, gd, W, gd], 4 * u, NK);
+        }
+        // the sheets, tied to each other
+        const sx = this.sx(S),
+          hx = X + sx * u,
+          top = Math.max(-20, wy),
+          kn = 86;
+        for (let k = Math.max(0, Math.floor((S.d - 420) / kn)); k * kn < Math.min(S.L + 20, S.d + 560); k++) {
+          const f = (q) => X + sx * u * cl((q * kn + 70) / (S.d + 70), 0, 1) + (q * kn > S.d ? Math.sin(S.ct * 5 + q) * 7 * u * (S.calm ? 0 : 1) : 0),
+            a = f(k),
+            b = f(k + 1);
+          line([a, Y(k * kn), b, Y((k + 1) * kn)], 19 * u, ["#ffffff", "#ffd1e6", "#bfeaff"][k % 3], 7 * u, 1);
+          oval(b, Y((k + 1) * kn), 14 * u, 10 * u, "#fff", 3.4 * u);
+        }
+        // balconies, and who is on them
+        S.ob.forEach((o) => {
+          const y = Y(o.y);
+          if (y < -120 * u || y > H + 150 * u) return;
+          const [col, k] = LEDGE[o.k],
+            xe = X + o.s * this.reach * u,
+            xw = X + o.s * (bw + 4 * u),
+            x = Math.min(xe, xw),
+            w = Math.abs(xe - xw),
+            mx = X + o.s * Math.min(bw * 0.64, 116 * u);
+          if (k === "cat")
+            put(mx, y, u * 1.1, 0, () => {
+              const z = S.ct % 3 < 0.2;
+              line([26, -8, 44, -22, 38, -46], 8, "#ff9d3a", 7, 1);
+              blob([-24, 0, -26, -30, 0, -40, 26, -28, 26, 0], "#ff9d3a", 3.6);
+              blob([-24, -36, -28, -66, -12, -56, 12, -56, 28, -66, 24, -36, 0, -26], "#ff9d3a", 3.6);
+              [-1, 1].forEach((d) => (oval(d * 9, -46, 6.5, z ? 1 : 7.5, "#fff", 2.6), z || oval(d * 9 - o.s * 2, -46, 2, 5, NK, 0)));
+              line([-6, -36, 0, -33, 6, -36], 3, NK, 0, 1);
+            });
+          if (k === "tuba") {
+            tguy(mx + o.s * 14 * u, y + 34 * u, 112 * u, {
+              top: "tee",
+              sh: "#fff",
+              nolegs: 1,
+              ns: 1,
+              f: { sk: SKN[4], hr: "short", mo: "puff", op: 0.5 + 0.5 * Math.sin(S.ct * 8), br: 0.4 },
+            });
+            put(
+              mx - o.s * 26 * u,
+              y - 24 * u,
+              u * (1 + (S.calm ? 0 : 0.06 * Math.sin(S.ct * 8))),
+              0,
+              () => (oval(0, 0, 24, 27, GLD, 4), oval(0, 0, 12, 14, "#b87a00", 3)),
+            );
+          }
+          if (k === "wash") {
+            line([xe, y - 66 * u, xw, y - 74 * u], 3 * u, NK);
+            [0, 1, 2].forEach((i) =>
+              put(xe + (xw - xe) * (0.2 + i * 0.3), y - 68 * u, u, S.calm ? 0 : Math.sin(S.ct * 3 + i) * 0.1, () =>
+                i === 1
+                  ? blob([-6, 0, 8, 0, 8, 28, 20, 38, 14, 46, -6, 40], RED, 3.4)
+                  : poly([-19, 0, 19, 0, 22, 34, 4, 34, 0, 18, -4, 34, -22, 34], i ? "#fff" : "#ff5fa8", 3.4),
+              ),
+            );
+          }
+          if (k === "pots")
+            [-34, 6, 44].forEach((q, i) => {
+              const px = mx + q * u;
+              line([px, y - 20 * u, px + 3 * u, y - 52 * u], 5 * u, "#1fa85a", 3 * u);
+              [0, 1, 2, 3, 4].forEach((a) =>
+                oval(
+                  px + 3 * u + Math.cos(a * 1.256) * 9 * u,
+                  y - 56 * u + Math.sin(a * 1.256) * 9 * u,
+                  7 * u,
+                  7 * u,
+                  ["#ff5fa8", "#fff", "#c06bff"][i],
+                  2.6 * u,
+                ),
+              );
+              oval(px + 3 * u, y - 56 * u, 5 * u, 5 * u, GLD, 0);
+              poly([px - 15 * u, y - 22 * u, px + 15 * u, y - 22 * u, px + 11 * u, y, px - 11 * u, y], "#e2603a", 3.4 * u);
+            });
+          for (let x_ = x + 12 * u; x_ < x + w; x_ += 21 * u) line([x_, y, x_, y + 26 * u], 5 * u, "#fff", 3.4 * u);
+          box(x, y - 5 * u, w, 13 * u, col, 3.8 * u, 4 * u);
+          box(x, y + 25 * u, w, 17 * u, col, 3.8 * u, 4 * u);
+        });
+        // him, in what he left in
+        const fall = won ? 1 : 0,
+          rot = st ? (S.calm ? 0 : Math.sin((S.t - S.st_) * 22) * 0.35) : (sx / 74) * -0.2;
+        put(hx, y0 + 4 * u, 1, rot, () =>
+          tguy(0, 96 * u, 128 * u, {
+            top: "bare",
+            ns: 1,
+            pt: "#fff",
+            sh: A,
+            hands: [
+              [-5, -104 + (S.on_ && !S.calm ? Math.sin(S.ct * 26) * 4 : 0)],
+              [5, -115],
+            ],
+            eb: 27,
+            armb: 0,
+            feet: S.on_
+              ? [
+                  [-15, -10],
+                  [17, -5],
+                ]
+              : [
+                  [-3, -3],
+                  [5, -7],
+                ],
+            f: { ...tman(S.m), eye: st ? "x" : "wide", mo: st ? "open" : S.on_ ? "teeth" : "wob", br: -1, look: [0, S.on_ ? 1 : -1], sweat: 0.7 },
+            body: () => {
+              [
+                [-9, -21],
+                [2, -24],
+                [11, -20],
+              ].forEach(([a, b]) => blob([a, b + 3, a - 3.4, b - 1, a - 2, b - 3.4, a, b - 1.6, a + 2, b - 3.4, a + 3.4, b - 1], RED, 0));
+            },
+          }),
+        );
+        if (st) dizzy(S, hx, y0 + 2 * u, 42 * u);
+        if (gd < H + 90 * u) bush(gd + 26 * u, W, 70 * u, "#1fa85a", 3);
+        // what she has found so far
+        if (S.q == null) {
+          const i = Math.min(5, Math.floor((S.pr || 0) * 6)),
+            fx = X - Math.min(W / 2, 200 * u) + 44 * u;
+          if (wy > 60 * u) bub(EXSAY[i], X, wy + 54 * u, Math.min(W - 20 * u, 360 * u), 23 * u, X - 26 * u, wy + 12 * u, "#fff");
+          else {
+            tface(fx, 88 * u, 34 * u, {
+              sk: SKN[3],
+              hr: "afro",
+              hc: "#2b1a2e",
+              br: i > 3 ? 1 : 0.4,
+              eye: i > 3 ? "wide" : 0,
+              look: [0.5, 0.9],
+              mo: "open",
+              op: Math.abs(Math.sin(S.ct * 11)),
+            });
+            bub(EXSAY[i], fx + 194 * u, 86 * u, 268 * u, 22 * u, fx + 42 * u, 98 * u, i > 3 ? GLD : "#fff");
+          }
+          // how far to the bush
+          const bh = H * 0.5,
+            bx = Math.min(W - 15 * u, X + bw + 26 * u);
+          box(bx - 6 * u, H * 0.32, 12 * u, bh, NK, 0, 6 * u);
+          S.ob.forEach((o) => box(bx - 6 * u, H * 0.32 + (o.y / S.L) * bh, 12 * u, 4 * u, "#fff", 0));
+          oval(bx, H * 0.32 + (S.d / S.L) * bh, 10 * u, 10 * u, GLD, 3.4 * u);
+        }
+      },
+      bot(S, p) {
+        const T_ = 0.05;
+        if (S.t < (S.bz || p.rt)) return;
+        S.bz = S.t + T_;
+        const nx = S.ob.find((o) => S.d < o.y + 40),
+          rel = () => (S.on_ ? { up: 1, kh: "" } : null),
+          go = () => (S.on_ ? null : { x: S.W / 2, y: S.H * 0.7, hold: 1, kh: "ArrowDown" });
+        if (!nx || S.t - S.st_ < 0.75) return nx ? rel() : go();
+        const i = S.ob.indexOf(nx),
+          v = 205,
+          gap = nx.y - 88 - S.d;
+        if (gap > 26) return go();
+        // is there room on the swing to get all the way by
+        const e = nz(S, "o" + i + Math.floor(S.t / 2), p.sd * 4.2) + p.rt * 0.12,
+          t1 = (gap + 128) / v,
+          m = slip(S, "o" + i + "_" + S.hits, p.er * 1.5) ? 34 : -14;
+        if (S.d + 88 > nx.y) return go();
+        for (let t = Math.max(0, gap / v); t <= t1 + 0.02; t += 0.05) {
+          const x = this.sx(S, S.t + t + e);
+          if (nx.s < 0 ? x - 20 < -this.reach - m : x + 20 > this.reach + m) return rel();
+        }
+        return go();
+      },
+    },
+  );
+
+  // ---- they won in these pants once, in 1994
+  toon(
+    "pant",
+    {
+      n: "Coach's lucky pants",
+      go: "Drag the iron, never stop",
+      on: () => 1.2,
+      how: "Drag the iron over every wrinkle and keep it moving. Park it for a second and you burn a hole in them.",
+      pc: "Hold the mouse button and drag the iron over every wrinkle. Park it for a second and you burn a hole in them.",
+      win: {
+        f: [
+          ["ry", 2, "h"],
+          ["px", 2, "h"],
+        ],
+        fans: 1,
+      },
+      ok: { f: [["ry", 2, "h"]] },
+      tx: [
+        "They are shorts now. Coach is wearing them. Nobody will look at him.",
+        "There is an iron on the left cheek. The cameras found it.",
+        "Good crease, one brown spot. He will stand with his hand there.",
+        "You could cut a sandwich on that crease. Coach has not blinked since.",
+      ],
+    },
+    {
+      init(S) {
+        S.T = lv(S, 20, 17, 15.5);
+        S.x = S.tx_ = 0;
+        S.y = S.ty_ = 250;
+        S.vx = S.vy = 0;
+        S.dn_ = 0;
+        S.kd = [0, 0];
+        S.ht = 0;
+        S.bn = [];
+        S.wr = [];
+        // wrinkles live on the pants: waist, then two legs
+        for (let i = 0; i < 26; i++) {
+          const leg = i % 2 ? 1 : -1,
+            y = -150 + (i >> 1) * 27 + hsh(S.seed, i) * 12;
+          S.wr.push({
+            x: leg * (30 + hsh(S.seed, i + 30) * 42 + Math.max(0, y) * 0.13),
+            y,
+            r: (hsh(S.seed, i + 60) - 0.5) * 2.4,
+            v: 1,
+            l: 17 + hsh(S.seed, i + 90) * 10,
+          });
+        }
+        S.ax = S.x;
+        S.ay = S.y;
+      },
+      cx_: (S) => S.W / 2,
+      cy: (S) => S.H * 0.6,
+      on(S, x, y) {
+        return y > -196 && y < 196 && Math.abs(x) < (y < -60 ? 104 : 118 + y * 0.06) && !(y > -40 && Math.abs(x) < 9 + (y + 40) * 0.07);
+      },
+      step(S, dt) {
+        if (S.q != null) return;
+        if (S.kd[0] || S.kd[1]) {
+          S.dn_ = 1;
+          S.rmp = Math.min(1, (S.rmp || 0) + dt * 5);
+          const v = 150 + S.rmp * 210;
+          S.tx_ = cl(S.x + S.kd[0] * v * 0.12, -150, 150);
+          S.ty_ = cl(S.y + S.kd[1] * v * 0.12, -215, 235);
+        } else if (S.kz) ((S.dn_ = 0), (S.rmp = 0));
+        const k = 1 - Math.exp(-dt * 13),
+          dx = (S.tx_ - S.x) * k,
+          dy = (S.ty_ - S.y) * k,
+          sp = Math.hypot(dx, dy) / Math.max(dt, 0.001);
+        S.x += dx;
+        S.y += dy;
+        S.sp_v = (S.sp_v || 0) * 0.8 + sp * 0.2;
+        if (S.dn_ && this.on(S, S.x, S.y)) {
+          // smoothing needs the iron to be going somewhere
+          const f = cl(sp / 130, 0, 1);
+          S.wr.forEach((w) => {
+            const d = Math.hypot(w.x - S.x, w.y - S.y);
+            if (w.v > 0 && d < 36) {
+              w.v -= dt * (S.kz ? 2.25 : 2.15) * f * (1 - d / 62);
+              if (w.v <= 0.06) {
+                w.v = 0;
+                if (S.t - (S.ps || -9) > 1.6)
+                  ((S.ps = S.t),
+                    pop(S, ["Psshhh", "Crisp", "1994", "Flat"][Math.floor(S.t) % 4], S.W / 2 + w.x * S.u, this.cy(S) + w.y * S.u - 40 * S.u, 1, 0.7));
+                sfx("tick");
+              }
+            }
+          });
+          // hot spot: how long has it been within a palm's width of here
+          if (Math.hypot(S.x - S.ax, S.y - S.ay) > 36) ((S.ax = S.x), (S.ay = S.y), (S.ht = Math.max(0, S.ht - 0.4)));
+          else S.ht += dt / (lv(S, 0.95, 0.68, 0.6) / deep(S));
+          if (S.ht >= 1) {
+            S.bn.push({ x: S.x, y: S.y });
+            S.ht = 0;
+            S.shake = 0.2;
+            pop(
+              S,
+              ["That is a hole", "Smells expensive", "Coach smells it"][S.bn.length % 3],
+              S.W / 2 + S.x * S.u,
+              this.cy(S) + S.y * S.u - 60 * S.u,
+              0,
+              1,
+            );
+            puff(S, S.W / 2 + S.x * S.u, this.cy(S) + S.y * S.u, 16, "#6b6780", 120, 12);
+            sfx("groan");
+          }
+          if (Math.floor(S.t * 9) !== S.pt_ && !S.calm)
+            ((S.pt_ = Math.floor(S.t * 9)), puff(S, S.W / 2 + S.x * S.u, this.cy(S) + (S.y + 34) * S.u, 1, "#fff", 60, 11));
+        } else S.ht = Math.max(0, S.ht - dt * 2);
+        S.dun = 1 - S.wr.reduce((a, w) => a + w.v, 0) / S.wr.length;
+        S.hint = S.ht > 0.5 ? "Move it" : "";
+        const q = () => cl((S.dun - 0.43) / 0.55, 0, 1) - S.bn.length * 0.12;
+        if (S.dun > 0.985)
+          end(S, Math.max(0.05, 0.9 + 0.1 * cl(((S.T - S.t) / S.T) * 3, 0, 1) - S.bn.length * 0.12), [
+            "They are shorts now",
+            "Iron on the cheek",
+            "Good crease",
+            "You could cut a sandwich",
+          ]);
+        else if (S.t > S.T) end(S, Math.max(0, q()), ["They are shorts now", "Iron on the cheek", "Good crease", "You could cut a sandwich"]);
+      },
+      tap(S, X, Y) {
+        // picking it up and putting it down irons nothing
+        this.drag(S, X, Y);
+        S.x = S.ax = S.tx_;
+        S.y = S.ay = S.ty_;
+      },
+      drag(S, X, Y) {
+        S.dn_ = 1;
+        S.tx_ = cl((X - S.W / 2) / S.u, -150, 150);
+        S.ty_ = cl((Y - this.cy(S)) / S.u - 22, -215, 235);
+      },
+      up(S) {
+        S.dn_ = 0;
+      },
+      shape(S) {
+        c.beginPath();
+        c.moveTo(-92, -196);
+        c.lineTo(92, -196);
+        c.bezierCurveTo(116, -120, 122, -20, 130, 196);
+        c.lineTo(26, 196);
+        c.lineTo(5, -44);
+        c.lineTo(-5, -44);
+        c.lineTo(-26, 196);
+        c.lineTo(-130, 196);
+        c.bezierCurveTo(-122, -20, -116, -120, -92, -196);
+        c.closePath();
+      },
+      draw(S) {
+        const { W, H, u } = S,
+          X = W / 2,
+          cy = this.cy(S),
+          left = Math.max(0, S.T - S.t),
+          won = S.q != null && S.q >= 0.6;
+        flat(S, "lndr", () => {
+          c.fillStyle = "#19c2b0";
+          c.fillRect(0, 0, W, H);
+          c.fillStyle = "#14ab9b";
+          for (let x = X - 14 * 60 * u, i = 0; x < W; x += 60 * u, i++)
+            for (let y = 0, j = 0; y < H * 0.36; y += 60 * u, j++) if ((i + j) % 2) c.fillRect(x, y, 60 * u, 60 * u);
+          box(-10, H * 0.31, W + 20, H, "#ff8a3c", 3.8 * u);
+          // the board
+          c.beginPath();
+          c.moveTo(X - 168 * u, H + 20);
+          c.lineTo(X - 168 * u, H * 0.42);
+          c.bezierCurveTo(X - 160 * u, H * 0.27, X + 160 * u, H * 0.27, X + 168 * u, H * 0.42);
+          c.lineTo(X + 168 * u, H + 20);
+          pen("#e9f3ff", 4 * u, NK);
+          c.save();
+          c.clip();
+          for (let i = -6; i < 7; i++) line([X + i * 30 * u, H * 0.25, X + i * 30 * u, H + 20], 7 * u, "#cfe2ff");
+          c.restore();
+        });
+        // coach, waiting, in his drawers
+        const px_ = X + 92 * u,
+          mad = S.bn.length && S.q == null;
+        tguy(px_, H * 0.31, 196 * u, {
+          top: "tee",
+          sh: S.mc[0][0],
+          pt: "#fff",
+          w: 1.35,
+          feet: [
+            [-9, -2 - (S.calm ? 0 : Math.max(0, Math.sin(S.ct * 11)) * 6)],
+            [9, -2],
+          ],
+          hands: [
+            [-20, -30],
+            [14, -52],
+          ],
+          let: "COACH",
+          nc: "#fff",
+          f: {
+            sk: SKN[2],
+            hr: "cap",
+            hat: S.mc[0][0],
+            let: T[S.me].n[0],
+            lc: S.mc[0][1],
+            brd: "stache",
+            hc: "#8a8496",
+            look: [-1, 1],
+            eye: won ? "joy" : mad ? "wide" : 0,
+            mo: won ? "grin" : mad ? "open" : left < 5 ? "teeth" : "flat",
+            br: won ? 0 : mad ? -1 : 0.7,
+            sweat: left < 6 ? 1 : 0.3,
+          },
+          body: () => {
+            c.save();
+            line([-27, -27, 27, -27], 2, NK);
+            [
+              [-12, -22],
+              [0, -20],
+              [12, -22],
+            ].forEach(([a, b]) => blob([a, b + 3.4, a - 3.6, b - 1, a - 2, b - 3.4, a, b - 1.6, a + 2, b - 3.4, a + 3.6, b - 1], RED, 0));
+            c.restore();
+          },
+        });
+        if (S.q == null) {
+          // the countdown is the pants talking
+          slab(
+            String(Math.ceil(left)),
+            X - 118 * u,
+            H * 0.14,
+            (left < 5 ? 84 + (S.calm ? 0 : Math.sin(S.ct * 16) * 6) : 70) * u,
+            left < 5 ? RED : "#fff",
+            left < 5 ? "#fff" : NK,
+          );
+          bub(
+            ["We won in those", "It was 1994", "Do not wash them", "Kickoff is soon", "I am cold", "PANTS"][Math.min(5, Math.floor((S.t / S.T) * 6))],
+            X - 70 * u,
+            H * 0.045,
+            200 * u,
+            21 * u,
+            X + 58 * u,
+            H * 0.1,
+          );
+        }
+        c.save();
+        c.translate(X, cy);
+        c.scale(u, u);
+        this.shape(S);
+        pen("#f3d08a", 4, NK);
+        c.save();
+        this.shape(S);
+        c.clip();
+        c.fillStyle = "#e3b563";
+        c.fillRect(74, -200, 80, 420);
+        c.fillStyle = "#c98f3a";
+        c.fillRect(-200, -200, 400, 27);
+        // the crease shows up as you go
+        [-1, 1].forEach((d) => ((c.globalAlpha = cl((S.dun || 0) * 1.3, 0, 1)), line([d * 50, -150, d * 72, 200], 4, "#fff6d8")));
+        c.globalAlpha = 1;
+        S.wr.forEach((w) => {
+          if (w.v < 0.04) return;
+          const l = w.l,
+            h = 9 * w.v;
+          put(w.x, w.y, 1, w.r, () => {
+            c.globalAlpha = 0.35 + w.v * 0.65;
+            line([-l, 0, -l * 0.5, -h, 0, h * 0.4, l * 0.5, -h, l, 0], 5 + 2 * w.v, "#7a4a12", 0, 1);
+            line([-l * 0.8, 5, -l * 0.4, 5 - h * 0.8, 0, 5 + h * 0.4, l * 0.5, 5 - h * 0.7, l * 0.9, 5], 3, "#fff3cf", 0, 1);
+            c.globalAlpha = 1;
+          });
+        });
+        S.bn.forEach((b) =>
+          put(
+            b.x,
+            b.y,
+            1,
+            0,
+            () => (
+              blob([-30, 36, -34, 6, -16, -30, 0, -46, 16, -30, 34, 6, 30, 36], "#5a2a10", 3),
+              blob([-18, 28, -21, 6, -9, -18, 0, -30, 9, -18, 21, 6, 18, 28], "#e9f3ff", 3)
+            ),
+          ),
+        );
+        c.restore();
+        box(-94, -204, 188, 20, "#8a4b2a", 3.6, 3);
+        box(-16, -208, 32, 28, GLD, 3.6, 4);
+        [-62, 62].forEach((q) => box(q - 5, -210, 10, 32, "#c98f3a", 3, 2));
+        // the iron
+        const lift = S.dn_ ? 0 : 16,
+          hot = S.ht;
+        if (!S.dn_) oval(S.x + 8, S.y + 12, 38, 40, "rgba(20,10,40,.25)", 0);
+        put(S.x + (hot > 0.45 && !S.calm ? Math.sin(S.ct * 60) * 2.5 : 0), S.y - lift, 1, cl((S.tx_ - S.x) * 0.004, -0.25, 0.25), () => {
+          blob([-34, 42, -38, 6, -18, -34, 0, -52, 18, -34, 38, 6, 34, 42], mix("#dfe6f2", "#ff3a1c", cl(hot, 0, 1)), 4);
+          blob([-24, 36, -27, 8, -12, -22, 0, -34, 12, -22, 27, 8, 24, 36], RED, 3.6);
+          line([0, -16, 0, 34], 17, NK, 0);
+          line([0, -14, 0, 32], 11, "#fff");
+          line([0, 34, 12, 66, 70, 110], 6, NK, 0, 1);
+          oval(3, 14, 19, 15, SKN[2], 3.6);
+          [-7, 1, 9].forEach((q) => line([-14, 8 + q, -3, 8 + q], 3, NK));
+        });
+        c.restore();
+        if (hot > 0.45) slab("!", X + (S.x + 50) * u, cy + (S.y - 50) * u, 46 * u, RED, "#fff");
+      },
+      bot(S, p) {
+        if (S.t < (S.bz || p.rt)) return;
+        S.bz = S.t + 0.05;
+        // a slow hand stops to think now and then
+        if (S.t < (S.bw || 0)) return S.bs;
+        if (S.bk !== Math.floor(S.t / 2)) {
+          S.bk = Math.floor(S.t / 2);
+          if (slip(S, "h" + S.bk, p.er * 2.4)) S.bw = S.t + 0.35 + p.rt;
+        }
+        const L = S.wr.filter((w) => w.v > 0.1);
+        if (!S.bt || S.bt.v <= 0.1 || S.t - S.bt0 > 0.9) {
+          S.bt = L.sort((a, b) => Math.hypot(a.x - S.x, a.y - S.y) - Math.hypot(b.x - S.x, b.y - S.y))[slip(S, "t" + S.t, p.er) ? 3 : 0] || L[0];
+          S.bt0 = S.t;
+        }
+        if (!S.bt) return;
+        // rubs back and forth across it
+        const r = 47 - p.sd * 170,
+          a = S.t * (15 - p.rt * 14),
+          x = S.bt.x + Math.cos(a) * r + nz(S, "x" + Math.floor(S.t * 1.5), p.sd * 200),
+          y = S.bt.y + Math.sin(a) * r + nz(S, "y" + Math.floor(S.t * 1.5), p.sd * 200),
+          dx = S.bt.x + nz(S, "kx" + Math.floor(S.t * 2), p.sd * 560) + Math.cos(S.t * 6) * 30 - S.x,
+          dy = S.bt.y + nz(S, "ky" + Math.floor(S.t * 2), p.sd * 560) + Math.sin(S.t * 6) * 30 - S.y;
+        return (S.bs = {
+          x: S.W / 2 + x * S.u,
+          y: this.cy(S) + (y + 22) * S.u,
+          hold: 1,
+          kh: Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? "ArrowLeft" : "ArrowRight") : dy < 0 ? "ArrowUp" : "ArrowDown",
+        });
+      },
+    },
+  );
+
+  // ---- the live mascot is live, and loose
+  toon(
+    "chkn",
+    {
+      n: "Chicken on the field",
+      go: "Drag the basket, let go to slam",
+      on: (x) => (x.home ? 1.6 : 0.9),
+      how: "Drag to aim the laundry basket and let go to slam it. She stops to peck, then she is gone.",
+      pc: "Click on her to slam the laundry basket down. She stops to peck, then she is gone.",
+      pcgo: "Click her when she stops to peck",
+      win: { mo: 14, fans: 2 },
+      ok: { mo: 8 },
+      tx: [
+        "The chicken has the ball, the field and the crowd. She is up seven.",
+        "You caught her once and she filed a complaint.",
+        "Chicken secured. She bit two captains.",
+        "Five for five. She rides with the captains to the coin toss now.",
+      ],
+    },
+    {
+      init(S) {
+        S.T = 19;
+        S.x = 0;
+        S.y = 0.35;
+        S.n = 0;
+        S.g = 0;
+        S.ax = 0;
+        S.ay = 0.1;
+        S.aim = 0;
+        S.sl = null;
+        S.kd = [0, 0];
+        S.ph = "peck";
+        S.p1 = 0.9;
+        S.gx = 0;
+        S.gy = 0.35;
+        S.hole = null;
+        S.eg = [];
+      },
+      B: (S) => ({ w: Math.min(S.W / 2 - 34 * S.u, 260 * S.u), y0: S.H * 0.36, h: S.H * 0.52 }),
+      at(S, x, y) {
+        const b = this.B(S);
+        return [S.W / 2 + x * b.w * (0.8 + y * 0.2), b.y0 + y * b.h];
+      },
+      next(S) {
+        const h = (k) => hsh(S.seed + S.n++, k),
+          b = this.B(S);
+        // she would rather not run toward the basket
+        let best = null,
+          bs = -9;
+        for (let i = 0; i < 4; i++) {
+          const x = h(i) * 1.8 - 0.9,
+            y = h(i + 10),
+            d = Math.hypot((x - S.x) * b.w, (y - S.y) * b.h) / S.u,
+            e = Math.hypot(x - S.ax, y - S.ay) + (d > 90 && d < 230 ? 1 : 0) + h(i + 20) * 0.5;
+          if (e > bs) ((bs = e), (best = [x, y]));
+        }
+        [S.gx, S.gy] = best;
+        S.ph = "run";
+      },
+      step(S, dt) {
+        const b = this.B(S);
+        if (S.q != null) return;
+        if (S.kd[0] || S.kd[1]) {
+          S.rmp = Math.min(1, (S.rmp || 0) + dt * 4);
+          const v = (170 + 330 * S.rmp) * S.u * dt;
+          S.ax = cl(S.ax + (S.kd[0] * v) / b.w, -1, 1);
+          S.ay = cl(S.ay + (S.kd[1] * v) / b.h, 0, 1);
+          S.aim = 1;
+        } else S.rmp = 0;
+        S.eg = S.eg.filter((e) => S.t - e.t < 5);
+        if (S.ph === "in") {
+          // she digs
+          if (S.t > S.p1) {
+            const h = (k) => hsh(S.seed + S.n++, k);
+            S.x = h(1) * 1.7 - 0.85;
+            S.y = h(2);
+            S.hole = { x: S.x, y: S.y, t: S.t };
+            S.ph = "peck";
+            S.p1 = S.t + lv(S, 0.7, 0.5, 0.4);
+            S.sl = null;
+          }
+        } else if (S.ph === "peck") {
+          const d = Math.hypot((S.x - S.ax) * b.w, (S.y - S.ay) * b.h) / S.u;
+          // a shadow hanging over her for long gets noticed
+          if (S.aim && !S.keys && d < 70) S.spk = (S.spk || 0) + dt;
+          else S.spk = 0;
+          if (S.t > S.p1 || S.spk > lv(S, 0.75, 0.5, 0.42)) ((S.spk = 0), this.next(S));
+        } else {
+          const dx = (S.gx - S.x) * b.w,
+            dy = (S.gy - S.y) * b.h,
+            d = Math.hypot(dx, dy),
+            v = lv(S, 235, 310, 345) * deep(S) * S.u * dt;
+          if (d <= v) {
+            S.x = S.gx;
+            S.y = S.gy;
+            S.ph = "peck";
+            S.p1 = S.t + (lv(S, 0.85, 0.52, 0.48) + (S.keys ? 0.05 : 0)) * (0.75 + hsh(S.seed, S.n + 5) * 0.6);
+            if (hsh(S.seed, S.n + 7) < 0.3) S.eg.push({ x: S.x, y: S.y + 0.01, t: S.t });
+          } else ((S.x += ((dx / d) * v) / b.w), (S.y += ((dy / d) * v) / b.h));
+          S.fc = dx < 0 ? -1 : 1;
+        }
+        if (S.sl && !S.sl.h && S.t - S.sl.t > 0.19) {
+          S.sl.h = S.t;
+          const d = Math.hypot((S.x - S.sl.x) * b.w, ((S.y - S.sl.y) * b.h) / 0.8) / S.u,
+            [X, Y] = this.at(S, S.sl.x, S.sl.y);
+          S.shake = 0.12;
+          puff(S, X, Y, 9, "#fff", 150, 6);
+          if (d < lv(S, 48, 36, 34) * (S.keys ? 0.95 : 1) && S.ph !== "in") {
+            S.g++;
+            S.sl.ok = 1;
+            S.ph = "in";
+            S.p1 = S.t + 1.05;
+            pop(S, ["Got her", "BAWK", "Rude", "Again", "And stay there"][(S.g - 1) % 5], X, Y - 90 * S.u, 1, 1.1);
+            sfx("cheer");
+            if (S.g >= 5) return end(S, 0.9 + 0.1 * cl((S.T - S.t) / 5, 0, 1), ["", "", "", "Five for five"]);
+          } else {
+            pop(
+              S,
+              ["You caught grass", "That was a cone", "She laughed", "You caught your foot", "Coach is watching"][S.n % 5],
+              X,
+              Y - 90 * S.u,
+              0,
+              0.9,
+            );
+            sfx("cut");
+            S.ms = (S.ms || 0) + 1;
+            if (S.ph === "peck") this.next(S);
+          }
+        }
+        if (S.sl && S.sl.h && !S.sl.ok && S.t - S.sl.h > lv(S, 0.35, 0.5, 0.6)) S.sl = null;
+        S.hint = "";
+        if (S.t > S.T)
+          end(S, Math.max(0, [0.05, 0.3, 0.48, 0.68, 0.84][S.g] - Math.max(0, (S.ms || 0) - 5) * 0.03), [
+            "She is up seven",
+            "She filed a complaint",
+            "Chicken secured",
+            "",
+          ]);
+      },
+      bar: (S) => ["Caught", S.g / 5],
+      set(S, X, Y) {
+        const b = this.B(S);
+        if (!S.keys) Y -= 62 * S.u;
+        S.ay = cl((Y - b.y0) / b.h, 0, 1);
+        S.ax = cl((X - S.W / 2) / (b.w * (0.8 + S.ay * 0.2)), -1, 1);
+        S.aim = 1;
+      },
+      slam(S) {
+        if (S.q != null || S.sl || !S.aim) return;
+        S.sl = { t: S.t, x: S.ax, y: S.ay };
+        if (!S.keys) S.aim = 0;
+      },
+      tap(S, X, Y) {
+        this.set(S, X, Y);
+        // a mouse is already on her: the click is the slam
+        if (S.keys) this.slam(S);
+      },
+      drag(S, X, Y) {
+        if (!S.keys) this.set(S, X, Y);
+      },
+      up(S) {
+        if (!S.keys) this.slam(S);
+      },
+      hen(S, x, y, s, st) {
+        const run = st === "run",
+          f = S.calm ? 0 : Math.sin(S.ct * 34),
+          pk = st === "peck" ? Math.max(0, Math.sin(S.ct * 13)) : 0,
+          L = 3.6;
+        c.save();
+        c.translate(x, y - (run ? Math.abs(f) * 11 * s : 0));
+        c.scale(s * -(S.fc || 1), s);
+        [-1, 1].forEach((d) => {
+          const a = run ? f * d * 14 : d * 6;
+          line([d * 5, -18, d * 5 + a * 0.5, -8, d * 4 + a, 0], 5, "#ff9d1e", 3.4, 1);
+          line([d * 4 + a, 0, d * 4 + a - 9, 1], 5, "#ff9d1e", 3.4);
+        });
+        blob([26, -32, 48, -58, 38, -34, 52, -40, 34, -20], "#fff", L);
+        blob([-28, -30, -14, -52, 14, -46, 32, -36, 24, -14, -4, -10, -24, -18], "#fff", L);
+        // she has a jersey
+        blob([-10, -47, 14, -46, 26, -36, 20, -15, -6, -13, -12, -30], S.mc[0][0], L);
+        slab("0", 7, -29, 21, "#fff");
+        // head
+        put(-20, -44, 1, -pk * 1.15 + (run ? f * 0.12 : 0), () => {
+          line([0, 4, -4, -14], 15, "#fff", L * 2);
+          blob([-12, -38, -14, -52, -5, -45, 0, -56, 5, -45, 12, -50, 8, -34], RED, L);
+          oval(-4, -24, 16, 16, "#fff", L);
+          poly([-18, -27, -36, -20, -18, -14], "#ff9d1e", L);
+          blob([-18, -14, -10, -12, -13, 1, -19, -2], RED, L * 0.8);
+          oval(-7, -29, 7, 8, "#fff", 2.8);
+          oval(-9, -29, 2.6, run ? 2 : 3.4, NK, 0);
+          oval(6, -29, 5, 6.5, "#fff", 2.8);
+          oval(5, -29, 2, 2.6, NK, 0);
+        });
+        put(6, -30, 1, run ? -0.5 + f * 0.9 : 0.15, () => blob([-4, -4, 14, -8, 30, 2, 18, 12, 0, 10], "#fff", L));
+        c.restore();
+      },
+      draw(S) {
+        const { W, H, u } = S,
+          X = W / 2,
+          b = this.B(S);
+        flat(S, "gras", () => {
+          sky(H * 0.12);
+          // stands full of people pointing
+          crowd(-10, H * 0.07, W + 20, H * 0.2, [S.mc[0][0], "#ffffff", "#5fd0ff"], 24 * u, 3);
+          box(-10, H * 0.29, W + 20, 26 * u, S.mc[0][0], 3.8 * u);
+          slab("PLEASE DO NOT CHASE THE CHICKEN", X, H * 0.29 + 13 * u, Math.min(21 * u, W / 19), "#fff");
+          c.fillStyle = "#43cf5b";
+          c.fillRect(0, H * 0.29 + 26 * u, W, H);
+          c.fillStyle = "#35bd4f";
+          for (let i = 0; i < 4; i++) c.fillRect(0, b.y0 + ((i * 2 + 1) * b.h) / 7.2, W, b.h / 7.2);
+          for (let i = 0; i < 4; i++) {
+            const y = b.y0 + (i + 0.45) * (b.h / 3.4);
+            line([0, y, W, y], 6 * u, "#fff");
+            slab(["20", "30", "40", "50"][i], X - b.w * 0.86, y + 25 * u, 38 * u, "#fff", 0);
+            slab(["20", "30", "40", "50"][i], X + b.w * 0.86, y + 25 * u, 38 * u, "#fff", 0);
+          }
+        });
+        if (S.hole) {
+          const [x, y] = this.at(S, S.hole.x, S.hole.y),
+            t = Math.min(1, (S.t - S.hole.t) * 6);
+          oval(x, y + 3 * u, 34 * u * t, 13 * u * t, "#8a4b2a", 3.6 * u);
+          oval(x, y + 3 * u, 21 * u * t, 7 * u * t, "#2b1510", 0);
+        }
+        S.eg.forEach((e) => {
+          const [x, y] = this.at(S, e.x, e.y);
+          oval(x + 24 * u, y - 7 * u, 9 * u, 11 * u, "#fff3d6", 3.2 * u);
+        });
+        const [cx, cy] = this.at(S, S.x, S.y),
+          hen = () => S.ph !== "in" && (oval(cx, cy + 1, 30 * u, 8 * u, "rgba(10,60,20,.35)", 0), this.hen(S, cx, cy, u * 1.12, S.ph));
+        const [ax, ay] = this.at(S, S.sl ? S.sl.x : S.ax, S.sl ? S.sl.y : S.ay);
+        if (cy < ay) hen();
+        // where it will land
+        if (S.aim && !S.sl) {
+          oval(ax, ay, 50 * u, 24 * u, "rgba(10,40,20,.32)", 0);
+          c.setLineDash([12 * u, 8 * u]);
+          c.beginPath();
+          c.ellipse(ax, ay, 50 * u, 24 * u, 0, 0, TAU);
+          c.lineWidth = 5 * u;
+          c.strokeStyle = "#fff";
+          c.stroke();
+          c.setLineDash([]);
+        }
+        // the basket, held up or slammed down
+        const k = S.sl ? (S.sl.h ? 1 : Math.pow(cl((S.t - S.sl.t) / 0.19, 0, 1), 2)) : 0,
+          by = ay - (1 - k) * 128 * u,
+          sq = S.sl && S.sl.h ? Math.max(0, 0.32 - (S.t - S.sl.h) * 2) : 0,
+          wob = S.sl && S.sl.ok && !S.calm ? Math.sin(S.ct * 38) * 0.09 : 0;
+        if (S.aim || S.sl) {
+          put(ax, by, u, wob, () => {
+            c.scale(1 + sq, 1 - sq);
+            const C = "#5fd0ff";
+            poly([-38, -62, 38, -62, 52, 0, -52, 0], C, 4);
+            for (let j = 0; j < 3; j++) for (let i = 0; i < 6; i++) box(-37 + i * 13.4 - j * 1.5, -53 + j * 17, 7, 11, "#1b4f8a", 0, 2);
+            box(-57, -8, 114, 15, C, 4, 6);
+          });
+          if (S.sl && S.sl.ok)
+            [0, 1, 2].forEach((i) =>
+              oval(
+                ax + Math.sin(S.ct * 5 + i * 2) * 62 * u,
+                ay - (40 + ((S.ct * 50 + i * 30) % 80)) * u,
+                7 * u,
+                4 * u,
+                "#fff",
+                2.6 * u,
+                S.ct * 3 + i,
+              ),
+            );
+        }
+        if (cy >= ay) hen();
+        // the man on the other end of the basket
+        const mx = cl(ax + 74 * u, 40 * u, W - 40 * u),
+          my_ = Math.min(H - 8 * u, ay + (S.sl ? 40 : 64) * u),
+          fell = S.sl && S.sl.h && !S.sl.ok;
+        if (S.aim || S.sl)
+          tguy(mx, my_, 126 * u, {
+            top: "tee",
+            sh: "#fff",
+            let: "MGR",
+            nc: S.mc[0][0],
+            flip: 0,
+            rot: fell ? -0.5 : S.sl ? -0.28 : 0,
+            run: S.sl ? null : S.ct * 13,
+            hands: S.sl
+              ? [
+                  [-42, -30],
+                  [-34, -20],
+                ]
+              : [
+                  [-44, -96],
+                  [-26, -104],
+                ],
+            f: {
+              sk: SKN[3],
+              hr: "flat",
+              mo: fell ? "open" : S.sl && S.sl.ok ? "grin" : "teeth",
+              br: 0.8,
+              look: [-1, S.sl ? 0.8 : -0.2],
+              sweat: 0.7,
+              eye: fell ? "x" : 0,
+            },
+          });
+        if (S.q == null && S.t < 2.2) bub("There she is", cx < X ? cx + 80 * u : cx - 80 * u, cy - 92 * u, 170 * u, 21 * u, cx, cy - 62 * u);
+        if (S.keys && !S.aim) S.aim = 1;
+      },
+      bot(S, p) {
+        if (S.sl) return S.bh ? ((S.bh = 0), { up: 1 }) : null;
+        if (S.t < (S.bz || p.rt)) return;
+        const b = this.B(S),
+          id = "c" + S.n + "_" + S.g + "_" + (S.ms || 0);
+        // sees her stop, gets over there, lets go
+        if (S.ph === "in") {
+          return S.bh ? null : null;
+        }
+        if (S.bp !== id && S.ph === "peck") {
+          S.bp = id;
+          S.b0 = S.t;
+        }
+        const seen = S.ph === "peck" && S.bp === id && S.t - S.b0 > p.rt * (S.bh ? 0.75 : 1) + Math.abs(nz(S, id, p.sd * 1.5)),
+          ex = nz(S, id + "x", p.sd * 430) * S.u,
+          ey = nz(S, id + "y", p.sd * 330) * S.u,
+          [tx, ty] = this.at(S, seen ? S.x : S.gx * 0.5 + S.x * 0.5, seen ? S.y : S.y);
+        if (S.keys) {
+          // the hand has to get there: she has been still for a look and a reach
+          if (!seen || S.t - S.b0 < p.rt + 0.16) return;
+          S.bz = S.t + p.rt;
+          return { x: tx + ex * 0.8, y: ty + ey * 0.8 };
+        }
+        if (seen && S.bg === id) {
+          S.bh = 0;
+          S.bz = S.t + p.rt;
+          return { up: 1 };
+        }
+        S.bz = S.t + 0.06;
+        S.bh = 1;
+        if (seen) S.bg = id;
+        return { x: tx + (seen ? ex : 0), y: ty + (seen ? ey : 0) + 62 * S.u, hold: 1 };
+      },
+    },
+  );
+
+  // ---- a gallon of chocolate milk each, and one new hip
+  const EARL = [
+    "In my day we chewed it.",
+    "I had two for breakfast.",
+    "Is that a sip?",
+    "My nurse drinks faster.",
+    "I played with a broken neck.",
+    "You breathe too much.",
+  ];
+  toon(
+    "chug",
+    {
+      n: "The gallon challenge",
+      go: "Hold to fill, let go to swallow",
+      on: () => 1.2,
+      how: "Chocolate milk, one gallon each. Hold to fill his cheeks, let go to swallow. Bigger gulps win, but too big comes out his nose.",
+      pc: "Chocolate milk, one gallon each. Hold the mouse button to fill his cheeks, let go to swallow. Bigger gulps win, but too big comes out his nose.",
+      win: { f: [["ry", 3]], fans: 1 },
+      ok: { f: [["ry", 2]] },
+      tx: [
+        "Lost to a man who was on the 1975 team. He did it sitting down.",
+        "Earl finished, burped the fight song and asked if you were still going.",
+        "You won by a swallow. Earl wants to see your ID.",
+        "Gone before Earl's hip stopped clicking. {ol} has not blinked or spoken.",
+      ],
+    },
+    {
+      init(S) {
+        S.m = guyAt([4, 5], 2);
+        S.p = 0;
+        S.e = 0;
+        S.f = 0;
+        S.on_ = 0;
+        S.gl_ = null;
+        S.sp = null;
+        S.n = 0;
+        S.hip = null;
+        S.ET = lv(S, 19.5, 17.2, 15.8) / (1 + S.dep * 0.08);
+        S.nr = 0;
+      },
+      // every pour comes out at its own speed
+      rate: (S) => (0.72 + hsh(S.seed, S.n + 2) * 0.75) * lv(S, 0.85, 1, 1.1),
+      step(S, dt) {
+        if (S.q != null) return;
+        // Earl does not stop, except for the hip
+        if (!S.hip && S.e > 0.55) {
+          S.hip = { t: S.t };
+          pop(S, "Pop", S.W / 2 + 92 * S.u, S.H * 0.72, 1, 1);
+          sfx("hit");
+        }
+        const stuck = S.hip && S.t - S.hip.t < 1.6;
+        if (!stuck) S.e = Math.min(1, S.e + dt / (S.ET - 1.6));
+        if (S.sp) {
+          if (S.t - S.sp.t > 1.15) S.sp = null;
+          S.on_ = 0;
+        } else if (S.gl_) {
+          if (S.t - S.gl_.t > 0.4) ((S.p = Math.min(1, S.p + S.gl_.a)), (S.gl_ = null), S.n++);
+        } else if (S.on_) {
+          S.f += dt * this.rate(S) * (1 + S.f * 0.5);
+          if (S.f >= 1) {
+            S.sp = { t: S.t };
+            S.f = 0;
+            S.n++;
+            S.shake = 0.25;
+            S.p = Math.max(0, S.p - 0.02);
+            pop(S, ["Out his nose", "On the dean", "In his ear, somehow"][S.n % 3], S.W / 2 - 60 * S.u, S.H * 0.26, 0, 1.1);
+            sfx("groan");
+          }
+        } else if (S.wt_) S.on_ = 1;
+        else if (S.f > 0.02) {
+          // the last fifth of a full cheek is worth the most
+          const f = S.f;
+          S.gl_ = { t: S.t, a: f * f * 0.156, f };
+          S.f = 0;
+          if (f > 0.86) pop(S, ["Glug", "Big gulp", "He has a pouch"][S.n % 3], S.W / 2 - 92 * S.u, S.H * 0.3, 1, 0.8);
+          sfx("tick");
+        }
+        S.hint = "";
+        if (S.p >= 1) end(S, 0.66 + 0.34 * cl((1 - S.e) / 0.24, 0, 1), ["", "", "Won by a swallow", "Earl wants a rematch"]);
+        else if (S.e >= 1) end(S, S.p * 0.6, ["Earl did it sitting down", "Earl burped the fight song", "", ""]);
+      },
+      tap(S) {
+        if (!S.sp && !S.gl_) S.on_ = 1;
+        S.wt_ = 1;
+      },
+      drag() {},
+      up(S) {
+        S.on_ = 0;
+        S.wt_ = 0;
+      },
+      jug(S, x, y, s, rot, lv_, mine) {
+        put(x, y, s, rot, () => {
+          const sh = () => {
+            c.beginPath();
+            c.moveTo(-13, -62);
+            c.lineTo(13, -62);
+            c.lineTo(14, -48);
+            c.bezierCurveTo(40, -40, 42, -20, 40, 0);
+            c.lineTo(40, 48);
+            c.quadraticCurveTo(40, 58, 30, 58);
+            c.lineTo(-30, 58);
+            c.quadraticCurveTo(-40, 58, -40, 48);
+            c.lineTo(-40, 0);
+            c.bezierCurveTo(-42, -20, -40, -40, -14, -48);
+            c.closePath();
+          };
+          sh();
+          pen("#e6f4ff", 4, NK);
+          c.save();
+          sh();
+          c.clip();
+          c.rotate(-rot);
+          c.fillStyle = "#8a4b2a";
+          c.fillRect(-120, 62 - lv_ * 118 + (S.calm ? 0 : Math.sin(S.ct * 9 + x) * 2.5), 240, 260);
+          c.restore();
+          sh();
+          pen("", 4, NK);
+          c.beginPath();
+          c.ellipse(26, -16, 9, 16, 0, 0, TAU);
+          c.lineWidth = 5;
+          c.strokeStyle = NK;
+          c.stroke();
+          box(-27, 4, 46, 30, mine ? GLD : "#fff", 3, 4);
+          slab("MOO", -4, 20, 19, NK, 0);
+        });
+      },
+      draw(S) {
+        const { W, H, u } = S,
+          X = W / 2,
+          [A, B] = S.mc[0];
+        flat(S, "tail", () => {
+          c.fillStyle = "#ff5a4a";
+          c.fillRect(0, 0, W, H);
+          c.save();
+          c.translate(X, H * 0.36);
+          for (let i = 0; i < 24; i++) {
+            c.rotate(TAU / 24);
+            if (i % 2) ((c.fillStyle = "#ff7a4f"), c.beginPath(), c.moveTo(0, 0), c.lineTo(2000, -262), c.lineTo(2000, 262), c.fill());
+          }
+          c.restore();
+          // a tent full of people who should be parking cars
+          for (let i = 0, n = Math.ceil(W / (52 * u)) + 1; i < n; i++) {
+            const x = i * 52 * u + (hsh(i, 4) - 0.5) * 14 * u;
+            tface(x, H * 0.44 + (i % 2) * 24 * u, 21 * u, {
+              sk: SKN[Math.floor(hsh(i, 6) * 60) % 6],
+              hr: [...HR2, "cap", "bean"][Math.floor(hsh(i, 7) * 8)],
+              hat: i % 3 ? A : B,
+              mo: ["open", "grin", "oh"][i % 3],
+              look: [cl((X - x) / 90, -1, 1), 0.4],
+            });
+          }
+          box(-10, H * 0.52, W + 20, H, "#19c2b0", 3.8 * u);
+        });
+        const L = X - 92 * u,
+          R_ = X + 92 * u,
+          puffd = S.gl_ ? S.gl_.f * (1 - (S.t - S.gl_.t) / 0.4) : S.f,
+          gulp = S.gl_ ? cl((S.t - S.gl_.t) / 0.4, 0, 1) : 0,
+          won = S.q != null && S.q >= 0.6,
+          lost = S.q != null && !won,
+          hot = puffd > 0.8 && S.on_;
+        // him
+        tguy(L, H * 0.93 + 58 * u, 330 * u, {
+          f: { sk: skn(S.m) },
+          top: "jersey",
+          sh: S.kt[0].j,
+          num: tnum(S.m),
+          nc: S.kt[0].num,
+          nolegs: 1,
+          ns: 1,
+          w: 1.75,
+          nohead: 1,
+          q: gulp ? Math.sin(gulp * Math.PI) * 0.05 : 0,
+          hands: won
+            ? [
+                [-38, -98],
+                [38, -98],
+              ]
+            : [
+                [-24, -40],
+                [24, -50],
+              ],
+        });
+        const hy = H * 0.93 - 204 * u,
+          j = hot && !S.calm ? Math.sin(S.ct * 60) * 3 * u : 0;
+        // a lump goes down
+        if (gulp) oval(L, hy + (62 + gulp * 46) * u, 25 * u, 20 * u, lt(skn(S.m), 0.08), 3.6 * u);
+        tface(L + j, hy, 60 * u, {
+          ...tman(S.m, { brd: "" }),
+          sq: 1,
+          sx: 1 + puffd * 0.1,
+          eye: S.sp ? "shut" : won ? "joy" : hot ? "wide" : 0,
+          br: hot ? -1 : S.on_ ? 0.6 : lost ? -0.8 : 0,
+          look: [S.on_ ? 0.1 : 0.9, S.on_ ? 1 : 0],
+          mo: S.sp ? "open" : won ? "grin" : puffd > 0.04 ? "puff" : lost ? "wob" : "flat",
+          op: puffd * 3.1,
+          red: hot ? (puffd - 0.75) * 1.6 : 0,
+          sweat: hot ? 1 : 0,
+        });
+        // out of the nose
+        if (S.sp) {
+          const t = (S.t - S.sp.t) / 1.15;
+          [-1, 1].forEach((d) => {
+            line(
+              [L + d * 7 * u, hy + 22 * u, L + d * (44 + t * 30) * u, hy + (46 + t * 20) * u, L + d * (84 + t * 40) * u, hy + (120 + t * 60) * u],
+              15 * u * (1 - t * 0.7),
+              "#8a4b2a",
+              6 * u,
+              1.6,
+            );
+            for (let i = 0; i < 4; i++)
+              oval(L + d * (50 + i * 17 + t * 50) * u, hy + (30 + i * 28 + t * 130) * u, (8 - i) * u, (9 - i) * u, "#8a4b2a", 3 * u);
+          });
+        } else if (S.q == null) {
+          const tl = S.on_ ? 1 : 0;
+          S.ti = (S.ti || 0) + (tl - (S.ti || 0)) * Math.min(1, (S.dt || 0.016) * 16);
+          this.jug(S, L + (66 - S.ti * 40) * u, hy + (120 - S.ti * 66) * u, u * 1.02, 0.12 - S.ti * 0.72 - 0.0, 1 - S.p, 1);
+          const hx = L + (92 - S.ti * 40) * u,
+            hy2 = hy + (128 - S.ti * 60) * u;
+          oval(hx, hy2, 18 * u, 17 * u, skn(S.m), 3.6 * u);
+        }
+        // Earl
+        const stuck = S.hip && S.t - S.hip.t < 1.6 && S.q == null,
+          ew = lost,
+          g = S.calm ? 0 : Math.max(0, Math.sin(S.t * 9)) * (stuck ? 0 : 1);
+        tguy(R_, H * 0.93 + 50 * u, 290 * u, {
+          top: "jacket",
+          sh: A,
+          sl: CRM,
+          let: "75",
+          nc: "#fff",
+          nolegs: 1,
+          ns: 1,
+          w: 1.25,
+          lean: stuck ? 0.3 : 0,
+          nohead: 1,
+          hands: ew
+            ? [
+                [-36, -100],
+                [36, -100],
+              ]
+            : stuck
+              ? [
+                  [-26, -40],
+                  [30, -30],
+                ]
+              : [
+                  [-22, -52],
+                  [26, -46],
+                ],
+        });
+        const ex = R_ + (stuck ? 62 * u : 0),
+          ey = H * 0.93 - 186 * u + (stuck ? 26 * u : 0);
+        tface(ex, ey, 52 * u, {
+          sk: SKN[1],
+          hr: "cap",
+          hat: "#fff",
+          let: "75",
+          lc: RED,
+          old: 1,
+          brd: "stache",
+          gl: 1,
+          eye: stuck ? "x" : ew ? "joy" : 0,
+          lid: 0.3,
+          look: [-1, 0.2],
+          br: stuck ? -1 : 0.5,
+          mo: stuck ? "open" : ew ? "grin" : "puff",
+          op: 0.2 + g * 0.6,
+          rot: stuck ? 0.35 : 0,
+        });
+        if (S.q == null && !stuck) {
+          this.jug(S, R_ - 34 * u, ey + 56 * u, u * 0.92, 0.75 + g * 0.05, 1 - S.e, 0);
+          oval(R_ - 58 * u, ey + 74 * u, 16 * u, 15 * u, SKN[1], 3.6 * u);
+        }
+        if (stuck) (bub("My hip", R_ - 10 * u, ey - 92 * u, 150 * u, 26 * u, ex, ey - 56 * u), bang(R_ + 40 * u, H * 0.88, 34 * u, GLD, 9, S.ct * 2));
+        else if (S.q == null && S.t % 4 < 2.6)
+          bub(EARL[Math.floor(S.t / 4 + (S.seed % 6)) % 6], R_ - 6 * u, ey - 100 * u, 172 * u, 20 * u, R_, ey - 60 * u);
+        // table
+        box(-10, H * 0.93, W + 20, H * 0.1, "#ffcf4a", 3.8 * u);
+        for (let x = X - 13 * 44 * u, i = 0; x < W; x += 44 * u, i++) if (i % 2) box(x, H * 0.93 + 2 * u, 44 * u, H * 0.1, "#fff", 0);
+        // the race
+        [
+          [S.p, tman(S.m), "HIM", GLD],
+          [S.e, null, "EARL", "#fff"],
+        ].forEach(([p, f, n, col], i) => {
+          const y = 26 * u + i * 34 * u,
+            x0 = X - Math.min(W / 2 - 12 * u, 190 * u),
+            w = Math.min(W - 24 * u, 380 * u);
+          box(x0 + 62 * u, y - 10 * u, w - 62 * u, 21 * u, NK, 0, 10 * u);
+          if (p > 0.02) box(x0 + 65 * u, y - 7 * u, (w - 68 * u) * p, 15 * u, col, 0, 7 * u);
+          slab(n, x0 + 56 * u, y, 21 * u, "#fff", NK, 0, "right");
+        });
+        // how full the cheeks are, right by the cheeks
+        if (S.q == null) {
+          const x = Math.max(16 * u, L - 88 * u),
+            h = 118 * u;
+          box(x - 8 * u, hy - h / 2, 16 * u, h, NK, 0, 8 * u);
+          box(x - 5 * u, hy - h / 2 + 3 * u, 10 * u, h * 0.17, RED, 0, 4 * u);
+          const f = cl(puffd, 0, 1) * (h - 6 * u);
+          if (f > 3) box(x - 5 * u, hy + h / 2 - 3 * u - f, 10 * u, f, puffd > 0.83 ? "#fff" : "#7be04a", 0, 4 * u);
+        }
+      },
+      bot(S, p) {
+        if (S.t < (S.bz || p.rt)) return;
+        if (S.on_) {
+          // aims high in the green and lets go late by its own jitter
+          const v = this.rate(S) * (1 + S.f * 0.5),
+            aim = 0.86 - p.sd * 1.9 + nz(S, "c" + S.n, p.sd * 1.9) + (slip(S, "c" + S.n, p.er) ? 0.25 : 0);
+          return S.f + v * 0.016 >= aim ? { up: 1, kh: "" } : null;
+        }
+        if (S.sp && S.bu !== S.n) return ((S.bu = S.n), { up: 1, kh: "" });
+        if (S.gl_ || S.sp) return;
+        S.bz = S.t + 0.05;
+        if (S.bn !== S.n) ((S.bn = S.n), (S.bz = S.t + p.rt * 0.4));
+        else return { x: S.W / 2, y: S.H * 0.7, hold: 1, kh: " " };
+      },
+    },
+  );
+
+  // ---- three hundred people, one kicker
+  const LOST = [
+      "I am a dentist",
+      "Do I know you?",
+      "He owes me $4 too",
+      "I'm his aunt",
+      "I sell insurance",
+      "Wrong guy, nice hands",
+      "Sir, I'm eating",
+    ],
+    KWHY = ["He went for one rib.", "It is Look Like The Kicker Day.", "Now they are dancing."];
+  toon(
+    "wher",
+    {
+      n: "Where's the kicker",
+      go: "Find this face",
+      on: (x) => (x.home ? 1.5 : 0.8),
+      how: "He is somewhere in the tailgate. Match the face on the card and tap him. Three times, because he wanders.",
+      win: { f: [["pd", 3]], room: 1 },
+      ok: { f: [["pd", 2]] },
+      tx: [
+        "You brought back a dentist. He is 0 for 1.",
+        "{k} came back on his own, with a plate, mad that nobody looked.",
+        "Found him three times. He has been put on a leash with bells.",
+        "You could pick {k} out of a yearbook at night. He is touched and full of ribs.",
+      ],
+    },
+    {
+      init(S) {
+        S.kk = guyAt([9]);
+        S.r_ = -1;
+        S.pts = 0;
+        S.sel = null;
+        // his look, for today
+        const h = (k) => hsh(S.seed, k);
+        S.me_ = {
+          sk: skn(S.kk),
+          hr: ["afro", "flat", "braids", "locs"][Math.floor(h(1) * 4)],
+          brd: ["", "goat", "stache", "full"][Math.floor(h(2) * 4)],
+          gl: h(3) < 0.4 ? 1 : 0,
+          sh: ["#ff5fa8", "#19c2b0", "#ff9d1e", "#8b46d8"][Math.floor(h(4) * 4)],
+          mo: "chew",
+        };
+        this.deal(S);
+      },
+      deal(S) {
+        S.r_++;
+        S.r0 = S.t + 0.25;
+        S.f0 = null;
+        S.bad = [];
+        S.lck = 0;
+        S.cols = S.W > 700 ? 8 : 5;
+        S.rows = S.W > 700 ? 4 : 6;
+        const n = S.cols * S.rows,
+          h = (i, k) => hsh(S.seed + S.r_ * 77 + i * 1.7, k),
+          M = S.me_;
+        S.who = Math.floor(h(0, 1) * n);
+        S.pp_ = [...Array(n)].map((_, i) => {
+          if (i === S.who) return { ...M };
+          const o = {
+            sk: SKN[Math.floor(h(i, 3) * 60) % 6],
+            hr: ["afro", "flat", "braids", "locs", "fade", "cap", "bean", "bun", "bald"][Math.floor(h(i, 4) * 9)],
+            brd: ["", "goat", "stache", "full"][Math.floor(h(i, 5) * 4)],
+            gl: h(i, 6) < 0.35 ? 1 : 0,
+            sh: ["#ff5fa8", "#19c2b0", "#ff9d1e", "#8b46d8"][Math.floor(h(i, 7) * 4)],
+            hat: ["#f0402c", "#2f8cff", "#ffc91f"][i % 3],
+            mo: ["smile", "grin", "open", "chew"][Math.floor(h(i, 8) * 4)],
+          };
+          // the more rounds, the more of them look like him
+          if (S.r_ > 0 || h(i, 9) < 0.25) {
+            // same man, one thing off
+            const z = { ...M, hat: o.hat },
+              w = Math.floor(h(i, 10) * 4);
+            if (S.r_ > 0) {
+              if (w === 0) z.hr = o.hr === M.hr ? "bald" : o.hr;
+              if (w === 1) z.brd = M.brd === "full" ? "" : M.brd ? "full" : "stache";
+              if (w === 2) z.gl = M.gl ? 0 : 1;
+              if (w === 3)
+                z.sh =
+                  M.sh === "#ffffff"
+                    ? "#ff5fa8"
+                    : ["#ff5fa8", "#19c2b0", "#ff9d1e", "#8b46d8"].find((q, j) => q !== M.sh && j >= Math.floor(h(i, 11) * 3)) || "#2f8cff";
+            } else ((z.hr = o.hr === M.hr ? "bald" : o.hr), (z.sh = o.sh));
+            return z;
+          }
+          if (o.hr === M.hr && o.brd === M.brd && o.gl === M.gl) o.hr = "bald";
+          return o;
+        });
+      },
+      T_: (S) => lv(S, 8, S.keys ? 5 : 5.4, 4.9) / deep(S),
+      pos(S, i) {
+        const cw = Math.min(S.W / S.cols, 86 * S.u),
+          y0 = S.H * (S.rows > 4 ? 0.33 : 0.4),
+          rh = (S.H * 0.97 - y0) / S.rows,
+          x = i % S.cols,
+          r = Math.floor(i / S.cols),
+          dn = S.r_ === 2 && !S.calm ? Math.sin(S.t * 4 + r * 1.2) * 13 * S.u : 0;
+        return [
+          S.W / 2 + (x - (S.cols - 1) / 2) * cw + (r % 2 ? 7 : -7) * S.u + dn,
+          y0 + (r + 0.35) * rh + (S.calm ? 0 : Math.abs(Math.sin(S.t * 5 + i * 1.3)) * -5 * S.u),
+        ];
+      },
+      step(S) {
+        if (S.q != null) return;
+        if (S.f0) {
+          if (S.t - S.f0.t > 1) {
+            if (S.r_ >= 2) return end(S, S.pts, ["You brought a dentist", "He came back on his own", "Found him three times", "You know that face"]);
+            this.deal(S);
+          }
+          return;
+        }
+        const e = (S.t - S.r0) / this.T_(S);
+        S.hint = "";
+        if (e >= 1) {
+          S.f0 = { t: S.t, ok: 0 };
+          pop(S, "He wandered off", S.W / 2, S.H * 0.5, 0, 1);
+          sfx("groan");
+        }
+      },
+      pick_(S, i) {
+        if (S.q != null || S.f0 || S.t < S.r0 || S.t < S.lck) return;
+        const [x, y] = this.pos(S, i);
+        if (i === S.who) {
+          const e = cl((S.t - S.r0) / this.T_(S), 0, 1);
+          S.pts += (0.2 + 0.134 * cl((1 - e) * 1.9, 0, 1)) * Math.max(0.4, 1 - S.bad.length * 0.25);
+          S.f0 = { t: S.t, ok: 1 };
+          pop(S, ["I was coming back", "You again", "How?"][S.r_], x, y - 56 * S.u, 1, 0.9);
+          sfx("cheer");
+        } else if (!S.bad.includes(i)) {
+          S.bad.push(i);
+          S.lck = S.t + 0.7;
+          S.r0 -= lv(S, 0.4, 0.8, 1);
+          pop(S, LOST[(i + S.r_) % LOST.length], x, y - 50 * S.u, 0, 0.7);
+          sfx("cut");
+        }
+      },
+      tap(S, X, Y) {
+        let b = -1,
+          bd = 48 * S.u;
+        S.pp_.forEach((_, i) => {
+          const [x, y] = this.pos(S, i),
+            d = Math.hypot(X - x, (Y - y - 8 * S.u) * 0.85);
+          if (d < bd) ((bd = d), (b = i));
+        });
+        if (b >= 0) this.pick_(S, b);
+      },
+      bust(S, x, y, s, f, o = {}) {
+        // shoulders, then the face; a face nobody has touched is painted once
+        if (o.id) return stamp(S, "bs" + o.id, x, y, 72 * s, () => this.bust(S, 0, 0, s, f, { ...o, id: 0 }));
+        c.beginPath();
+        c.moveTo(x - 31 * s, y + 66 * s);
+        c.quadraticCurveTo(x - 32 * s, y + 27 * s, x, y + 23 * s);
+        c.quadraticCurveTo(x + 32 * s, y + 27 * s, x + 31 * s, y + 66 * s);
+        c.closePath();
+        pen(f.sh, LWT(), NK);
+        tface(x, y, 25 * s, { ...f, op: 0.5, look: o.look || [0, 0], eye: o.eye, mo: o.mo || f.mo, rot: o.rot });
+      },
+      draw(S) {
+        const { W, H, u } = S,
+          X = W / 2;
+        flat(S, "lot", () => {
+          sky(H * 0.29, "#ffb03a", "#ffd76a");
+          [-150, 20, 175].forEach((q, i) => {
+            const x = X + q * u,
+              y = H * 0.27;
+            line([x - 62 * u, y, x - 62 * u, y + 90 * u], 6 * u, "#fff", 4 * u);
+            line([x + 62 * u, y, x + 62 * u, y + 90 * u], 6 * u, "#fff", 4 * u);
+            poly([x - 78 * u, y, x, y - 52 * u, x + 78 * u, y], [S.mc[0][0], "#ff5fa8", "#5fd0ff"][i], 3.8 * u);
+          });
+          c.fillStyle = "#5b5f8a";
+          c.fillRect(0, H * 0.27, W, H);
+          line([0, H * 0.27, W, H * 0.27], 3.8 * u, NK);
+        });
+        // back row first
+        const gone = S.f0;
+        S.pp_.forEach((f, i) => {
+          const [x, y] = this.pos(S, i),
+            bad = S.bad.includes(i),
+            me_ = i === S.who && gone;
+          if (me_) return;
+          c.globalAlpha = gone && S.t - gone.t < 1.2 ? 0.42 : 1;
+          const lk = Math.round(Math.sin(i * 2.1 + S.t * 0.4)),
+            tl = S.r_ === 2 && !S.calm ? Math.round(Math.sin(S.t * 6 + i) * 2) * 0.06 : 0;
+          this.bust(S, x, y, u, f, {
+            id: S.r_ + "_" + i + "_" + (bad ? 9 : lk) + "_" + tl,
+            look: bad ? [0, 0] : [lk, 0.2],
+            mo: bad ? "flat" : 0,
+            eye: bad ? "wide" : 0,
+            rot: tl,
+          });
+          c.globalAlpha = 1;
+          if (bad)
+            (line([x - 20 * u, y - 20 * u, x + 20 * u, y + 24 * u], 8 * u, RED, 5 * u),
+              line([x + 20 * u, y - 20 * u, x - 20 * u, y + 24 * u], 8 * u, RED, 5 * u));
+        });
+        if (gone) {
+          const [x, y] = this.pos(S, S.who),
+            k = 1 + (S.calm ? 0.25 : 0.25 + 0.12 * Math.sin(S.ct * 14));
+          bang(x, y + 6 * u, 62 * u * k, gone.ok ? GLD : "#fff", 12, S.calm ? 0 : S.ct);
+          this.bust(S, x, y, u * k, S.me_, { eye: "wide", mo: gone.ok ? "puff" : "grin" });
+        }
+        // the card with his face
+        const cw = Math.min(W - 24 * u, 350 * u),
+          x0 = X - cw / 2,
+          y0 = 14 * u,
+          ch_ = Math.min(H * 0.225, 150 * u);
+        box(x0, y0, cw, ch_, "#fff", 4 * u, 12 * u);
+        c.save();
+        c.beginPath();
+        c.rect(x0 + 10 * u, y0 + 10 * u, 108 * u, ch_ - 20 * u);
+        c.fillStyle = "#9be3ff";
+        c.fill();
+        c.clip();
+        this.bust(S, x0 + 64 * u, y0 + ch_ * 0.46, u * 1.55, S.me_, { look: [0.6, 0] });
+        c.restore();
+        box(x0 + 10 * u, y0 + 10 * u, 108 * u, ch_ - 20 * u, "", 3.4 * u);
+        const nm = "MISSING";
+        slab(nm, x0 + 130 * u, y0 + 30 * u, 33 * u, RED, NK, 0, "left");
+        slab(S.kk.n + ", K", x0 + 130 * u, y0 + 60 * u, Math.min(22 * u, (cw - 140 * u) / (S.kk.n.length + 3) / 0.52), NK, 0, 0, "left");
+        twrap(KWHY[Math.max(0, S.r_)], cw - 140 * u, 18 * u).forEach((q, i) =>
+          slab(q, x0 + 130 * u, y0 + (84 + i * 20) * u, 18 * u, "#5a5270", 0, 0, "left"),
+        );
+        if (!gone && S.q == null) {
+          const e = 1 - cl((S.t - S.r0) / this.T_(S), 0, 1);
+          box(x0 + 130 * u, y0 + ch_ - 24 * u, cw - 144 * u, 13 * u, NK, 0, 6 * u);
+          if (e > 0.03) box(x0 + 133 * u, y0 + ch_ - 21 * u, (cw - 150 * u) * e, 7 * u, e < 0.3 ? RED : "#19b56b", 0, 3 * u);
+        }
+      },
+      bot(S, p) {
+        if (S.f0 || S.t < S.r0 || S.t < (S.bz || 0)) return;
+        const id = "w" + S.r_,
+          n = S.pp_.length,
+          // eyes go across the crowd a face at a time
+          scan = ((S.who + 6) / (n + 6)) * (S.r_ ? 13.5 : 10) * p.rt + p.rt * 2 + Math.abs(nz(S, id, p.sd * 14)),
+          mis = slip(S, id + "_" + S.bad.length, p.er * 2.4);
+        if (S.t - S.r0 < scan * (mis ? 0.6 : 1)) return;
+        const i = mis ? (S.who + 7) % n : S.who,
+          [x, y] = this.pos(S, i);
+        if (p.keys) {
+          if (S.sel == null) return ((S.bz = S.t + 0.15), { k: "ArrowDown" });
+          S.bz = S.t + 0.14;
+          const dx = (i % S.cols) - (S.sel % S.cols),
+            dy = Math.floor(i / S.cols) - Math.floor(S.sel / S.cols);
+          if (dx) return { k: dx < 0 ? "ArrowLeft" : "ArrowRight" };
+          if (dy) return { k: dy < 0 ? "ArrowUp" : "ArrowDown" };
+          S.bz = S.t + 0.75;
+          return { k: " " };
+        }
+        S.bz = S.t + 0.75;
+        return { x, y: y + 8 * S.u };
+      },
+    },
+  );
+
+  // ---- the fight song, as entered by somebody's nephew
+  const SONG = [
+    ["March down the field with heads held damp", 7, "high"],
+    ["Our colors fly above the oven", 5, "hill"],
+    ["We never yield, we never floss", 5, "fall"],
+    ["Raise up the flag and beat the eggs", 7, "drum"],
+    ["Stand, loyal geese, and sing it loud", 2, "hearts,"],
+    ["The landlord trembles at our name", 1, "rival"],
+    ["Through wind and snow and taxes too", 5, "thunder"],
+    ["Old friends link arms, old ankles cheer", 5, "voices"],
+    ["We play until the last burrito", 6, "whistle"],
+    ["Hail, alma mater, strong and moist", 5, "true"],
+    ["We borrow every yard we need", 1, "earn"],
+    ["Victory lasagna, hear us roar", 1, "tonight,"],
+    ["Lift every hat and stomp your cousin", 7, "feet"],
+    ["Glory to the team that parks", 5, "fights"],
+    ["Fight on, fight on, till it is won", -1, ""],
+    ["Sing it proud and sing it strong", -1, ""],
+  ];
+  toon(
+    "kara",
+    {
+      n: "Fight song karaoke",
+      go: "Tap the wrong word before the ball",
+      on: (x) => (x.home ? 1.5 : 0.9),
+      how: "Somebody typed the words in wrong. Tap the wrong word before the ball bounces to it. If the line is right, leave it.",
+      win: { mo: 12, fans: 3 },
+      ok: { fans: 2 },
+      tx: [
+        "Seventy thousand people sang about lasagna. The band kept going.",
+        "Half the words were food. The old folks sat down in protest.",
+        "Mostly the real song. One verse about a landlord.",
+        "Every word right. An usher cried on a nacho.",
+      ],
+    },
+    {
+      init(S) {
+        const o = SONG.map((_, i) => i).sort((a, b) => hsh(S.seed, a + 2) - hsh(S.seed, b + 2)),
+          bad = o.filter((i) => SONG[i][1] >= 0).slice(0, 6),
+          g = o.find((i) => SONG[i][1] < 0);
+        bad.splice(3 + Math.floor(hsh(S.seed, 50) * 3), 0, g);
+        S.o_ = bad;
+        S.m = guyAt([4, 5], Math.floor(hsh(S.seed, 51) * 5));
+        S.i = 0;
+        S.ok_ = 0;
+        S.b0 = 0.55;
+        S.fx_ = null;
+        S.boo = S.yay = -9;
+      },
+      ln(S) {
+        const g = SONG[S.o_[Math.min(6, S.i)]];
+        return { w: g[0].split(" "), b: g[1], r: g[2] };
+      },
+      // a beat to read, then the ball starts
+      lead: (S) => lv(S, 1.1, 0.95, 0.75),
+      bt(S) {
+        return lv(S, 0.285, 0.27, 0.235) / deep(S);
+      },
+      step(S, dt) {
+        if (S.q != null) return;
+        const L = this.ln(S),
+          t = S.t - S.b0 - this.lead(S),
+          k = Math.floor(t / this.bt(S));
+        S.k_ = t < 0 ? -1 : k;
+        // the ball got to it first
+        if (!S.fx_ && L.b >= 0 && k >= L.b) {
+          S.fx_ = { i: L.b, ok: 0, t: S.t, miss: 1 };
+          S.boo = S.ct;
+          pop(S, ["They sang it", "Oh no", "On live TV", "The dean sang it"][S.i % 4], S.W / 2, S.H * 0.45, 0, 0.9);
+          sfx("groan");
+        }
+        if (k >= L.w.length + 1.2) {
+          if (!S.fx_ && L.b < 0) ((S.ok_ += 1), (S.yay = S.ct));
+          S.i++;
+          S.fx_ = null;
+          S.b0 = S.t;
+          if (S.i >= 7) end(S, S.ok_ / 7, ["A song about lasagna", "Half of it was food", "Mostly the real song", "Every word right"]);
+        }
+        S.hint = "";
+      },
+      bar: (S) => ["Right words", S.ok_ / 7],
+      fix(S, i) {
+        const L = this.ln(S);
+        if (S.q != null || S.fx_ || i >= L.w.length || S.t < S.b0) return;
+        const ok = i === L.b;
+        S.fx_ = { i, ok, t: S.t };
+        if (ok) {
+          S.ok_++;
+          S.yay = S.ct;
+          sfx("cheer");
+        } else {
+          S.boo = S.ct;
+          pop(S, L.b < 0 ? "That was right" : "Not that one", S.W / 2, S.H * 0.45, 0, 0.8);
+          sfx("cut");
+        }
+      },
+      // where each word sits on the board
+      lay(S) {
+        const L = this.ln(S),
+          u = S.u,
+          w = Math.min(S.W - 26 * u, 460 * u),
+          px = 33 * u,
+          rows = [[]];
+        if (c) c.font = tf(px);
+        const mw = (q) => (c ? c.measureText(q).width : q.length * px * 0.5);
+        let x = 0;
+        L.w.forEach((q, i) => {
+          const t = S.fx_ && S.fx_.ok && S.fx_.i === i ? L.r : q,
+            m = Math.max(mw(q), i === L.b ? mw(L.r) : 0);
+          if (x + m > w && x) (rows.push([]), (x = 0));
+          rows[rows.length - 1].push({ i, t, m, x });
+          x += m + 15 * u;
+        });
+        const out = [];
+        rows.forEach((r, n) => {
+          const e = r[r.length - 1],
+            tw = e.x + e.m;
+          r.forEach((q) =>
+            out.push({ ...q, cx: S.W / 2 - tw / 2 + q.x + q.m / 2, cy: S.H * 0.17 + (n - (rows.length - 1) / 2) * 62 * u + 10 * u, px }),
+          );
+        });
+        return out;
+      },
+      tap(S, X, Y) {
+        const b = this.lay(S).find((q) => Math.abs(X - q.cx) < q.m / 2 + 8 * S.u && Math.abs(Y - q.cy) < 31 * S.u);
+        if (b) this.fix(S, b.i);
+      },
+      draw(S) {
+        const { W, H, u } = S,
+          X = W / 2,
+          [A, B] = S.mc[0],
+          boo = S.ct - S.boo < 0.9 || (S.q != null && S.q < 0.6),
+          yay = S.ct - S.yay < 0.8 || (S.q != null && S.q >= 0.6);
+        flat(S, "show", () => {
+          c.fillStyle = "#5a2fb8";
+          c.fillRect(0, 0, W, H);
+          c.fillStyle = "#6d3fd0";
+          [-1, 0, 1].forEach((d) =>
+            poly(
+              [
+                X + d * 150 * u - 20 * u,
+                H * 0.3,
+                X + d * 150 * u + 20 * u,
+                H * 0.3,
+                X + d * 40 * u + 90 * u,
+                H * 0.8,
+                X + d * 40 * u - 90 * u,
+                H * 0.8,
+              ],
+              ["#ff5fa8", "#ffe06b", "#5fd0ff"][d + 1],
+              0,
+            ),
+          );
+          const bw = Math.min(W - 10 * u, 490 * u);
+          box(X - bw / 2, 10 * u, bw, H * 0.3, "#1b1440", 5 * u, 14 * u);
+          for (let x = X - bw / 2 + 14 * u; x < X + bw / 2 - 8 * u; x += 24 * u)
+            [17 * u, H * 0.3 + 3 * u].forEach((y, j) => oval(x, y, 4 * u, 4 * u, GLD, 0));
+          [-1, 1].forEach((d) => line([X + d * bw * 0.42, H * 0.3 + 12 * u, X + d * bw * 0.42, H * 0.76], 13 * u, "#c9c4d8", 7 * u));
+          oval(X, H * 0.79, 210 * u, 46 * u, "#3b1c86", 0);
+          box(X - 190 * u, H * 0.76, 380 * u, H * 0.3, A, 4 * u, 12 * u);
+        });
+        // the board
+        const L = this.ln(S),
+          q_ = (S.lay_ = this.lay(S));
+        if (S.q == null) {
+          q_.forEach((q) => {
+            const f = S.fx_ && S.fx_.i === q.i ? S.fx_ : null,
+              cur = S.k_ === q.i,
+              sung = S.k_ >= q.i,
+              hop = cur && !S.calm ? -6 * u : 0;
+            if (f) box(q.cx - q.m / 2 - 6 * u, q.cy - 23 * u, q.m + 12 * u, 46 * u, f.ok ? "#19b56b" : RED, 3.4 * u, 8 * u);
+            slab(q.t, q.cx, q.cy + hop + 1, q.px, f ? "#fff" : sung ? GLD : "#fff", NK);
+          });
+          // the bouncing ball is a football
+          const t = (S.t - S.b0 - this.lead(S)) / this.bt(S),
+            k = Math.floor(t),
+            fr = t - k,
+            a = k < 0 ? { cx: q_[0].cx - 60 * u, cy: q_[0].cy } : q_[Math.min(k, q_.length - 1)],
+            b = q_[Math.min(Math.max(0, k + 1), q_.length - 1)];
+          if (t > -1 && k < q_.length) {
+            const x = a.cx + (b.cx - a.cx) * fr,
+              y = a.cy + (b.cy - a.cy) * fr - (30 + Math.sin(fr * Math.PI) * 26) * u;
+            put(x, y, u, t * 2, () => {
+              blob([-15, 0, -8, -9, 8, -9, 15, 0, 8, 9, -8, 9], "#c9591f", 3.4);
+              line([-5, 0, 5, 0], 2.6, "#fff", 0);
+            });
+          }
+        } else slab(S.q >= 0.6 ? "ENCORE" : "NO REFUNDS", X, H * 0.17, 56 * u, S.q >= 0.6 ? GLD : "#fff");
+        // the big man has the mic
+        const sing = S.q == null && S.k_ >= 0 && S.k_ < L.w.length,
+          mo = sing ? 0.35 + 0.65 * Math.abs(Math.sin(S.ct * 15)) : 0.2,
+          sw = S.calm ? 0 : Math.sin(S.ct * 4) * 0.06;
+        tguy(X, H * 0.8, 330 * u, {
+          top: "jersey",
+          sh: S.kt[0].j,
+          num: tnum(S.m),
+          nc: S.kt[0].num,
+          pt: "#fff",
+          w: 1.6,
+          lean: sw,
+          q: sing && !S.calm ? Math.sin(S.ct * 15) * 0.02 : 0,
+          hands: [[-9, -57], yay ? [42, -100] : boo ? [36, -62] : [38, -70 + (S.calm ? 0 : Math.sin(S.ct * 7) * 8)]],
+          f: {
+            ...tman(S.m),
+            sq: 1,
+            eye: boo ? "wide" : sing && !boo ? "shut" : yay ? "joy" : 0,
+            br: boo ? -1 : sing ? -0.7 : 0,
+            mo: sing ? "open" : boo ? "wob" : "grin",
+            op: mo,
+            look: boo ? [0.8, -1] : [0, -1],
+            sweat: boo ? 1 : 0,
+          },
+          held: (h) => {
+            line([h[0][0], h[0][1] + 6, h[0][0] + 3, h[0][1] - 7], 4.4, NK, 1);
+            oval(h[0][0] + 4, h[0][1] - 9, 5, 5, "#c9c4d8", 1.1);
+          },
+        });
+        if (sing && !S.calm)
+          for (let i = 0; i < 4; i++) {
+            const t = (S.ct * 0.7 + i / 4) % 1,
+              d = i % 2 ? 1 : -1;
+            c.globalAlpha = 1 - t;
+            put(
+              X + d * (86 + t * 70) * u,
+              H * (0.52 - t * 0.13),
+              u * (0.8 + t * 0.6),
+              Math.sin(S.ct * 4 + i) * 0.3,
+              () => (
+                oval(-4, 12, 8, 6, boo ? "#8f8aa8" : [GLD, "#ff5fa8", "#5fd0ff", "#7be04a"][i], 3.4),
+                line([3, 11, 3, -16, 15, -11], 4.6, NK, 0, 0)
+              ),
+            );
+          }
+        c.globalAlpha = 1;
+        // the student section
+        for (let r = 0; r < 2; r++)
+          for (let i = 0, n = Math.ceil(W / (62 * u)) + 1; i < n; i++) {
+            const k = i + r * 40,
+              x = i * 62 * u + (r ? 31 * u : 0),
+              y = H * (0.9 + r * 0.075) + (S.calm ? 0 : yay ? -Math.abs(Math.sin(S.ct * 11 + k)) * 15 * u : Math.sin(S.ct * 4 + k) * 2 * u);
+            if (yay) line([x + 20 * u, y + 10 * u, x + 30 * u, y - 38 * u], 11 * u, SKN[Math.floor(hsh(k, 6) * 60) % 6], 6 * u, 1);
+            const op = Math.round(Math.abs(Math.sin(S.ct * 15 + k)) * 2) / 2,
+              st = boo ? "b" : yay || sing ? "o" + op : "s";
+            stamp(S, "ks" + k + st, x, y, 44 * u, () =>
+              tface(0, 0, 25 * u, {
+                sk: SKN[Math.floor(hsh(k, 6) * 60) % 6],
+                hr: [...HR2, "cap", "bun"][Math.floor(hsh(k, 7) * 8)],
+                hat: B === "#ece4d2" ? RED : B,
+                look: [cl((X - x) / 100, -1, 1), -1],
+                mo: boo ? ["flat", "frown", "oh"][k % 3] : yay || sing ? "open" : "smile",
+                op: 0.3 + 0.5 * op,
+                br: boo ? 0.8 : 0,
+              }),
+            );
+          }
+        if (boo && S.q == null)
+          bub(
+            ["Lasagna?", "What did he say", "Is this the song?", "My grandpa wrote that"][S.i % 4],
+            X + 96 * u,
+            H * 0.79,
+            170 * u,
+            19 * u,
+            X + 60 * u,
+            H * 0.87,
+          );
+      },
+      bot(S, p) {
+        const L = this.ln(S),
+          id = "k" + S.i,
+          t = S.t - S.b0;
+        if (S.fx_ || t < 0 || S.bi === S.i) return;
+        const mis = slip(S, id, p.er * 1.6),
+          n = L.b < 0 ? L.w.length : L.b;
+        // read to it, frown, reach
+        const need = p.rt * 2.3 + n * 0.09 * (p.rt / 0.24) + Math.abs(nz(S, id, p.sd * 7));
+        if (t < need) return;
+        S.bi = S.i;
+        const i = mis ? (L.b + 2) % L.w.length : L.b;
+        if (i < 0) return;
+        const q = this.lay(S).find((a) => a.i === i);
+        return { x: q ? q.cx : 0, y: q ? q.cy : 0, k: String(i + 1) };
+      },
+    },
+  );
+
+  /* ---------- two camps with one verb each ---------- */
+  // ---- no fly zone: whatever he throws, it does not land here
+  const AIR = [
+    // kind, size, seconds up there, seconds until the next one, hits it takes, what you hear, what the other man says
+    ["ball", 58, 1.5, 1.15, 1, "Get out of here", "He caught it. He is dancing"],
+    ["ball", 58, 1.2, 1.05, 1, "Not today", "First down"],
+    ["pizza", 84, 1.45, 1.0, 1, "We did not order this", "Large pepperoni, complete"],
+    ["ball", 58, 1.15, 0.36, 1, "One", "Dropped by you"],
+    ["ball", 58, 1.2, 1.05, 1, "And two", "There were two"],
+    ["chair", 92, 1.35, 0.95, 1, "Have a seat over there", "He is sitting in your zone"],
+    ["toast", 78, 1.2, 0.95, 1, "Toast", "Your zone smells like bagels"],
+    ["goose", 92, 1.35, 1.0, 1, "HONK", "The goose lives here now"],
+    ["shoe", 74, 1.05, 0.38, 1, "Size 14", "He threw his shoe at you"],
+    ["shoe2", 74, 1.15, 1.05, 1, "And the other one", "He is barefoot. You still lost"],
+    ["tuba", 100, 1.25, 0.95, 1, "Bwomp", "The band wants that back"],
+    ["couch", 128, 1.6, 1.25, 2, "No free delivery", "Nice couch. Your zone now"],
+    ["man", 118, 1.65, 1.4, 2, "Flag on the entire play", "Technically a catch"],
+    ["bus", 200, 2.7, 0, 5, "RETURN TO SENDER", "The bus is parked in your zone"],
+  ];
+  const AIRQ = {
+    0: "Go long!",
+    2: "I'm out of footballs",
+    5: "Just hand me stuff",
+    7: "Sorry, Gary",
+    8: "Fine. My shoes",
+    11: "Lift with your legs",
+    12: "Bro, NO",
+    13: "START THE BUS",
+  };
+  const thing = (k, S, hot) => {
+    // about 100 units wide, middle at 0, 0
+    const L = 4.2;
+    if (k === "ball") {
+      blob([-46, 0, -28, -22, 0, -29, 28, -22, 46, 0, 28, 22, 0, 29, -28, 22], "#c4622d", L);
+      line([-17, -5, 17, -5], 5, "#fff");
+      [-12, 0, 12].forEach((x) => line([x, -12, x, 3], 4.4, "#fff"));
+      [-1, 1].forEach((d) => line([d * 33, -15, d * 36, 0, d * 33, 15], 5, "#fff", 0, 1));
+    } else if (k === "pizza") {
+      box(-50, -32, 100, 64, "#fff3df", L, 6);
+      oval(0, 0, 37, 28, "#e08a2c", L);
+      oval(0, 0, 30, 22, "#ffd23a", 0);
+      [
+        [-14, -8],
+        [10, -11],
+        [16, 6],
+        [-8, 9],
+        [2, 0],
+      ].forEach(([x, y]) => oval(x, y, 6, 5, RED, 2));
+    } else if (k === "chair") {
+      [-1, 1].forEach((d) => line([d * 34, 44, -d * 30, 2], 7, "#dfe6f5", 7));
+      box(-36, -48, 72, 46, "#22c4b8", L, 6);
+      [-20, 0, 20].forEach((x) => line([x, -45, x, -5], 8, "#fff"));
+      box(-42, -4, 84, 15, "#ff8a2a", L, 6);
+    } else if (k === "toast") {
+      [-1, 1].forEach((d) => blob([d * 17 - 13, -18, d * 17 - 15, -52, d * 17, -58, d * 17 + 15, -52, d * 17 + 13, -18], "#e9a552", L));
+      box(-44, -28, 88, 58, "#cfd8f2", L, 16);
+      box(-34, -19, 50, 12, "#fff", 0, 6);
+      box(34, -10, 16, 11, NK, 0, 3);
+      [-1, 1].forEach((d) => oval(d * 13 - 6, 8, 6, 8, NK, 0));
+      line([-14, 21, -6, 24, 3, 21], 3.6, NK, 0, 1);
+    } else if (k === "goose") {
+      const f = S.calm ? 0.4 : Math.sin(S.ct * 26);
+      blob([-8, 0, 20, -14, 46, 4, 58, -8, 52, 22, 10, 32, -18, 20], "#fff", L);
+      line([-12, 8, -26, -14, -22, -34], 17, "#fff", L * 2, 1);
+      oval(-22, -38, 21, 19, S.mc[1][0], L);
+      line([-22, -56, -22, -24], 5, "#fff");
+      blob([-38, -36, -62, -28, -60, -22, -36, -24], "#ff9a1f", L);
+      if (hot) blob([-38, -22, -58, -12, -36, -16], "#ff9a1f", L);
+      oval(-31, -38, 5, 6, "#fff", 2);
+      oval(-33, -38, 2.4, 3, NK, 0);
+      blob([2, 2, 14, -30 * f - 8, 44, -44 * f, 36, 6], "#e8eefc", L);
+    } else if (k === "shoe" || k === "shoe2") {
+      c.scale(k === "shoe" ? 1 : -1, 1);
+      blob([-44, -28, -14, -30, -4, -10, 34, -2, 46, 16, 44, 24, -44, 24], "#fff", L);
+      box(-46, 17, 92, 11, RED, L, 4);
+      [-10, 0, 10].forEach((x) => line([x - 8, -14 + x * 0.5, x + 5, -20 + x * 0.6], 4, NK));
+      [-36, -18, 0, 18, 36].forEach((x) => box(x - 4, 27, 8, 8, NK, 0, 2));
+      [
+        [-30, -44],
+        [-18, -52],
+        [-40, -56],
+      ].forEach(([x, y], i) => line([x, y, x + 5, y - 7, x, y - 14, x + 5, y - 21], 3.4, "#8fdd4a", 3, 1));
+    } else if (k === "tuba") {
+      c.beginPath();
+      c.ellipse(4, 8, 30, 36, 0.2, 0, TAU);
+      c.lineWidth = 23;
+      c.strokeStyle = NK;
+      c.stroke();
+      c.lineWidth = 15;
+      c.strokeStyle = GLD;
+      c.stroke();
+      line([-14, -18, -22, -44], 15, GLD, L * 2);
+      oval(-24, -48, 34, 17, GLD, L, -0.25);
+      oval(-24, -49, 24, 10, "#b5700d", 0, -0.25);
+      [0, 11, 22].forEach((x) => box(x - 4, -6, 8, 26, "#ffe88a", 2.6, 3));
+    } else if (k === "couch") {
+      box(-46, -34, 92, 44, "#b04be0", L, 14);
+      line([0, -32, 0, 6], 3, NK);
+      box(-56, -14, 24, 42, "#c869f2", L, 10);
+      box(32, -14, 24, 42, "#c869f2", L, 10);
+      box(-34, 2, 68, 18, "#d98bff", L, 6);
+      [-46, 46].forEach((x) => box(x - 5, 27, 10, 9, "#7a4a2a", 2.6, 2));
+      put(14, -2, 1, -0.4, () => box(-9, -5, 18, 10, "#2b2b3a", 2, 2));
+    } else if (k === "man") {
+      c.rotate(-0.25);
+      const K = S.kt[1];
+      tguy(0, 52, 108, {
+        ns: 1,
+        top: "jersey",
+        sh: S.mc[1][0],
+        pt: "#fff",
+        num: 81,
+        nc: "#fff",
+        f: { sk: SKN[1], hr: "locs", eye: "wide", mo: "open", op: 1, sweat: 1 },
+        hands: [
+          [-22, -72],
+          [20, -46],
+        ],
+        feet: [
+          [-20, -10],
+          [22, -16],
+        ],
+        held: (h) => put(h[1][0], h[1][1], 0.3, 0.4, () => thing("ball", S)),
+      });
+      return K;
+    } else if (k === "bus") {
+      box(-50, -44, 100, 78, GLD, 2.4, 9);
+      box(-42, -36, 84, 32, "#aeeaff", 2.2, 5);
+      line([0, -36, 0, -4], 2.2, NK);
+      box(-30, -43, 60, 8, NK, 0, 3);
+      c.font = tf(6.4);
+      txt("NOT IN SERVICE", 0, -38.6, 6.8, "#7dff8a");
+      tface(-22, -14, 9.5, { sk: SKN[3], hr: "cap", hat: "#2d58d6", eye: "wide", mo: "open", op: 1, k: 1.4 });
+      [-1, 1].forEach((d) => (oval(d * 36, 12, 7, 7, "#fff", 2.2), box(d * 33 - 7, 32, 14, 13, NK, 0, 4)));
+      box(-22, 5, 44, 15, "#3b3350", 2.2, 3);
+      [-14, -5, 5, 14].forEach((x) => line([x, 8, x, 17], 2.4, "#cfd8f2"));
+      box(-48, 23, 96, 8, "#fff", 2.2, 3);
+      line([-52, -30, -58, -22, -56, -10], 2.4, NK, 0, 1);
+      line([52, -30, 58, -22, 56, -10], 2.4, NK, 0, 1);
+    }
+  };
+  toon(
+    "zone",
+    {
+      n: "No fly zone",
+      go: "Tap it before it lands",
+      pcgo: "Click it before it lands",
+      why: "Nothing lands in his zone. Their quarterback has run out of footballs and he is not stopping.",
+      pos: [8, 6],
+      unit: "pd",
+      how: "Tap whatever is about to land in your zone and he swats it back. Big things take more than one.",
+      pc: "Click whatever is about to land in your zone and he swats it back. Big things take more than one.",
+      tx: [
+        "There is a couch in his zone and he has started paying rent on it.",
+        "Most of it went back. The goose stayed.",
+        "Nothing landed. Their quarterback went home in socks.",
+        "He returned a bus. The city would like a word, and an autograph.",
+      ],
+    },
+    {
+      init(S) {
+        S.o_ = [];
+        S.n = 0;
+        S.nx = 0.35;
+        S.pt = 0;
+        S.max = AIR.reduce((a, b) => a + Math.min(3, b[4]), 0);
+        S.jp = { t: -9, x: 0, y: 0 };
+        S.ld = [];
+        S.dz = -9;
+        S.lk = -9;
+        S.sk_ = lv(S, 1.2, 0.94, 0.86) / (0.75 + deep(S) * 0.25);
+      },
+      hz: (S) => S.H * 0.36,
+      // where a thing is and how big it looks
+      at(S, o) {
+        const p = o.p,
+          hz = this.hz(S),
+          x0 = S.W / 2,
+          x1 = S.W / 2 + o.x * Math.min(S.W * 0.5 - 52 * S.u, 330 * S.u),
+          k = Math.pow(p, 1.5),
+          y1 = S.H * 0.8;
+        return [
+          x0 + (x1 - x0) * k,
+          hz - 26 * S.u + (y1 - hz) * p * p - Math.sin(p * Math.PI) * S.H * 0.17,
+          (0.16 + 0.84 * Math.pow(p, 1.35)) * S.u * (o.s / 100),
+        ];
+      },
+      step(S, dt) {
+        S.ld.forEach((l) => (l.t += dt));
+        S.o_ = S.o_.filter((o) => {
+          if (o.b != null) return (o.b += dt * 2.1) < 1;
+          return 1;
+        });
+        if (S.q != null) return;
+        S.nx -= dt;
+        if (S.nx <= 0 && S.n < AIR.length) {
+          const [k, s, T, g, hp] = AIR[S.n],
+            h = hsh(S.seed, S.n * 3 + 1),
+            sd = (S.n + S.seed) % 2 ? 1 : -1;
+          S.o_.push({ k, s, T: T * S.sk_, hp, m: hp, i: S.n, p: 0, x: k === "bus" ? 0 : sd * (0.12 + h * 0.86), r: hsh(S.seed, S.n + 50) * 6 });
+          if (AIRQ[S.n]) S.sy = [AIRQ[S.n], S.ct];
+          S.th = S.ct;
+          S.n++;
+          S.nx = g * S.sk_;
+          sfx("cut");
+        }
+        S.o_.forEach((o) => {
+          if (o.b != null) return;
+          // a hit on something heavy only slows it down
+          o.v = Math.min(1, (o.v == null ? 1 : o.v) + dt * 2.4);
+          o.p = Math.max(0, o.p + (dt / o.T) * o.v);
+          if (o.p < 1) return;
+          o.b = 1;
+          const [x, y] = this.at(S, o);
+          S.ld.push({ k: o.k, x, y: y + 30 * S.u, s: (o.s / 100) * S.u, t: 0, r: (o.i % 2 ? 1 : -1) * 0.35 });
+          if (S.ld.length > 4) S.ld.shift();
+          S.pt += (o.m - o.hp) * 0.4;
+          pop(S, AIR[o.i][6], S.W / 2, S.H * 0.6, 0, 0.72);
+          S.shake = 0.14;
+          sfx("groan");
+        });
+        S.hint = "";
+        if (S.n >= AIR.length && !S.o_.length)
+          end(S, cl(S.pt / S.max, 0, 1), ["Everything landed", "Some of it stayed out", "Clean air", "He sent back a bus"]);
+      },
+      bar: (S) => ["Things to throw", 1 - S.n / AIR.length],
+      tap(S, X, Y) {
+        if (S.q != null || S.t < S.lk) return;
+        let b = null,
+          bd = 1e9;
+        S.o_.forEach((o) => {
+          if (o.b != null || o.p < 0.36) return;
+          const [x, y, s] = this.at(S, o),
+            d = Math.hypot(X - x, Y - y) - Math.max(s * 52, 46 * S.u);
+          if (d < 14 * S.u && d - o.p * 40 < bd) ((bd = d - o.p * 40), (b = o));
+        });
+        S.jp = { t: S.ct, x: X, y: Y, ok: !!b };
+        S.lk = S.t + (b ? 0.05 : 0.3);
+        if (!b) {
+          pop(S, "Air", X, Y - 20 * S.u, 0, 0.6);
+          return sfx("cut");
+        }
+        const [x, y] = this.at(S, b);
+        b.hp--;
+        S.bg_ = { x, y, t: S.ct, big: b.k === "bus" ? 1.6 : 1 };
+        S.pt += 1 / Math.max(1, b.m / Math.min(3, b.m));
+        S.shake = b.m > 1 ? 0.12 : 0.05;
+        sfx("hit");
+        if (b.hp > 0) {
+          b.v = b.k === "bus" ? -0.25 : -0.5;
+          pop(S, b.k === "bus" ? ["Beep", "BEEP", "Not a stop", "Exact change"][b.hp - 1] : ["Again", "Again"][0], x, y - 50 * S.u, 1, 0.8);
+        } else {
+          b.b = 0;
+          b.f = [x, y];
+          if (b.i % 3 === 2 || b.k === "bus" || b.k === "goose") S.dz = S.ct + 0.45;
+          pop(S, AIR[b.i][5], S.W / 2, S.H * 0.6, 1, b.k === "bus" ? 1.15 : 0.8);
+        }
+      },
+      draw(S) {
+        const { W, H, u } = S,
+          X = W / 2,
+          hz = this.hz(S),
+          [A, B] = S.mc[0];
+        flat(S, "nfz", () => {
+          sky(hz);
+          cloud(W * 0.14, H * 0.07, 0.9 * u);
+          cloud(W * 0.88, H * 0.11, 1.1 * u);
+          bush(hz, W, 56 * u, "#1fa85a", 6);
+          c.fillStyle = "#43cf5b";
+          c.fillRect(0, hz, W, H);
+          c.fillStyle = "#35bd4f";
+          for (let i = 0; i < 6; i += 2)
+            c.fillRect(0, hz + (H - hz) * Math.pow(i / 6, 1.6), W, (H - hz) * (Math.pow((i + 1) / 6, 1.6) - Math.pow(i / 6, 1.6)));
+          line([0, hz, W, hz], 3.6 * u, NK);
+          // his patch of grass, taped off
+          const w = Math.min(W * 0.5 - 8 * u, 390 * u),
+            q = [X - w * 0.62, H * 0.68, X + w * 0.62, H * 0.68, X + w, H * 0.9, X - w, H * 0.9];
+          poly(q, "#8df07a", 0);
+          for (let i = 0; i < 4; i++) {
+            const a = [q[i * 2], q[i * 2 + 1]],
+              b = [q[(i * 2 + 2) % 8], q[(i * 2 + 3) % 8]];
+            line([...a, ...b], 13 * u, NK);
+            line([...a, ...b], 8 * u, GLD);
+            const n = Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / (26 * u));
+            for (let j = 0; j < n; j++)
+              line(
+                [
+                  a[0] + ((b[0] - a[0]) * (j + 0.3)) / n,
+                  a[1] + ((b[1] - a[1]) * (j + 0.3)) / n,
+                  a[0] + ((b[0] - a[0]) * (j + 0.65)) / n,
+                  a[1] + ((b[1] - a[1]) * (j + 0.65)) / n,
+                ],
+                8 * u,
+                NK,
+              );
+          }
+          slab("NO FLY", X - w * 0.59, H * 0.79, 27 * u, "#fff", NK, -0.06);
+          slab("ZONE", X + w * 0.57, H * 0.79, 27 * u, "#fff", NK, 0.06);
+        });
+        // the man with the arm and his shrinking pile
+        const thr = S.ct - (S.th || -9) < 0.25,
+          diz = S.ct < S.dz + 0.9 && S.ct > S.dz;
+        for (let i = 0; i < Math.max(0, 8 - S.n * 0.6); i++)
+          box(
+            X + (44 + (i % 3) * 17 - (i > 2 ? -8 : 0) - (i > 5 ? -8 : 0)) * u,
+            hz + (14 - Math.floor(i / 3) * 15) * u,
+            16 * u,
+            15 * u,
+            ["#ff8a2a", "#22c4b8", "#b04be0", "#fff"][i % 4],
+            2.6 * u,
+            3,
+          );
+        tguy(X, hz + 34 * u, 112 * u, {
+          top: "jersey",
+          sh: S.mc[1][0],
+          pt: "#fff",
+          num: 7,
+          nc: "#fff",
+          rot: diz && !S.calm ? Math.sin(S.ct * 16) * 0.16 : 0,
+          shoe: S.n > 9 ? SKN[0] : "#fff",
+          hands: thr
+            ? [
+                [-24, -50],
+                [6, -112],
+              ]
+            : [
+                [-20, -34],
+                [26, -70 + (S.calm ? 0 : Math.sin(S.ct * 9) * 5)],
+              ],
+          f: { sk: SKN[0], hr: "fade", br: diz ? -1 : 1, mo: diz ? "wob" : thr ? "teeth" : "open", op: 0.6, sweat: S.n > 7 },
+        });
+        if (diz) dizzy(S, X, hz - 86 * u, 22 * u);
+        if (S.sy && S.ct - S.sy[1] < 1.3 && S.q == null)
+          bub(S.sy[0], X - Math.min(108 * u, W * 0.27), H * 0.2, 170 * u, 22 * u, X - 16 * u, hz - 62 * u);
+        // what already landed stays landed
+        S.ld.forEach((l) => put(l.x, l.y, l.s * 0.9, l.r + (S.calm ? 0 : Math.exp(-l.t * 5) * Math.sin(l.t * 30) * 0.3), () => thing(l.k, S)));
+        // him, on a trampoline
+        const j = S.ct - S.jp.t,
+          k = j < 0.09 ? j / 0.09 : j < 0.36 ? 1 - (j - 0.09) / 0.27 : 0,
+          bn = S.calm ? 0 : Math.abs(Math.sin(S.ct * 5)),
+          by = H * 0.955,
+          h = 210 * u,
+          px = X + (S.jp.x - X) * k * 0.82,
+          py = by - bn * 16 * u + (Math.min(by, S.jp.y + h * 1.02) - by) * k;
+        [-1, 1].forEach((d) => line([X + d * 74 * u, by + 4 * u, X + d * 88 * u, by + 44 * u], 8 * u, "#dfe6f5", 6 * u));
+        oval(X, by + 4 * u, 104 * u, 21 * u, "#2d58d6", 3.6 * u);
+        oval(X, by + 4 * u + (1 - bn) * 3 * u, 82 * u, 14 * u, NK, 0);
+        // everything in the air, far ones first
+        const fly = [...S.o_].sort((a, b) => (a.b != null ? 0 : a.p) - (b.b != null ? 0 : b.p));
+        fly.forEach((o) => {
+          let [x, y, s] = this.at(S, o);
+          if (o.b != null && o.f) {
+            // on its way back where it came from
+            const q = o.b;
+            x = o.f[0] + (X - o.f[0]) * q;
+            y = o.f[1] + (hz - 20 * u - o.f[1]) * q - Math.sin(q * Math.PI) * 120 * u;
+            s *= 1 - q * 0.8;
+          } else if (o.b != null) return;
+          else {
+            // its shadow says where, and turns red when it is time
+            const lx = X + o.x * Math.min(W * 0.5 - 52 * u, 330 * u) * Math.pow(o.p, 0.8);
+            if (o.p > 0.3)
+              oval(
+                lx,
+                hz + (H * 0.83 - hz) * Math.pow(o.p, 1.2),
+                o.s * 0.52 * u * o.p,
+                o.s * 0.17 * u * o.p,
+                o.p > 0.72 ? "rgba(240,40,30,.65)" : "rgba(10,50,20,.4)",
+                0,
+              );
+          }
+          const big = /bus|man|couch/.test(o.k);
+          put(
+            x,
+            y,
+            s,
+            S.calm
+              ? 0
+              : big
+                ? Math.sin(S.ct * 9) * 0.06
+                : /goose/.test(o.k)
+                  ? Math.sin(S.ct * 7) * 0.12
+                  : o.r + S.ct * (o.b != null ? 16 : 4) * (o.i % 2 ? 1 : -1),
+            () => thing(o.k, S, o.p > 0.6),
+          );
+          if (o.m > 1 && o.b == null && o.p > 0.4)
+            for (let i = 0; i < o.m; i++) oval(x + (i - (o.m - 1) / 2) * 20 * u, y - s * 62, 7 * u, 7 * u, i < o.hp ? RED : "#fff", 3 * u);
+        });
+        const up = k > 0.05;
+        tguy(px, py, h, {
+          bk: 1,
+          ns: 1,
+          top: "jersey",
+          sh: A,
+          pt: B === "#ece4d2" ? "#fff" : B,
+          num: mno(S),
+          nc: S.kt[0].num,
+          rot: up ? cl((S.jp.x - X) / W, -0.5, 0.5) * k : 0,
+          hands: up
+            ? [
+                [-24, -58],
+                [cl((S.jp.x - px) / (h / 100), -26, 26), -122],
+              ]
+            : [
+                [-29, -66 - bn * 8],
+                [29, -66 - bn * 8],
+              ],
+          feet: up
+            ? [
+                [-14, -8],
+                [12, -16],
+              ]
+            : null,
+          gl: GLD,
+          f: { sk: msk(S), hr: "fade", back: 1 },
+        });
+        if (S.bg_ && S.ct - S.bg_.t < 0.16) {
+          const q = (S.ct - S.bg_.t) / 0.16;
+          bang(S.bg_.x, S.bg_.y, (44 + q * 46) * u * S.bg_.big, q < 0.5 ? "#fff" : GLD);
+        }
+      },
+      bot(S, p) {
+        if (S.t < (S.bz || 0)) return;
+        const o = S.o_.filter((o) => o.b == null && o.p > 0.5 + p.rt * 0.5).sort((a, b) => b.p - a.p)[0];
+        if (!o) return;
+        S.bz = S.t + 0.13 + p.rt * 0.35;
+        const [x, y] = this.at(S, o),
+          m = slip(S, "z" + o.i + "," + o.hp, p.er * 1.5) ? 130 * S.u : 0;
+        return { x: x + (x > S.W / 2 ? -m : m) + nz(S, "zx" + o.i, p.sd * 80), y: y + nz(S, "zy" + o.i, p.sd * 80) };
+      },
+    },
+    1,
+  );
+
+  // ---- dummies on springs, and the one man out there who is not a dummy
+  // each row: [kind, x, how it moves, what is said when hit, when missed]
+  const GRDR = [
+    [["d", -0.45, 0, "BOING", "He waved at you"]],
+    [["d", 0.5, 0, "Good night", "Swing and a miss"]],
+    [["d", 0, "slide", "Hold still. Thanks", "He slid right by you"]],
+    [
+      ["d", -0.55, 0, "Down he goes", "Still standing"],
+      ["c", 0.4, 0, "THAT WAS COACH"],
+    ],
+    [
+      ["d", -0.24, 0, "Twins", "Missed a twin"],
+      ["d", 0.24, 0, "Both of them", "Missed a twin"],
+    ],
+    [["w", 0.6, 0, "Not the hair", "She kept the wig on"]],
+    [
+      ["d", 0.5, 0, "Nap time", "He is fine back there"],
+      ["c", -0.75, "walk", "HE HAD COFFEE"],
+    ],
+    [["b", -0.5, "juke", "Ankles: intact", "Juked by foam"]],
+    [
+      ["d", -0.6, 0, "Fore", "Missed the easy one"],
+      ["g", 1.5, "cart", "THAT CART IS A RENTAL"],
+    ],
+    [
+      ["h", 0.48, 0, "Just the hat, not the man", "That one was a dummy"],
+      ["s", -0.48, 0, "HE IS IN THE SUIT"],
+    ],
+    [["d", -0.6, 0, "One", "One got away"]],
+    [["d", 0, 0, "Two", "Two got away"]],
+    [["d", 0.6, 0, "Three. A set", "Three got away"]],
+    [["k", 0, "skate", "Kickflip denied", "He landed it"]],
+    [
+      ["c", -0.62, 0, "WRONG COACH TOO"],
+      ["d", 0, 0, "Threaded it", "Right between them"],
+      ["c", 0.62, 0, "HIS BROTHER CAME TO VISIT"],
+    ],
+    [["D", 0, 0, "GOOD NIGHT, DAVE", "Dave wins again"]],
+  ];
+  const foam = (S, k, o = {}) => {
+    // feet at 0, 0, about 100 tall; k is what it is wearing
+    const L = 3,
+      col = { w: "#ff5fa8", b: "#22c4b8", h: "#ff8a2a", k: "#b04be0", D: RED }[k] || ["#2f7bff", RED, "#ff8a2a"][(o.i || 0) % 3],
+      w = o.w || 0;
+    if (k === "k") {
+      box(-26, -9, 52, 7, "#ffb52e", L, 3);
+      [-16, 16].forEach((x) => oval(x, 0, 5, 5, "#fff", L));
+    } else oval(0, 0, 25, 7, "#4b4568", L);
+    for (let i = 0; i < 4; i++) line([-10 + w * i * 1.5, -5 - i * 5, 10 + w * i * 1.5, -8 - i * 5], 4, "#dfe6f5", 4, 1);
+    c.save();
+    c.translate(w * 6, -25);
+    c.rotate(w * 0.24);
+    if (k === "w") blob([-32, -20, -34, -74, 0, -94, 34, -74, 32, -20, 20, -34, -20, -34], GLD, L);
+    box(-23, -76, 46, 78, col, L, 17);
+    box(-23, -16, 46, 9, "#fff", L * 0.7);
+    // the face somebody gave it with a marker
+    const hit = o.hit;
+    [-1, 1].forEach((d) => {
+      if (hit) (line([d * 9 - 5, -58, d * 9 + 5, -48], 3.4, NK), line([d * 9 + 5, -58, d * 9 - 5, -48], 3.4, NK));
+      else (oval(d * 9, -53, 7.5, 9, "#fff", L * 0.8), oval(d * 9 + 1, -51, 3, 4, NK, 0));
+    });
+    if (hit) oval(0, -34, 6, 7, NK, 0);
+    else if (k === "D") line([-12, -32, -6, -36, 0, -32, 6, -36, 12, -32], 3.4, NK, 0, 1);
+    else (blob([-12, -40, 12, -40, 7, -29, -7, -29], "#fff", L * 0.8), line([0, -40, 0, -29], 2, NK));
+    if (k === "D") {
+      [-1, 1].forEach((d) => line([d * 17, -68, d * 4, -62], 4.6, NK));
+      c.font = tf(11);
+      slab("BIG DAVE", 0, -11, 11, "#fff");
+    }
+    if (k === "w")
+      (blob([-26, -62, -22, -84, 0, -90, 22, -84, 26, -62, 8, -72, -8, -72], GLD, L),
+        [-1, 1].forEach((d) => line([d * 13, -63, d * 17, -68], 2.6, NK)));
+    if (k === "h" || o.hat)
+      (blob([-24, -70, -20, -90, 0, -96, 20, -90, 24, -70], S.mc[0][0], L),
+        blob([-25, -72, 0, -76, 25, -72, 28, -64, 0, -67, -28, -64], dk(S.mc[0][0], 0.35), L));
+    if (k === "b") put(26, -32, 0.34, -0.5, () => thing("ball", S));
+    if (k === "k") (box(-19, -58, 38, 12, NK, L, 5), line([-14, -55, -6, -55], 2.4, "#fff"));
+    c.restore();
+  };
+  toon(
+    "grd",
+    {
+      n: "Dummies and one coach",
+      go: "Slide into the dummies, not coach",
+      pcgo: "Steer into the dummies, not coach",
+      why: "The dummies are on springs. The man with the coffee is not.",
+      pos: [6],
+      unit: "rd",
+      how: "He runs by himself. Slide him left and right, flatten every dummy, and go around the coach.",
+      pc: "He runs by himself. Steer with left and right, flatten every dummy, and go around the coach.",
+      tx: [
+        "He hit the coach, the coach's brother and a rental. The dummies are undefeated.",
+        "A few dummies got up and took his spot on the depth chart.",
+        "Foam everywhere. Coach finished his coffee.",
+        "He put Big Dave in the parking lot. Coach is dry and very proud.",
+      ],
+    },
+    {
+      init(S) {
+        S.x = 0;
+        S.tx = 0;
+        S.vx = 0;
+        S.kd = [0, 0];
+        S.z = 0; // rows gone by
+        S.m_ = hsh(S.seed, 3) < 0.5 ? -1 : 1;
+        S.rw = GRDR.map((r, i) =>
+          r.map((d, j) => ({
+            k: d[0],
+            x0: d[1] * S.m_,
+            mv: d[2],
+            y: d[3],
+            n: d[4],
+            i,
+            j,
+            z: i + 1.55 + (i > 12 ? 0.1 : 0) + (d[0] === "D" ? 0.7 : 0),
+            st: 0,
+          })),
+        );
+        S.all = S.rw.flat();
+        S.nd = S.all.filter((d) => !/[cgs]/.test(d.k)).length;
+        S.hits = S.oops = 0;
+        S.v = lv(S, 0.93, 1.1, 1.2) * (0.8 + deep(S) * 0.2);
+        S.fy = [];
+      },
+      // x of a row's man right now, by how far off he is
+      wx(S, d) {
+        const z = d.z - S.z,
+          m = Math.sign(d.x0) || S.m_;
+        if (d.mv === "slide") return Math.sin(z * 2.1 + 0.4) * 0.6 * S.m_;
+        if (d.mv === "skate") return Math.sin(z * 2.6 + 1) * 0.72 * S.m_;
+        if (d.mv === "walk") return d.x0 + S.m_ * cl(3.4 - z, 0, 4) * 0.2;
+        if (d.mv === "cart") return d.x0 - m * cl(3.6 - z, 0, 5) * 0.36;
+        if (d.mv === "juke") return d.x0 * (1 - 2 * ease(cl((1.9 - z) / 0.55, 0, 1)));
+        return d.x0;
+      },
+      hw: (S) => Math.min(S.W * 0.5 - 34 * S.u, 300 * S.u),
+      pr(S, x, z) {
+        const k = 1 / (1 + Math.max(-0.7, z) * 0.62),
+          hz = S.H * 0.3;
+        return [S.W / 2 + x * this.hw(S) * k, hz + (S.H * 0.86 - hz) * k, k];
+      },
+      step(S, dt) {
+        S.fy = S.fy.filter(
+          (f) => ((f.vy += 1500 * S.u * dt), (f.x += f.vx * dt), (f.y += f.vy * dt), (f.r += f.vr * dt), (f.s *= 1 - dt * 0.7), f.y < S.H * 1.3),
+        );
+        if (S.q != null) return;
+        const ky = S.kd[1] - S.kd[0],
+          x = S.x;
+        if (ky) S.tx = cl(S.x + ky * 0.35, -1, 1);
+        else if (S.ky) S.tx = S.x;
+        S.ky = ky;
+        S.x += cl(S.tx - S.x, -2.5 * dt, 2.5 * dt);
+        S.vx += ((S.x - x) / Math.max(dt, 0.001) - S.vx) * Math.min(1, dt * 14);
+        // the last yard before Dave takes its time
+        const D = S.all[S.all.length - 1],
+          sl = !S.calm && D.st === 0 && D.z - S.z < 0.5 ? 0.42 : 1;
+        S.z += dt * S.v * sl;
+        S.all.forEach((d) => {
+          if (d.st || d.z > S.z) return;
+          const wx = this.wx(S, d),
+            e = Math.abs(wx - S.x),
+            co = /[cgs]/.test(d.k),
+            r = d.k === "D" ? 0.55 : d.k === "g" ? 0.3 : co ? 0.2 : 0.29,
+            [px, py] = this.pr(S, wx, 0);
+          d.st = e < r ? 1 : 2;
+          if (d.st === 1) {
+            const dir = Math.sign(wx - S.x) || (d.i % 2 ? 1 : -1);
+            S.fy.push({
+              k: d.k,
+              i: d.i,
+              x: px,
+              y: py,
+              vx: dir * (260 + hsh(d.i, 4) * 200) * S.u,
+              vy: (d.k === "D" ? -1050 : -820) * S.u,
+              r: 0,
+              vr: dir * 9,
+              s: d.k === "D" ? 2.3 : 1.35,
+            });
+            S.bg_ = { x: (px + S.W / 2 + S.x * this.hw(S)) / 2, y: py - 90 * S.u, t: S.ct, c: co };
+            pop(S, d.y, S.W / 2, S.H * 0.2, !co, d.k === "D" ? 1.2 : co ? 0.86 : 0.9);
+            S.shake = d.k === "D" ? 0.35 : 0.14;
+            if (co) S.oops++;
+            else S.hits++;
+            sfx(co ? "groan" : "hit");
+          } else if (!co) {
+            pop(S, d.n, S.W / 2, S.H * 0.2, 0, 0.72);
+            sfx("cut");
+          }
+        });
+        S.hint = "";
+        if (D.st && S.z > D.z + 0.5)
+          end(S, cl(S.hits / S.nd - S.oops * 0.13, 0, 1), [
+            "The dummies won",
+            "Some foam, some coach",
+            "Foam everywhere",
+            "Dave is in the parking lot",
+          ]);
+      },
+      bar: (S) => ["To Big Dave", cl(S.z / S.all[S.all.length - 1].z, 0, 1)],
+      to(S, X) {
+        S.tx = cl((X - S.W / 2) / this.hw(S), -1, 1);
+      },
+      tap(S, X) {
+        this.to(S, X);
+      },
+      drag(S, X) {
+        this.to(S, X);
+      },
+      key(S, k) {
+        if (k === "ArrowLeft") S.kd[0] = 1;
+        if (k === "ArrowRight") S.kd[1] = 1;
+      },
+      keyup(S, k) {
+        if (k === "ArrowLeft") S.kd[0] = 0;
+        if (k === "ArrowRight") S.kd[1] = 0;
+      },
+      // the man who should not be tackled
+      coach(S, d, x, y, h) {
+        const near = d.z - S.z < 1.6,
+          A = S.mc[0][0],
+          f = {
+            sk: d.i > 12 && d.j ? SKN[4] : SKN[3],
+            hr: "cap",
+            hat: A,
+            brd: "stache",
+            hc: "#e6e2ee",
+            br: near ? -1 : 0.6,
+            eye: near ? "wide" : 0,
+            mo: near ? "open" : "frown",
+            op: 1,
+            sweat: near,
+          };
+        if (d.k === "g") {
+          put(x, y, h / 100, 0, () => {
+            line([-34, -20, -30, -92], 4, "#dfe6f5", 4);
+            line([34, -20, 30, -92], 4, "#dfe6f5", 4);
+            c.save();
+            c.translate(0, -18);
+            tguy(0, 6, 92, {
+              ns: 1,
+              nolegs: 1,
+              top: "tee",
+              sh: "#fff",
+              hands: [
+                [-14, -44],
+                [12, -44],
+              ],
+              f,
+            });
+            c.restore();
+            box(-46, -40, 92, 30, "#fff", 3, 8);
+            box(-46, -26, 92, 7, A, 0);
+            box(-42, -98, 84, 9, A, 3, 4);
+            [-30, 30].forEach((q) => (oval(q, -6, 11, 11, NK, 0), oval(q, -6, 5, 5, "#dfe6f5", 0)));
+          });
+          return;
+        }
+        if (d.k === "s") {
+          // he thought it would be funny
+          put(x, y, h / 100, near && !S.calm ? Math.sin(S.ct * 40) * 0.04 : 0, () => {
+            [-9, 9].forEach((q) => (line([q, -22, q, -4], 8, SKN[3], 5), blob([q - 7, -6, q + 7, -6, q + 9, 2, q - 8, 2], "#fff", 3)));
+            box(-25, -98, 50, 78, "#2f7bff", 3, 17);
+            box(-25, -40, 50, 9, "#fff", 2);
+            oval(0, -70, 17, 18, NK, 0);
+            tface(0, -69, 14, { ...f, hr: "bald", k: h / 100 });
+            line([24, -52, 38, -46, 36, -62], 7, SKN[3], 5, 1);
+            box(30, -76, 13, 16, "#fff", 2.6, 3);
+          });
+          return;
+        }
+        tguy(x, y, h, {
+          top: "tee",
+          sh: "#fff",
+          pt: "#c98a3c",
+          w: 1.15,
+          run: d.mv === "walk" && !S.calm ? S.ct * 9 : null,
+          f,
+          hands: near
+            ? [
+                [-25, -84],
+                [25, -70],
+              ]
+            : [
+                [-14, -42],
+                [22, -46],
+              ],
+          held: (q) => {
+            box(q[1][0] - 5, q[1][1] - 15, 11, 14, "#fff", 2.4, 2);
+            box(q[1][0] - 5, q[1][1] - 10, 11, 5, "#8a4b2a", 0);
+            put(q[0][0], q[0][1], 1, near ? -0.5 : 0, () => box(-8, -16, 16, 20, "#c98a3c", 2.4, 2));
+          },
+          body: () => (line([-5, -60, 0, -47, 5, -60], 1.8, RED), oval(0, -45, 3, 3, GLD, 1.6)),
+        });
+      },
+      draw(S) {
+        const { W, H, u } = S,
+          X = W / 2,
+          [A, B] = S.mc[0],
+          hz = H * 0.3;
+        flat(S, "dmy", () => {
+          sky(hz);
+          cloud(W * 0.18, H * 0.07, 0.9 * u);
+          cloud(W * 0.8, H * 0.13, 1.1 * u);
+          bush(hz, W, 58 * u, "#1fa85a", 9);
+          c.fillStyle = "#43cf5b";
+          c.fillRect(0, hz, W, H);
+          line([0, hz, W, hz], 3.6 * u, NK);
+        });
+        // the grass comes at you
+        for (let i = 14; i >= 0; i--) {
+          const z = i - (S.z % 1) * 1 - 0.5,
+            a = this.pr(S, 0, z)[1],
+            b = this.pr(S, 0, z + 0.5)[1];
+          c.fillStyle = "#35bd4f";
+          c.fillRect(0, b, W, a - b);
+          const [, y, k] = this.pr(S, 0, z);
+          [-1, 1].forEach((d) => {
+            const x = X + d * (this.hw(S) + 26 * u) * k;
+            c.fillStyle = "#fff";
+            poly([x - 4 * u * k, y, x + 4 * u * k, y, X + d * (this.hw(S) + 26 * u) * this.pr(S, 0, z + 0.5)[2], b], "#fff", 0);
+          });
+        }
+        const dr = (d) => {
+          const z = d.z - S.z;
+          if (d.st === 1 || z > 6.5 || z < -0.62) return;
+          const [x, y, k] = this.pr(S, this.wx(S, d), z),
+            h = (d.k === "D" ? 330 : 172) * u * k,
+            pop_ = cl((6.5 - z) * 3, 0, 1);
+          if (/[cgs]/.test(d.k)) return this.coach(S, d, x, y, h * 1.06 * pop_);
+          oval(x, y, h * 0.3, h * 0.07, "rgba(10,50,20,.35)", 0);
+          put(x, y, (h / 100) * pop_, 0, () =>
+            foam(S, d.k, { i: d.i, w: S.calm ? 0 : Math.sin(S.ct * (d.st ? 22 : 7) + d.i) * (d.st ? 1.1 : 0.45) }),
+          );
+        };
+        const L = [...S.all].sort((a, b) => b.z - a.z);
+        L.filter((d) => d.z >= S.z).forEach(dr);
+        // him, all shoulder
+        const px = X + S.x * this.hw(S),
+          bh = S.bg_ && S.ct - S.bg_.t < 0.2;
+        tguy(px, H * 0.93, 236 * u, {
+          bk: 1,
+          run: S.q != null || S.calm ? (S.calm ? S.ct * 5 : null) : S.ct * 15,
+          top: "jersey",
+          w: 1.12,
+          sh: A,
+          pt: B === "#ece4d2" ? "#fff" : B,
+          num: mno(S),
+          nc: S.kt[0].num,
+          rot: cl(S.vx * 0.09, -0.22, 0.22),
+          hands:
+            S.q != null
+              ? [
+                  [-28, -96],
+                  [28, -96],
+                ]
+              : bh
+                ? [
+                    [-32, -70],
+                    [32, -70],
+                  ]
+                : null,
+          gl: GLD,
+          f: { sk: msk(S), hr: "locs", back: 1 },
+        });
+        L.filter((d) => d.z < S.z).forEach(dr);
+        S.fy.forEach((f) =>
+          put(f.x, f.y - 60 * u, f.s * u, S.calm ? 0.4 : f.r, () => {
+            c.translate(0, 45);
+            if (/[cgs]/.test(f.k)) {
+              tguy(0, 0, 100, {
+                ns: 1,
+                top: "tee",
+                sh: "#fff",
+                pt: "#c98a3c",
+                hands: [
+                  [-28, -80],
+                  [28, -80],
+                ],
+                feet: [
+                  [-22, -8],
+                  [22, -12],
+                ],
+                f: { sk: SKN[3], hr: "bald", brd: "stache", hc: "#e6e2ee", eye: "wide", mo: "open", op: 1 },
+              });
+              [
+                [40, -90],
+                [52, -70],
+                [46, -104],
+              ].forEach(([x, y]) => oval(x, y, 5, 7, "#8a4b2a", 2));
+            } else foam(S, f.k, { i: f.i, hit: 1 });
+          }),
+        );
+        if (S.bg_ && S.ct - S.bg_.t < 0.17) {
+          const q = (S.ct - S.bg_.t) / 0.17;
+          bang(S.bg_.x, S.bg_.y, (60 + q * 56) * u, S.bg_.c ? RED : q < 0.5 ? "#fff" : GLD);
+        }
+        if (S.z < 1 && S.q == null) (way(px - 92 * u, H * 0.83, 23 * u, Math.PI, 1), way(px + 92 * u, H * 0.83, 23 * u, 0, 1));
+      },
+      bot(S, p) {
+        // the next row he has seen: the middle of its dummies, or away from its coach
+        const r = S.rw.find((r) => r[0].z > S.z + 0.02);
+        if (!r || r[0].z - S.z > 2.6 - p.rt * 2) return p.keys ? { kh: "" } : null;
+        const D = r.filter((d) => !/[cgs]/.test(d.k)),
+          mx = (d) => (p.er > 0.05 && d.mv ? (this.wx(S, d) + d.x0) / 2 : this.wx(S, d)),
+          id = "g" + r[0].i;
+        let x = D.reduce((a, d) => a + mx(d), 0) / D.length + nz(S, id, p.sd * 2.4);
+        if (slip(S, id, p.er * 1.5)) x += x > 0 ? -0.55 : 0.55;
+        if (p.keys) return { kh: Math.abs(x - S.x) < 0.09 ? "" : x > S.x ? "ArrowRight" : "ArrowLeft" };
+        return { x: S.W / 2 + x * this.hw(S), y: S.H * 0.8, hold: 1 };
+      },
+    },
+    1,
+  );
+
   /* ==================== which one, what it pays, and the cards ==================== */
   const wk = () => G.y * 100 + G.w,
     live = () => ARCADE.lab.S,
@@ -8886,7 +13851,7 @@ const CAMP = (() => {
     let won = null;
     if (t > 2) {
       won = ARCADE.give();
-      if (!won) out.push("Your bag of power-ups is full, so the edge is all of it.");
+      if (!won) out.push("You already hold all the power-ups you can. You still get the rest.");
     }
     if (e.fans || e.room) bump({ fans: e.fans || 0, room: e.room || 0 });
     if (e.cash) G.cash += e.cash;
@@ -8895,7 +13860,12 @@ const CAMP = (() => {
     if (t === 1) out.push("No gain, no harm.");
     Object.assign(G.pg, {
       d: k,
-      r: [t, [w || (t ? "No gain, no harm." : "No harm on Saturday."), won ? `Power-up: ${ARCADE.PW[won].n}.` : ""].filter(Boolean).join(" ")],
+      r: [
+        t,
+        [w || (t ? "No gain, no harm." : "No harm on Saturday."), won ? `Power-up: ${ARCADE.PW[won].n}. ${ARCADE.PW[won].x}` : ""]
+          .filter(Boolean)
+          .join(" "),
+      ],
       e: { f: e.f, mo: e.mo, ball: e.ball },
     });
     delete G.pg.st;

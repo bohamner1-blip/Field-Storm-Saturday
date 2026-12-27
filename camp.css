@@ -146,3 +146,11 @@
   }
 }
 #arc[aria-label="Mini camp"] .ar_bar u{background:#e8c46a}
+
+/* the clue strip: above the picture, never on it */
+#arc.ar_own .ar_s{background:#17131c}
+#arc.ar_own .ar_s canvas{inset:64px 0 0;height:calc(100% - 64px)}
+#arc.ar_own .ar_bar{top:0;width:min(420px,100%);height:26px;padding:4px 14px 0;background:none;border-radius:0;color:#fff;font-size:14px}
+#arc.ar_own .ar_tip,#arc.ar_own .ar_bar:not([hidden]) + .ar_tip{top:26px;height:38px;width:100%;max-width:none;padding:0 10px;display:grid;place-items:center;background:none;border-radius:0;color:#ffc91f;font:400 clamp(16px,5vw,22px)/1.05 Lilita,Archivo,Impact,sans-serif;text-wrap:balance}
+#arc.ar_own .ar_bar[hidden] + .ar_tip{top:13px}
+#arc.ar_own .ar_fl{inset:28% 0 auto}
