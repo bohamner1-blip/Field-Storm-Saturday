@@ -1654,7 +1654,7 @@ const CAMP = (() => {
       go: "Tap above you to step up",
       on: (x) => (x.home ? 1.6 : 1),
       how: "You forgot the kicking tee. Tap above you to step up, or beside you to step over. Do not touch the band.",
-      pc: "You forgot the kicking tee. Up steps you up, left and right step you over. Do not touch the band.",
+      pc: "Get the kicking tee up to the kicker. If it is the wrong one, go back for the other. Do not touch the band. They all turn around on the whistle.",
       pcgo: "Arrows or WASD step",
       win: { f: [["px", 3, "h"]], mo: 6 },
       ok: { f: [["px", 1.5, "h"]] },
@@ -1671,16 +1671,18 @@ const CAMP = (() => {
         S.r = 0;
         S.x = 0;
         S.hits = 0;
-        S.T = 15;
+        S.T = S.keys ? 30 : 15;
         S.stun = 0;
         S.rows = [];
-        const k = lv(S, 0.8, 1, 1.18) * deep(S) * (S.W > S.H * 1.25 ? 1.3 : 1);
+        S.bk = 0; // on a computer: 1 while he goes back for the other tee
+        S.tn = S.keys ? 2.4 : 1e9; // when the band turns around
+        const k = lv(S, 0.8, 1, 1.18) * deep(S) * (S.W > S.H * 1.25 ? 1.3 : 1) * (S.keys ? 0.65 : 1);
         S.nr = S.W > S.H * 1.25 ? 5 : 8; // rows to cross: fewer and bigger people on a wide screen
         for (let r = 1; r < S.nr; r++)
           S.rows.push({
             d: (r + (S.seed % 2)) % 2 ? 1 : -1,
             v: (58 + hsh(S.seed, r) * 44) * k,
-            g: 118 + hsh(S.seed, r + 20) * 44,
+            g: (118 + hsh(S.seed, r + 20) * 44) * (S.keys ? 0.9 : 1),
             o: hsh(S.seed, r + 40) * 200,
             k: (r + S.seed) % 5,
           });
@@ -1697,6 +1699,7 @@ const CAMP = (() => {
       go(S, dx, dr) {
         if (S.q != null || S.stun > S.t || S.mv > S.t) return;
         S.mv = S.t + 0.13;
+        S.gr = 0;
         S.px = S.x;
         S.pr_ = S.r;
         S.mt = S.ct;
@@ -1707,26 +1710,45 @@ const CAMP = (() => {
       },
       step(S) {
         if (S.q != null) return;
-        S.hint = "";
-        if (S.stun < S.t && S.r > 0 && S.r < S.nr && this.near(S, S.r, S.x) < 25) {
+        S.hint = S.keys ? (S.tn - S.t < 0.9 ? "Whistle. They are turning" : S.bk ? "Wrong tee. Go back for the other one" : "") : "";
+        if (S.t > S.tn) {
+          S.rows.forEach((L) => ((L.o += 2 * L.d * L.v * S.t), (L.d = -L.d)));
+          S.tn = S.t + 2.4;
+          S.wh = 0;
+        } else if (S.tn - S.t < 0.9 && !S.wh) {
+          S.wh = 1;
+          sfx("tick");
+        }
+        if (S.stun < S.t && !(S.gr > S.t) && S.r > 0 && S.r < S.nr && this.near(S, S.r, S.x) < 25) {
           S.hits++;
           S.stun = S.t + 0.55;
+          if (S.keys) S.gr = S.t + 1.9; // on a computer they let him find his feet, until he steps
           note(S, ["That was a clarinet", "Trombone", "Excuse me", "Sorry, sorry"][S.hits % 4], S.W / 2 + S.x * S.u, this.gy(S, S.r) - 90 * S.u, 0);
           S.shake = 0.15;
           sfx("hit");
           S.px = S.x;
           S.pr_ = S.r;
           S.mt = S.ct;
-          S.r--;
+          S.r += S.bk ? 1 : -1;
         }
-        if (S.r >= S.nr)
-          end(S, 1 - S.hits * 0.12 - Math.max(0, S.t - 6.5) * 0.035, [
+        if (S.keys && !S.bk && !S.t1 && S.r >= S.nr) {
+          S.bk = 1;
+          S.t1 = S.t;
+          note(S, "Wrong tee", S.W / 2, this.gy(S, S.nr) + 40 * S.u, 0);
+          sfx("tick");
+        } else if (S.bk && S.r < 1) {
+          S.bk = 0;
+          note(S, "That one", S.W / 2, this.gy(S, 0) - 150 * S.u, 1);
+          sfx("tick");
+        }
+        if (S.r >= S.nr && !S.bk)
+          end(S, 1 - S.hits * (S.keys ? 0.14 : 0.12) - Math.max(0, S.t - (S.keys ? 15 : 6.5)) * (S.keys ? 0.0125 : 0.035), [
             "Lost in the brass",
             "Bruised, but there",
             "Tee delivered",
             "Not a wrong step",
           ]);
-        else if (S.t > S.T) end(S, (S.r / S.nr) * 0.5, ["Lost in the brass", "Still out there", "", ""]);
+        else if (S.t > S.T) end(S, (S.t1 ? 1 : S.r / S.nr) * 0.5, ["Lost in the brass", "Still out there", "", ""]);
       },
       bar: (S) => ["Kickoff", 1 - S.t / S.T],
       tap(S, X, Y) {
@@ -1802,6 +1824,7 @@ const CAMP = (() => {
             const k = cl((S.ct - (S.mt || -9)) / 0.13, 0, 1),
               px = S.px == null ? S.x : S.px + (S.x - S.px) * k,
               y0 = S.pr_ == null ? this.gy(S, S.r) : this.gy(S, S.pr_ + (S.r - S.pr_) * k);
+            if (S.gr > S.t) c.globalAlpha = S.calm || Math.sin(S.ct * 24) > 0 ? 0.55 : 1;
             guy(W / 2 + px * u, y0, 92 * u, {
               back: 1,
               sk: SKN[0],
@@ -1818,6 +1841,7 @@ const CAMP = (() => {
               ],
               held: () => poly([11, -96, 19, -96, 21, -91, 9, -91], "#c9772c", 1),
             });
+            c.globalAlpha = 1;
           }
           const L = S.rows[r - 1];
           if (!L) continue;
@@ -1871,12 +1895,44 @@ const CAMP = (() => {
             (way(x, y - 190 * u, 23 * u, -Math.PI / 2, 1),
               way(x - 88 * u, y - 38 * u, 21 * u, Math.PI, 0),
               way(x + 88 * u, y - 38 * u, 21 * u, 0, 0));
-          slab("BRING IT HERE", W / 2, fy - 88 * u, 24 * u, GLD);
+          if (S.bk) (slab("THE OTHER TEE", W / 2, this.gy(S, 0) + 26 * u, 24 * u, GLD), way(x, y + 26 * u, 20 * u, Math.PI / 2, 1));
+          else slab("BRING IT HERE", W / 2, fy - 88 * u, 24 * u, GLD);
+          if (S.tn - S.t < 0.9)
+            [0.2, 0.8].forEach((q) => slab("ABOUT FACE", W * q, this.gy(S, 0) + 22 * u, (S.calm ? 34 : 32 + Math.sin(S.ct * 20) * 3) * u, "#ffffff"));
         }
       },
       bot(S, p) {
         if (S.stun > S.t || S.t < (S.bz || 0)) return;
         if (!S.r && S.t < p.rt) return;
+        if (S.keys) {
+          // how long each spot stays free, as well as this player can judge it
+          const sees = !slip(S, "wh" + S.tn.toFixed(1), p.er * 3),
+            free = (r, x) => {
+              const L = S.rows[r - 1];
+              if (!L) return 9;
+              let d = 0.05;
+              for (; d < 1.2; d += 0.05) {
+                const over = S.t + d - S.tn,
+                  q = x - L.o - L.d * L.v * (S.t + d - (over > 0 && sees ? 2 * over : 0)),
+                  m = ((q % L.g) + L.g) % L.g;
+                if (Math.min(m, L.g - m) < 28) break;
+              }
+              return d + nz(S, [r, x, Math.floor(S.t * 2.5)].join(), p.sd * 3.5);
+            },
+            up = S.bk ? -1 : 1,
+            w = S.W / S.u / 2 - 26,
+            now = S.gr > S.t ? 9 : free(S.r, S.x),
+            go = (k) => ((S.bz = S.t + 0.15 + p.rt * 0.4), { k });
+          if (free(S.r + up, S.x) > 0.54 - p.er * 0.8) return go(up > 0 ? "ArrowUp" : "ArrowDown");
+          if (now > 0.35) return;
+          const o = [
+            [free(S.r, cl(S.x - 46, -w, w)), "ArrowLeft"],
+            [free(S.r, cl(S.x + 46, -w, w)), "ArrowRight"],
+            [free(S.r - up, S.x) - 0.2, up > 0 ? "ArrowDown" : "ArrowUp"],
+            [free(S.r + up, S.x), up > 0 ? "ArrowUp" : "ArrowDown"],
+          ].sort((a, b) => b[0] - a[0])[0];
+          return o[0] > now ? go(o[1]) : null;
+        }
         const r = S.r + 1,
           safe = (rr, x, dt) => {
             const L = S.rows[rr - 1];
@@ -5150,6 +5206,7 @@ const CAMP = (() => {
       go: "Tap a sprinkler as they step on it",
       on: (x) => (x.home ? (x.wx === "rain" || x.wx === "snow" ? 0 : 1.2) : 0),
       how: "They are walking through plays on your field. Tap a sprinkler as they step over it. You only have so much water.",
+      pc: "They are walking through plays on your field. Click a sprinkler as they step over it. Some of your own men are out there too. Keep them dry.",
       win: { mo: 14, fans: 1 },
       ok: { mo: 8 },
       tx: [
@@ -5166,14 +5223,16 @@ const CAMP = (() => {
         S.nx = 0.2;
         S.wet = 0;
         S.sp = [0, 0, 0, 0, 0, 0].map(() => -9);
-        S.w_ = lv(S, 11, 8, 8);
-        S.all = 8;
+        S.w_ = S.keys ? lv(S, 15, 12, 12) : lv(S, 11, 8, 8);
+        S.all = S.keys ? 16 : 8;
+        S.us = 0; // our own men, soaked
+        S.on_ = S.keys ? 0.5 : 0.7; // when the water stops
       },
       head(S, i) {
         const w = Math.min(S.W, 700 * S.u);
         return [S.W / 2 + (i % 2 ? 1 : -1) * w * 0.23, S.H * (0.3 + Math.floor(i / 2) * 0.2)];
       },
-      R: (S) => 40 * S.u,
+      R: (S) => (S.keys ? 30 : 40) * S.u,
       px(S, g, j) {
         return S.W / 2 + g.d * (-S.W / 2 - (60 - (g.e || 0)) * S.u + (S.t - g.t) * g.v * S.u - j * 40 * S.u);
       },
@@ -5191,23 +5250,29 @@ const CAMP = (() => {
             e: S.n ? 0 : Math.max(150, S.W / 2 / S.u - 330),
             r: (S.n + Math.floor(h * 2)) % 3,
             d: hsh(S.seed, S.n + 20) < 0.5 ? 1 : -1,
-            v: (92 + h * 62) * lv(S, 0.85, 1.05, 1.25) * deep(S),
+            v: (92 + h * 62) * lv(S, 0.85, 1.05, 1.25) * deep(S) * (S.keys ? 1.8 : 1),
+            us: S.keys && S.n % 4 === 2 ? 1 : 0,
             t: S.t,
             m: [0, 0, 0],
             n: S.n,
           });
           S.n++;
-          S.nx = lv(S, 1.65, 1.4, 1.25);
+          S.nx = lv(S, 1.65, 1.4, 1.25) * (S.keys ? 0.8 : 1);
         }
         S.sp.forEach((t0, i) => {
           const a = S.t - t0;
-          if (a < 0.1 || a > 0.7) return;
+          if (a < 0.1 || a > S.on_) return;
           const [x] = this.head(S, i);
           S.g.forEach((g) => {
             if (g.r !== Math.floor(i / 2)) return;
             g.m.forEach((m, j) => {
               if (m || Math.abs(this.px(S, g, j) - x) > this.R(S)) return;
               g.m[j] = S.ct;
+              if (g.us) {
+                S.us++;
+                sfx("groan");
+                return note(S, "He is ours", x, this.head(S, i)[1] - 90 * S.u, 0);
+              }
               S.wet++;
               if (g.m.every(Boolean)) note(S, "All three", x, this.head(S, i)[1] - 90 * S.u);
             });
@@ -5218,7 +5283,12 @@ const CAMP = (() => {
         S.hint = `${S.wet} wet, water for ${S.w_}`;
         const last = S.g[S.g.length - 1];
         if ((S.n >= S.all && last && (S.t - last.t) * last.v * S.u > S.W + 180 * S.u) || (!S.w_ && Math.max(...S.sp) < S.t - 0.9))
-          end(S, S.wet / lv(S, 19.5, 25.5, 28), ["You watered the logo", "A few wet socks", "Squeaking all day", "Soaked"]);
+          end(S, (S.wet - S.us * 1.5) / (lv(S, 19.5, 25.5, 28) * (S.keys ? 1.34 : 1)), [
+            "You watered the logo",
+            "A few wet socks",
+            "Squeaking all day",
+            "Soaked",
+          ]);
       },
       tap(S, X, Y) {
         let b = -1,
@@ -5256,7 +5326,7 @@ const CAMP = (() => {
             const i = r * 2 + k,
               [x, y] = this.head(S, i),
               a = S.t - S.sp[i],
-              on_ = a > 0.1 && a < 0.72;
+              on_ = a > 0.1 && a < S.on_ + 0.02;
             oval(x, y + 6 * u, this.R(S), 24 * u, on_ ? "rgba(190,214,220,.35)" : "rgba(30,40,24,.10)", 0);
             if (!on_) {
               c.setLineDash([5, 6]);
@@ -5281,13 +5351,14 @@ const CAMP = (() => {
                   y = this.head(S, r * 2)[1] + 8 * u;
                 if (x < -50 * u || x > W + 50 * u) return;
                 man(c, x, y, 92 * u, {
-                  k: S.kt[1],
+                  k: S.kt[g.us ? 0 : 1],
                   n: [12, 54, 88, 7, 71, 33][(g.n + j * 2) % 6],
                   sk: SKN[(g.n * 3 + j) % 7],
                   p: m ? (w < 0.5 ? "cheer" : "run") : "run",
                   a: S.t * (m ? 17 : 7) + j,
                   bd: [0.1, 1, 0.3][j],
                 });
+                if (g.us && j === 1 && !m) slab("OURS", x, y - 112 * u, 21 * u, GLD);
                 if (m)
                   for (let q = 0; q < 4; q++)
                     oval(x + (hsh(q, g.n + j) - 0.5) * 40 * u, y - (30 + ((S.ct * 90 + q * 19) % 60)) * u, 1.8 * u, 3 * u, "#cfe0e4", 0);
@@ -5298,7 +5369,7 @@ const CAMP = (() => {
             const i = r * 2 + k,
               [x, y] = this.head(S, i),
               a = S.t - S.sp[i];
-            if (a > 0.06 && a < 0.72) {
+            if (a > 0.06 && a < S.on_ + 0.02) {
               const z = Math.min(1, (a - 0.06) * 9);
               for (let q = -3; q < 4; q++)
                 line(
@@ -5319,12 +5390,19 @@ const CAMP = (() => {
           for (const g of S.g) {
             if (g.r !== r || g.m[1]) continue;
             const id = g.n + "_" + (i % 2);
-            if (S.nb["done" + g.n]) continue;
+            if (S.nb["done" + g.n] || (g.us && !slip(S, "us" + g.n, p.er * 2))) continue;
             // aims to have the middle man over the head when the water comes
             const lead = 0.42,
               m = (this.px(S, g, 1) - x) * g.d + g.v * S.u * (lead + nz(S, id, p.sd * 3.4));
             if (m >= 0 && m < 30 * S.u && !slip(S, id, p.er * 2.2) && S.w_ > 0) {
               S.nb["done" + g.n] = 1;
+              // one of ours in the way: let them go, if he notices
+              if (
+                !g.us &&
+                S.g.some((q) => q.us && q.r === r && [0, 1, 2].some((j) => Math.abs(this.px(S, q, j) + q.d * q.v * S.u * 0.3 - x) < 70 * S.u)) &&
+                !slip(S, "mix" + id, p.er * 3)
+              )
+                return;
               return { x, y, k: String(i + 1) };
             }
           }
@@ -5930,7 +6008,7 @@ const CAMP = (() => {
       go: "Scrub the lines clear",
       on: (x) => (x.wx === "snow" ? 9 : x.wx === "cold" ? 1.6 : 0),
       how: "Clear the yard lines and the numbers. Somebody is making a snow angel out there. Go around him.",
-      pc: "Clear the yard lines and the numbers with the arrows. Somebody is making a snow angel out there. Go around him.",
+      pc: "Clear the yard lines and the numbers with the arrows. Go around the snow angels and the snowball, which covers your lines again. Leave the yellow snow alone. It will snow twice.",
       pcgo: "Arrows push the shovel",
       win: { f: [["ry", 3, "h"]], fans: 1 },
       ok: { f: [["ry", 2, "h"]] },
@@ -5943,23 +6021,51 @@ const CAMP = (() => {
     },
     {
       init(S) {
-        // yard lines every 0.2 of the width and one row of numbers, as cells to be cleared
-        S.c_ = [];
-        for (let l = 0; l < 4; l++) for (let y = 0; y < 13; y++) S.c_.push({ x: -0.72 + l * 0.48, y: 0.14 + y * 0.052, d: 0 });
-        for (let g = 0; g < 3; g++) for (let k = 0; k < 4; k++) S.c_.push({ x: -0.48 + g * 0.48 + (k - 1.5) * 0.1, y: 0.6, d: 0, b: 1 });
-        S.a = { x: hsh(S.seed, 1) < 0.5 ? -0.24 : 0.24, y: 0.3 };
+        this.lay_(S, S.seed);
+        S.ye = 0;
+        S.rd = 0;
+        S.sb = null;
+        S.dz = -1;
         S.x = S.tx = 0;
         S.y = S.ty = 0.84;
-        S.T = (lv(S, 11, 7.6, 7) / (1 + S.dep * 0.12)) * cl(this.hw(S) / (203 * S.u), 1, 1.5);
+        S.T = ((S.keys ? lv(S, 22, 16.5, 14.5) : lv(S, 11, 7.6, 7)) / (1 + S.dep * 0.12)) * (S.keys ? 1 : cl(this.hw(S) / (203 * S.u), 1, 1.5));
         S.kd = [0, 0];
         S.path = [];
         S.dn = 0;
         S.ow = 0;
       },
+      // what has to be cleared, and who is lying in it
+      lay_(S, sd) {
+        // yard lines every 0.2 of the width and one row of numbers, as cells to be cleared
+        S.c_ = [];
+        for (let l = 0; l < 4; l++) for (let y = 0; y < 13; y++) S.c_.push({ x: -0.72 + l * 0.48, y: 0.14 + y * 0.052, d: 0 });
+        for (let g = 0; g < 3; g++) for (let k = 0; k < 4; k++) S.c_.push({ x: -0.48 + g * 0.48 + (k - 1.5) * 0.1, y: 0.6, d: 0, b: 1 });
+        S.a = { x: hsh(sd, 1) < 0.5 ? -0.24 : 0.24, y: 0.3 };
+        S.as = [S.a];
+        if (S.keys) {
+          // four of them on a computer, each on his own line, and a snowball
+          const o = Math.floor(hsh(sd, 2) * 4);
+          S.as = [0.27, 0.426, 0.374, 0.322].map((y, i) => ({
+            x: -0.72 + ((o + i * (o % 2 ? 1 : 3)) % 4) * 0.48 + (hsh(sd, i + 5) < 0.5 ? 0.115 : -0.115),
+            y,
+          }));
+          S.a = S.as[0];
+          S.nb_ = 0;
+          S.bt_ = S.t + 1.6;
+        }
+        S.yl = [];
+        if (S.keys) {
+          // a yellow patch near the end of each line, away from the men; the line stops there
+          S.yl = [0, 1, 2, 3].map((l) => ({ x: -0.72 + l * 0.48, y: (l + sd) % 2 ? 0.166 : 0.69 }));
+          S.c_ = S.c_.filter((q) => !S.yl.some((a) => Math.abs(a.x - q.x) < 0.01 && (a.y > 0.5 ? q.y > a.y - 0.045 : q.y < a.y + 0.045)));
+        }
+        S.dn = 0;
+      },
       hw: (S) => Math.min(S.W * 0.52, 400 * S.u),
       step(S, dt) {
         if (S.q != null) return;
-        const sp = lv(S, 1.35, 1.25, 1.2) * dt;
+        if (S.keys) this.ball_(S, dt);
+        const sp = S.dz > S.t ? 0 : lv(S, 1.35, 1.25, 1.2) * (S.keys ? 0.65 : 1) * dt;
         if (S.kd[0] || S.kd[1]) {
           S.tx = cl(S.x + S.kd[0] * 0.2, -0.98, 0.98);
           S.ty = cl(S.y + S.kd[1] * 0.12, 0.08, 0.86);
@@ -5983,16 +6089,90 @@ const CAMP = (() => {
           }
         S.path.push([S.x, S.y]);
         if (S.path.length > 60) S.path.shift();
-        if (Math.hypot((S.a.x - S.x) * this.hw(S), (S.a.y - S.y) * S.H) < 44 * S.u && !(S.at_ > S.t)) {
+        const hit = S.as.find((a) => Math.hypot((a.x - S.x) * this.hw(S), (a.y - S.y) * S.H) < (S.keys ? 51 : 44) * S.u);
+        if (hit && !(S.at_ > S.t)) {
           S.ow++;
-          S.at_ = S.t + 1.4;
-          note(S, ["That is a guard", "He was almost done"][S.ow % 2], S.W / 2 + S.a.x * this.hw(S), S.a.y * S.H - 60 * S.u, 0);
+          if (S.keys) S.dz = S.t + 0.9;
+          S.at_ = S.t + (S.keys ? 1.9 : 1.4);
+          note(S, ["That is a guard", "He was almost done"][S.ow % 2], S.W / 2 + hit.x * this.hw(S), hit.y * S.H - 60 * S.u, 0);
+          sfx("groan");
+        }
+        const ye = S.yl.find((a) => !a.h && Math.hypot((a.x - S.x) * this.hw(S), (a.y - S.y) * S.H) < 32 * S.u);
+        if (ye) {
+          ye.h = 1;
+          S.ye++;
+          note(
+            S,
+            ["Not that snow", "He is keeping that shovel", "Yellow", "Burn the shovel"][S.ye % 4],
+            S.W / 2 + ye.x * this.hw(S),
+            ye.y * S.H - 46 * S.u,
+            0,
+          );
           sfx("groan");
         }
         const k = S.dn / S.c_.length;
-        S.hint = `${Math.round(k * 100)}% clear`;
-        if (k >= 0.97) end(S, 0.78 + 0.22 * cl((S.T - S.t) / 3, 0, 1) - S.ow * 0.08, ["", "", "You can read it", "Every line"]);
-        else if (S.t > S.T) end(S, k - 0.32 - S.ow * 0.08, ["A path to nowhere", "Some of the lines", "You can read it", "Every line"]);
+        S.hint = `${Math.round(k * 100)}% clear${S.keys ? (S.rd ? ", second snow" : ", first snow") : ""}`;
+        if (S.keys && k >= 0.9 && !S.rd) {
+          // on a computer the sky has a second helping
+          S.rd = 1;
+          this.lay_(S, S.seed + 1);
+          // a short one: it only buries two of the four lines
+          const o = Math.floor(hsh(S.seed, 77) * 3);
+          for (const q of S.c_)
+            if (q.b || Math.abs(q.x - (-0.72 + o * 0.48)) > 0.01 && Math.abs(q.x - (-0.72 + (o + 1) * 0.48)) > 0.01) {
+              q.d = 1;
+              S.dn++;
+            }
+          S.yl = S.yl.filter((a) => Math.hypot((a.x - S.x) * this.hw(S), (a.y - S.y) * S.H) > 60 * S.u);
+          S.at_ = S.t + 1.2;
+          S.sb = null;
+          S.sn = null;
+          S.bt = null;
+          note(S, "It is snowing again", S.W / 2, S.H * 0.5, 0);
+          sfx("groan");
+        } else if (k >= (S.keys ? 0.9 : 0.97))
+          end(
+            S,
+            S.keys
+              ? // a cleared field is a job done: bumps, yellow snow and dawdling only cost you the last word on it
+                cl(1 - S.ow * 0.12 - S.ye * 0.06 - 0.2 * cl(S.t / S.T, 0, 1), 0.62, 1)
+              : 0.78 + 0.22 * cl((S.T - S.t) / 3, 0, 1) - S.ow * 0.08,
+            ["", "", "You can read it", "Every line"],
+          );
+        else if (S.t > S.T)
+          end(S, S.keys ? (S.rd + k) * 0.29 : k - 0.32 - S.ow * 0.08, ["A path to nowhere", "Some of the lines", "You can read it", "Every line"]);
+      },
+      // two teammates roll a snowball across: a warning at the edge, then it covers whatever it crosses
+      ball_(S, dt) {
+        const b = S.sb;
+        if (!b) {
+          if (S.t > S.bt_ && S.nb_ < 2) {
+            const i = S.nb_++;
+            S.sb = { d: hsh(S.seed, 30 + i) < 0.5 ? 1 : -1, y: [0.22, 0.48, 0.34, 0.7][Math.floor(hsh(S.seed, 40 + i) * 4)], t: S.t };
+            S.sb.x = -S.sb.d * (S.W / 2 / this.hw(S) - 0.06);
+            sfx("tick");
+          }
+          return;
+        }
+        if (S.t - b.t < 0.9) return;
+        b.x += b.d * dt * 0.95;
+        const R_ = 22 * S.u;
+        for (const q of S.c_)
+          if (q.d && Math.hypot((q.x - b.x) * this.hw(S), (q.y - b.y) * S.H) < R_) {
+            q.d = 0;
+            S.dn--;
+          }
+        if (!b.h && Math.hypot((b.x - S.x) * this.hw(S), (b.y - S.y) * S.H) < 52 * S.u) {
+          b.h = 1;
+          S.dz = S.t + 1.2;
+          note(S, "Flattened", S.W / 2 + S.x * this.hw(S), S.y * S.H - 70 * S.u, 0);
+          S.shake = 0.15;
+          sfx("hit");
+        }
+        if (Math.abs(b.x) > S.W / 2 / this.hw(S) + 0.25) {
+          S.sb = null;
+          S.bt_ = S.t + 0.9;
+        }
       },
       bar: (S) => ["Kickoff", 1 - S.t / S.T],
       tap(S, X, Y) {
@@ -6066,6 +6246,7 @@ const CAMP = (() => {
           q.g.globalCompositeOperation = "destination-out";
           S.c_.forEach((e) => e.d && (q.g.beginPath(), q.g.arc(X(e.x), e.y * H, 36 * u, 0, TAU), q.g.fill()));
           S.lp = null;
+          q.o = o;
         }
         const g = S.sn.g,
           sx = X(S.x),
@@ -6080,6 +6261,16 @@ const CAMP = (() => {
           g.stroke();
         }
         S.lp = [sx, sy];
+        if (S.sb && S.ct && S.t - S.sb.t >= 0.9) {
+          // fresh snow behind the ball
+          const r = 23 * u,
+            z = S.dpr,
+            bx = X(S.sb.x),
+            by = S.sb.y * H;
+          g.globalCompositeOperation = "source-over";
+          if (bx > r && bx < W - r) g.drawImage(S.sn.o, (bx - r) * z, (by - r) * z, 2 * r * z, 2 * r * z, bx - r, by - r, 2 * r, 2 * r);
+          g.globalCompositeOperation = "destination-out";
+        }
         c.drawImage(S.sn, 0, 0, W, H);
         // where the paint is, for anybody who has not shoveled this one before
         c.globalAlpha = 0.6;
@@ -6097,39 +6288,57 @@ const CAMP = (() => {
         [0, 1, 2].forEach((g) => txt(["40", "50", "40"][g].split("").join("  "), X(-0.48 + g * 0.48), H * 0.6, 62 * u, "#5aa6e8", "center", 900));
         c.globalAlpha = 1;
         // the snow angel, a guard in full pads
-        const ax = X(S.a.x),
-          ay = S.a.y * H,
-          f = S.calm ? 0.5 : 0.5 + Math.sin(S.ct * 4) * 0.5;
-        [-1, 1].forEach(
-          (d) => (
-            oval(ax + d * 25 * u, ay - 12 * u, 24 * u, 22 * u, "rgba(120,136,150,.35)", 0),
-            oval(ax + d * 13 * u, ay + 34 * u, 15 * u, 21 * u, "rgba(120,136,150,.35)", 0)
-          ),
-        );
-        put(ax, ay + 58 * u, u * 1.18, 0, () =>
-          guy(0, 0, 100, {
-            ns: 1,
-            sk: SKN[1],
-            hr: "bean",
-            hat: S.mc[0][1],
-            top: "hoodie",
-            sh: S.mc[0][0],
-            pt: "#7d8288",
-            fat: 1,
-            w: 1.25,
-            hands: [
-              [-32, -66 - f * 26],
-              [32, -66 - f * 26],
-            ],
-            feet: [
-              [-9 - f * 9, -3],
-              [9 + f * 9, -3],
-            ],
-            mo: 0.9,
-            op: 0.4,
-            lids: [0.9, 0.9],
-          }),
-        );
+        S.yl.forEach((a) => {
+          if (a.h) return;
+          const x = X(a.x),
+            y = a.y * H;
+          blob(
+            [x - 25 * u, y, x - 12 * u, y - 13 * u, x + 10 * u, y - 15 * u, x + 26 * u, y - 2 * u, x + 13 * u, y + 13 * u, x - 13 * u, y + 12 * u],
+            "rgba(246,214,40,.8)",
+            0,
+          );
+          blob(
+            [x - 15 * u, y + 1 * u, x - 6 * u, y - 7 * u, x + 8 * u, y - 6 * u, x + 15 * u, y + 2 * u, x + 4 * u, y + 7 * u],
+            "rgba(214,170,10,.75)",
+            0,
+          );
+          [[-31, 9, 4], [30, -11, 3.4], [24, 15, 3]].forEach((q) => oval(x + q[0] * u, y + q[1] * u, q[2] * u, q[2] * 0.6 * u, "rgba(246,214,40,.8)", 0));
+        });
+        const f = S.calm ? 0.5 : 0.5 + Math.sin(S.ct * 4) * 0.5;
+        S.as.forEach((a, n) => {
+          const ax = X(a.x),
+            ay = a.y * H;
+          [-1, 1].forEach(
+            (d) => (
+              oval(ax + d * 25 * u, ay - 12 * u, 24 * u, 22 * u, "rgba(120,136,150,.35)", 0),
+              oval(ax + d * 13 * u, ay + 34 * u, 15 * u, 21 * u, "rgba(120,136,150,.35)", 0)
+            ),
+          );
+          put(ax, ay + 58 * u, u * 1.18, 0, () =>
+            guy(0, 0, 100, {
+              ns: 1,
+              sk: SKN[1 + n * 2],
+              hr: "bean",
+              hat: S.mc[0][1],
+              top: "hoodie",
+              sh: S.mc[0][0],
+              pt: "#7d8288",
+              fat: 1,
+              w: 1.25,
+              hands: [
+                [-32, -66 - f * 26],
+                [32, -66 - f * 26],
+              ],
+              feet: [
+                [-9 - f * 9, -3],
+                [9 + f * 9, -3],
+              ],
+              mo: 0.9,
+              op: 0.4,
+              lids: [0.9, 0.9],
+            }),
+          );
+        });
         // you and the shovel
         const dr = S.dr == null ? -Math.PI / 2 : S.dr,
           st = S.mv ? S.ct * 11 : 0;
@@ -6152,6 +6361,32 @@ const CAMP = (() => {
             [6, -62],
           ],
         });
+        if (S.sb) {
+          const b = S.sb,
+            r = 40 * u,
+            w = S.t - b.t < 0.9,
+            bx = X(b.x) + (w && !S.calm ? Math.sin(S.ct * 22) * 3 * u : 0),
+            by = b.y * H;
+          guy(bx - b.d * 58 * u, by + 40 * u, 96 * u, {
+            sk: SKN[4],
+            hr: "bean",
+            hat: GLD,
+            top: "hoodie",
+            sh: S.mc[0][0],
+            pt: "#3a4048",
+            flip: b.d < 0,
+            ...walk(w ? 0 : S.ct * 13, w ? 0 : 1),
+            hands: [
+              [20, -62],
+              [22, -48],
+            ],
+          });
+          oval(bx, by + 34 * u, r, 9 * u, "rgba(90,110,140,.35)", 0);
+          oval(bx, by, r, r, "#ffffff", 3.6 * u);
+          const q = S.calm ? 0 : b.x * 9;
+          [0, 2.1, 4.2].forEach((e) => oval(bx + Math.cos(q + e) * r * 0.5, by + Math.sin(q + e) * r * 0.5, r * 0.2, r * 0.13, "#cfdcf2", 0));
+          if (w) slab("HEADS UP", bx + b.d * 110 * u, by, 24 * u, GLD);
+        }
         // still coming down
         if (!S.calm) {
           c.fillStyle = "rgba(255,255,255,.9)";
@@ -6161,8 +6396,105 @@ const CAMP = (() => {
           }
         }
       },
+      // the test player on a computer: the shortest walk to the next snowy spot, around whatever he notices
+      plan_(S, p) {
+        const yl = S.yl.filter((a, i) => !a.h && !slip(S, "yl" + i, p.er * 2));
+        if (S.pn) {
+          // a turn waits for the middle of the lane
+          const h = /Left|Right/.test(S.kh_ || ""),
+            v = /Left|Right/.test(S.pn[0]),
+            o = h ? S.x * this.hw(S) - S.pn[1] : S.y * S.H - S.pn[2],
+            w = /Left|Up/.test(S.kh_ || "") ? -o : o;
+          if (S.kh_ && h !== v && w < -5 * S.u && w > -10 * S.u) return;
+          const k = S.pn[0];
+          S.pn = null;
+          return { kh: k };
+        }
+        // a man lying still is seen by everybody; how wide a berth he gets depends on the player
+        const men = S.as.map((a, i) => ({ x: a.x, y: a.y, r: (62 - Math.abs(nz(S, "a" + i + "," + Math.floor(S.t / 3), p.sd * 150))) * S.u })),
+          fx = S.x * this.hw(S) + S.kd[0] * 24 * S.u,
+          fy = S.y * S.H + S.kd[1] * 24 * S.u;
+        if (
+          S.t < (S.bz || 0) &&
+          !men.some((a) => Math.hypot(a.x * this.hw(S) - fx, a.y * S.H - fy) < a.r) &&
+          !yl.some((a) => Math.hypot(a.x * this.hw(S) - fx, a.y * S.H - fy) < 40 * S.u)
+        )
+          return;
+        const g = 16 * S.u,
+          hw = this.hw(S),
+          nx = Math.floor((1.96 * hw) / g) + 1,
+          ny = Math.floor((0.78 * S.H) / g) + 1,
+          X = (i) => -0.98 * hw + (i % nx) * g,
+          Y = (i) => 0.08 * S.H + Math.floor(i / nx) * g,
+          px = S.x * hw,
+          py = S.y * S.H,
+          b = S.sb && !slip(S, "sb" + S.nb_, p.er * 2) ? S.sb : 0,
+          bad = (i) =>
+            yl.some((a) => Math.hypot(a.x * hw - X(i), a.y * S.H - Y(i)) < 43 * S.u) ||
+            men.some((a) => Math.hypot(a.x * hw - X(i), a.y * S.H - Y(i)) < a.r) ||
+            (b && Math.abs(b.y * S.H - Y(i)) < 68 * S.u && (X(i) - b.x * hw) * b.d > -50 * S.u && (X(i) - b.x * hw) * b.d < 420 * S.u),
+          s0 = cl(Math.round((px + 0.98 * hw) / g), 0, nx - 1) + nx * cl(Math.round((py - 0.08 * S.H) / g), 0, ny - 1),
+          D = [],
+          F = [],
+          Q = [s0],
+          B_ = [];
+        if (s0 === S.s0_ && S.bt && !S.bt.d && S.t < S.bu) return;
+        S.s0_ = s0;
+        D[s0] = 0;
+        for (let i = 0; i < nx * ny; i++) B_[i] = bad(i) ? 18 : 1;
+        for (let h = 0; h < Q.length; h++) {
+          const i = Q[h];
+          for (const [d, k] of [
+            [-nx, "ArrowUp"],
+            [nx, "ArrowDown"],
+            [-1, "ArrowLeft"],
+            [1, "ArrowRight"],
+          ]) {
+            const j = i + d;
+            if (j < 0 || j >= nx * ny || (Math.abs(d) === 1 && Math.floor(i / nx) !== Math.floor(j / nx))) continue;
+            const v = D[i] + B_[j] + (i === s0 && k === S.kh_ ? -0.5 : 0);
+            if (D[j] == null || v < D[j] - 1e-6) ((D[j] = v), (F[j] = i === s0 ? k : F[i]), Q.push(j));
+          }
+        }
+        let best = null,
+          bv = 1e9,
+          bt = null;
+        const keep = S.bt && !S.bt.d && S.t < S.bu;
+        S.c_.forEach((q, n) => {
+          if (q.d || (keep && q !== S.bt)) return;
+          const cx = Math.round((q.x * hw + 0.98 * hw) / g),
+            cy = Math.round((q.y * S.H - 0.08 * S.H) / g);
+          for (let y = cy - 3; y <= cy + 3; y++)
+            for (let x = cx - 3; x <= cx + 3; x++) {
+              const i = y * nx + x;
+              if (x < 0 || y < 0 || x >= nx || y >= ny || (F[i] == null && i !== s0)) continue;
+              if (Math.hypot(q.x * hw - X(i), q.y * S.H - Y(i)) > 33 * S.u) continue;
+              const v = D[i] + nz(S, "n" + n, p.sd * 20);
+              if (v < bv)
+                ((bv = v),
+                  (best =
+                    i !== s0
+                      ? F[i]
+                      : Math.abs(q.y * S.H - py) > Math.abs(q.x * hw - px)
+                        ? q.y * S.H > py
+                          ? "ArrowDown"
+                          : "ArrowUp"
+                        : q.x * hw > px
+                          ? "ArrowRight"
+                          : "ArrowLeft"),
+                  (bt = q));
+            }
+        });
+        if (!keep) {
+          S.bt = bt;
+          S.bu = S.t + 1.6;
+          S.bz = S.t + p.rt * 0.5 + p.sd;
+        }
+        if (best && best !== S.kh_) S.pn = [best, X(s0), Y(s0)];
+      },
       bot(S, p) {
         if (S.t < p.rt + 0.1) return;
+        if (S.keys) return this.plan_(S, p);
         if (S.bt == null || S.bt.d || S.t > S.bu) {
           const f = (q) => Math.hypot((q.x - S.x) * this.hw(S) * 1.7, (q.y - S.y) * S.H) + nz(S, "n" + S.c_.indexOf(q), p.sd * 420);
           const a = S.c_.filter((q) => !q.d);
@@ -12956,10 +13288,38 @@ const CAMP = (() => {
     12: "Bro, NO",
     13: "START THE BUS",
   };
+  // on a computer he throws faster, in pairs, and now and then a pie that has to land
+  const PIE = ["pie", 88, 2, 0.3, 1, "Grandma made that", "The pie is safe"],
+    AIRK = AIR.flatMap((a, i) => {
+      const b = [...a];
+      b[7] = AIRQ[i];
+      b[3] *= 0.5;
+      if (i === 2) b[3] = 0.42;
+      if (i === 5 || i === 7) b[3] = 0.5;
+      return i === 1
+        ? [
+            [...PIE.slice(0, 7), "Grandma sent a pie"],
+            b,
+            ["shoe", 74, 1.1, 0.4, 1, "Not your size", "He left a shoe"],
+            ["ball", 58, 1.2, 0.5, 1, "Nope", "First down"],
+          ]
+        : i === 4 || i === 10
+          ? [b, ["ball", 58, 1.1, 0.35, 1, "Found another one", "He found a football"], ["toast", 78, 1.2, 0.5, 1, "Burnt", "Two slices, your zone"]]
+          : i === 3 || i === 5 || i === 7 || i === 9 || i === 11
+            ? [PIE, b]
+            : [b];
+    });
   const thing = (k, S, hot) => {
     // about 100 units wide, middle at 0, 0
     const L = 4.2;
-    if (k === "ball") {
+    if (k === "pie") {
+      // comes down on a little parachute, so nobody mistakes it for a football
+      [-1, 0, 1].forEach((d) => line([d * 40, -64, d * 26, -4], 3, NK));
+      blob([-58, -62, -44, -98, 0, -112, 44, -98, 58, -62, 28, -70, 0, -62, -28, -70], "#ff6fc0", L);
+      blob([-46, 0, 46, 0, 32, 32, -32, 32], "#cfd8f2", L);
+      oval(0, -2, 52, 17, "#f0b04a", L);
+      [-22, 0, 22].forEach((x) => line([x - 5, -8, x + 5, 3], 4.4, "#b5432e", 0, 1));
+    } else if (k === "ball") {
       blob([-46, 0, -28, -22, 0, -29, 28, -22, 46, 0, 28, 22, 0, 29, -28, 22], "#c4622d", L);
       line([-17, -5, 17, -5], 5, "#fff");
       [-12, 0, 12].forEach((x) => line([x, -12, x, 3], 4.4, "#fff"));
@@ -13078,7 +13438,7 @@ const CAMP = (() => {
       pos: [8, 6],
       unit: "pd",
       how: "Tap whatever is about to land in your zone and he swats it back. Big things take more than one.",
-      pc: "Click whatever is about to land in your zone and he swats it back. Big things take more than one.",
+      pc: "Click whatever is about to land in your zone and he swats it back. Big things take more than one. Leave the pies alone. His grandma made those.",
       tx: [
         "There is a couch in his zone and he has started paying rent on it.",
         "Most of it went back. The goose stayed.",
@@ -13092,12 +13452,13 @@ const CAMP = (() => {
         S.n = 0;
         S.nx = 0.35;
         S.pt = 0;
-        S.max = AIR.reduce((a, b) => a + Math.min(3, b[4]), 0);
+        S.air = S.keys ? AIRK : AIR;
+        S.max = S.air.reduce((a, b) => a + (b[0] === "pie" ? 0 : Math.min(3, b[4])), 0);
         S.jp = { t: -9, x: 0, y: 0 };
         S.ld = [];
         S.dz = -9;
         S.lk = -9;
-        S.sk_ = lv(S, 1.2, 0.94, 0.86) / (0.75 + deep(S) * 0.25);
+        S.sk_ = (lv(S, 1.2, 0.94, 0.86) / (0.75 + deep(S) * 0.25)) * (S.keys ? 0.68 : 1);
       },
       hz: (S) => S.H * 0.36,
       // where a thing is and how big it looks
@@ -13122,12 +13483,13 @@ const CAMP = (() => {
         });
         if (S.q != null) return;
         S.nx -= dt;
-        if (S.nx <= 0 && S.n < AIR.length) {
-          const [k, s, T, g, hp] = AIR[S.n],
+        if (S.nx <= 0 && S.n < S.air.length) {
+          const [k, s, T, g, hp] = S.air[S.n],
+            say = S.keys ? S.air[S.n][7] : AIRQ[S.n],
             h = hsh(S.seed, S.n * 3 + 1),
             sd = (S.n + S.seed) % 2 ? 1 : -1;
           S.o_.push({ k, s, T: T * S.sk_, hp, m: hp, i: S.n, p: 0, x: k === "bus" ? 0 : sd * (0.12 + h * 0.86), r: hsh(S.seed, S.n + 50) * 6 });
-          if (AIRQ[S.n]) S.sy = [AIRQ[S.n], S.ct];
+          if (say) S.sy = [say, S.ct];
           S.th = S.ct;
           S.n++;
           S.nx = g * S.sk_;
@@ -13143,16 +13505,17 @@ const CAMP = (() => {
           const [x, y] = this.at(S, o);
           S.ld.push({ k: o.k, x, y: y + 30 * S.u, s: (o.s / 100) * S.u, t: 0, r: (o.i % 2 ? 1 : -1) * 0.35 });
           if (S.ld.length > 4) S.ld.shift();
-          S.pt += (o.m - o.hp) * 0.4;
-          pop(S, AIR[o.i][6], S.W / 2, S.H * 0.6, 0, 0.72);
+          if (o.k === "pie") return pop(S, S.air[o.i][6], S.W / 2, S.H * 0.6, 1, 0.72);
+          S.pt += (o.m - o.hp) * 0.4 - (S.keys ? Math.min(3, o.m) / 3 : 0); // on a computer what lands also costs
+          pop(S, S.air[o.i][6], S.W / 2, S.H * 0.6, 0, 0.72);
           S.shake = 0.14;
           sfx("groan");
         });
         S.hint = "";
-        if (S.n >= AIR.length && !S.o_.length)
+        if (S.n >= S.air.length && !S.o_.length)
           end(S, cl(S.pt / S.max, 0, 1), ["Everything landed", "Some of it stayed out", "Clean air", "He sent back a bus"]);
       },
-      bar: (S) => ["Things to throw", 1 - S.n / AIR.length],
+      bar: (S) => ["Things to throw", 1 - S.n / S.air.length],
       tap(S, X, Y) {
         if (S.q != null || S.t < S.lk) return;
         let b = null,
@@ -13160,8 +13523,8 @@ const CAMP = (() => {
         S.o_.forEach((o) => {
           if (o.b != null || o.p < 0.36) return;
           const [x, y, s] = this.at(S, o),
-            d = Math.hypot(X - x, Y - y) - Math.max(s * 52, 46 * S.u);
-          if (d < 14 * S.u && d - o.p * 40 < bd) ((bd = d - o.p * 40), (b = o));
+            d = Math.hypot(X - x, Y - y) - Math.max(s * 52, (S.keys ? 38 : 46) * S.u);
+          if (d < (S.keys ? 8 : 14) * S.u && d - o.p * 40 < bd) ((bd = d - o.p * 40), (b = o));
         });
         S.jp = { t: S.ct, x: X, y: Y, ok: !!b };
         S.lk = S.t + (b ? 0.05 : 0.3);
@@ -13172,6 +13535,14 @@ const CAMP = (() => {
         const [x, y] = this.at(S, b);
         b.hp--;
         S.bg_ = { x, y, t: S.ct, big: b.k === "bus" ? 1.6 : 1 };
+        if (b.k === "pie") {
+          S.pt -= 2.4;
+          b.b = 0;
+          b.f = [x, y];
+          S.shake = 0.15;
+          sfx("groan");
+          return pop(S, S.air[b.i][5], S.W / 2, S.H * 0.6, 0, 0.9);
+        }
         S.pt += 1 / Math.max(1, b.m / Math.min(3, b.m));
         S.shake = b.m > 1 ? 0.12 : 0.05;
         sfx("hit");
@@ -13182,7 +13553,7 @@ const CAMP = (() => {
           b.b = 0;
           b.f = [x, y];
           if (b.i % 3 === 2 || b.k === "bus" || b.k === "goose") S.dz = S.ct + 0.45;
-          pop(S, AIR[b.i][5], S.W / 2, S.H * 0.6, 1, b.k === "bus" ? 1.15 : 0.8);
+          pop(S, S.air[b.i][5], S.W / 2, S.H * 0.6, 1, b.k === "bus" ? 1.15 : 0.8);
         }
       },
       draw(S) {
@@ -13294,7 +13665,7 @@ const CAMP = (() => {
                 hz + (H * 0.83 - hz) * Math.pow(o.p, 1.2),
                 o.s * 0.52 * u * o.p,
                 o.s * 0.17 * u * o.p,
-                o.p > 0.72 ? "rgba(240,40,30,.65)" : "rgba(10,50,20,.4)",
+                o.k === "pie" ? "rgba(20,90,200,.45)" : o.p > 0.72 ? "rgba(240,40,30,.65)" : "rgba(10,50,20,.4)",
                 0,
               );
           }
@@ -13307,7 +13678,7 @@ const CAMP = (() => {
               ? 0
               : big
                 ? Math.sin(S.ct * 9) * 0.06
-                : /goose/.test(o.k)
+                : /goose|pie/.test(o.k)
                   ? Math.sin(S.ct * 7) * 0.12
                   : o.r + S.ct * (o.b != null ? 16 : 4) * (o.i % 2 ? 1 : -1),
             () => thing(o.k, S, o.p > 0.6),
@@ -13350,7 +13721,9 @@ const CAMP = (() => {
       },
       bot(S, p) {
         if (S.t < (S.bz || 0)) return;
-        const o = S.o_.filter((o) => o.b == null && o.p > 0.5 + p.rt * 0.5).sort((a, b) => b.p - a.p)[0];
+        const o = S.o_
+          .filter((o) => o.b == null && o.p > 0.5 + p.rt * 0.5 && (o.k !== "pie" || slip(S, "pie" + o.i, p.er * 2)))
+          .sort((a, b) => b.p - a.p)[0];
         if (!o) return;
         S.bz = S.t + 0.13 + p.rt * 0.35;
         const [x, y] = this.at(S, o),
